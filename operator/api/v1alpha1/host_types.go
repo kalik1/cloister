@@ -17,7 +17,7 @@ type HostSpec struct {
 	// +optional
 	Hostname string `json:"hostname,omitempty"`
 	// InstallDisk is the disk to ERASE and install on, as /dev/disk/by-id/... or a name of status.inventory.
-	// Empty: the smallest disk of 20 GB or more that is not removable.
+	// Empty: the smallest empty disk of 20 GB or more that is not removable. A disk with data is only taken when it is the machine's only one.
 	// +optional
 	InstallDisk string `json:"installDisk,omitempty"`
 	// ReservedFor keeps the host for one hosted cluster.

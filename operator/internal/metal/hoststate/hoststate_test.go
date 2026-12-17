@@ -132,7 +132,8 @@ func TestChooseDisk(t *testing.T) {
 		want   string
 		err    string
 	}{
-		"the smallest that fits":         {nil, "nvme0n1", ""},
+		"empty before small with data":   {nil, "sda", ""},
+		"with data on purpose":           {[]string{"nvme0n1"}, "nvme0n1", ""},
 		"by ID":                          {[]string{"/dev/disk/by-id/ata-BIG"}, "sda", ""},
 		"by path":                        {[]string{"/dev/sda", ""}, "sda", ""},
 		"by name, removable on purpose":  {[]string{"sdb"}, "sdb", ""},
@@ -155,7 +156,18 @@ func TestChooseDisk(t *testing.T) {
 			}
 		})
 	}
-	if _, err := ChooseDisk(&v1alpha1.HostInventory{Disks: inventory.Disks[:1]}); err == nil {
-		t.Error("a USB stick must never be chosen on its own")
+	for name, c := range map[string]struct {
+		disks []v1alpha1.HostDisk
+		want  string
+	}{
+		"a USB stick is never chosen on its own": {inventory.Disks[:1], ""},
+		"the smallest of the empty ones":         {[]v1alpha1.HostDisk{{Name: "sda", Size: gb(900)}, {Name: "sdb", Size: gb(500)}}, "sdb"},
+		"equal disks: the ID, not the name":      {[]v1alpha1.HostDisk{{Name: "sda", ByID: "/dev/disk/by-id/b", Size: gb(500)}, {Name: "sdb", ByID: "/dev/disk/by-id/a", Size: gb(500)}}, "sdb"},
+		"the only disk, with data":               {[]v1alpha1.HostDisk{{Name: "sda", Size: gb(500), HasData: true}}, "sda"},
+		"two with data: a person decides":        {[]v1alpha1.HostDisk{{Name: "sda", Size: gb(500), HasData: true}, {Name: "sdb", Size: gb(900), HasData: true}}, ""},
+	} {
+		if d, err := ChooseDisk(&v1alpha1.HostInventory{Disks: c.disks}); (err == nil) != (c.want != "") || d.Name != c.want {
+			t.Errorf("%s: got %q, %v", name, d.Name, err)
+		}
 	}
 }

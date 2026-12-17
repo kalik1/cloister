@@ -184,7 +184,11 @@ func derive(h *v1alpha1.Host, now time.Time) (v1alpha1.HostPhase, string) {
 	case silent:
 		return v1alpha1.HostOffline, "The machine is off, or runs something else. Start it from a Cloister boot media to use it."
 	case !h.Spec.Approved:
-		return v1alpha1.HostDiscovered, "Check the hardware and the disk to install on, then approve the host."
+		d, err := ChooseDisk(h.Status.Inventory, h.Spec.InstallDisk)
+		if err != nil {
+			return v1alpha1.HostDiscovered, "Check the hardware, then approve the host. No pool gets it yet: " + err.Error() + "."
+		}
+		return v1alpha1.HostDiscovered, "Check the hardware, then approve the host. A node will be installed on the disk " + d.Name + ", and everything on it is erased."
 	}
 	if why, yes := FailedLately(h, now); yes {
 		return v1alpha1.HostAvailable, "The last installation failed, so no pool gets it for 10 minutes: " + why

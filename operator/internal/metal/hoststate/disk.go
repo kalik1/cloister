@@ -1,7 +1,9 @@
 package hoststate
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 
 	v1alpha1 "github.com/kalik1/cloister/operator/api/v1alpha1"
@@ -11,7 +13,9 @@ import (
 const MinDiskBytes = 20_000_000_000
 
 // ChooseDisk picks the one disk an installation may erase. wanted are the choices people made (the host's and the
-// pool's), each "" when they made none: two that name different disks are an error, not a guess.
+// pool's), each "" when they made none: two that name different disks are an error, not a guess. Without a choice it
+// is the smallest empty disk. A disk with data is only taken when the machine has no other: then whoever approved
+// the host can have meant no other one.
 func ChooseDisk(inventory *v1alpha1.HostInventory, wanted ...string) (v1alpha1.HostDisk, error) {
 	if inventory == nil || len(inventory.Disks) == 0 {
 		return v1alpha1.HostDisk{}, fmt.Errorf("the machine reported no disk")
@@ -36,18 +40,28 @@ func ChooseDisk(inventory *v1alpha1.HostInventory, wanted ...string) (v1alpha1.H
 		}
 		return *chosen, nil
 	}
-	for i, d := range inventory.Disks {
-		if d.Removable || d.Size.Value() < MinDiskBytes {
-			continue
-		}
-		if chosen == nil || d.Size.Cmp(chosen.Size) < 0 {
-			chosen = &inventory.Disks[i]
+	var empty, used []v1alpha1.HostDisk
+	for _, d := range inventory.Disks {
+		switch {
+		case d.Removable || d.Size.Value() < MinDiskBytes:
+		case d.HasData:
+			used = append(used, d)
+		default:
+			empty = append(empty, d)
 		}
 	}
-	if chosen == nil {
-		return v1alpha1.HostDisk{}, fmt.Errorf("the machine has no fixed disk of 20 GB or more")
+	switch {
+	case len(empty) > 0:
+		return slices.MinFunc(empty, func(a, b v1alpha1.HostDisk) int {
+			// The names sda and sdb can change places at any start: of two equal disks the ID decides.
+			return cmp.Or(a.Size.Cmp(b.Size), strings.Compare(a.ByID, b.ByID), strings.Compare(a.Name, b.Name))
+		}), nil
+	case len(used) == 1:
+		return used[0], nil
+	case len(used) > 1:
+		return v1alpha1.HostDisk{}, fmt.Errorf("all its %d disks hold data: choose the one to erase", len(used))
 	}
-	return *chosen, nil
+	return v1alpha1.HostDisk{}, fmt.Errorf("the machine has no fixed disk of 20 GB or more")
 }
 
 func findDisk(disks []v1alpha1.HostDisk, wanted string) (*v1alpha1.HostDisk, error) {
