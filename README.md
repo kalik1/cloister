@@ -30,6 +30,9 @@ helm upgrade --install cloister-engine $R/cloister-engine-$V.tgz -n cloister-sys
 helm upgrade --install cloister        $R/cloister-$V.tgz        -n cloister-system --wait
 ```
 
+Without Helm, the same release has `cloister-engine.yaml`, `cloister-cluster.yaml` and, for physical machines,
+`cloister-boot.yaml`: apply them in this order with `kubectl apply --server-side -f`.
+
 Then add the console to Headlamp: [distribution/headlamp-values.yaml](distribution/headlamp-values.yaml), or on k4all
 [distribution/k4all-headlamp-overrides.yaml](distribution/k4all-headlamp-overrides.yaml).
 
@@ -66,6 +69,7 @@ spec:
 - [Who can do what, kubeconfigs](docs/access.md)
 - [Nodes as pods, and their limits](docs/node-pods.md)
 - [Physical machines: ISO, PXE, approval](docs/bare-metal.md)
+- [Snapshots and how to restore one](docs/restore.md)
 
 ## Remove
 

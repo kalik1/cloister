@@ -20,6 +20,13 @@ helm upgrade cloister ... --reuse-values --set boot.enabled=true
 kubectl patch cloisterconfig cloister --type=merge -p '{"spec":{"metal":{"enabled":true}}}'
 ```
 
+Without Helm (k4all installs Cloister from plain manifests), apply the boot server's file of the same release, and then
+the same setting:
+
+```sh
+kubectl apply --server-side -f https://github.com/kalik1/cloister/releases/download/v<version>/cloister-boot.yaml
+```
+
 Machines find the boot server at the node's address, port 30443 (HTTPS) and 30080 (HTTP, for network starts only).
 Behind another name or address, set `spec.metal.externalURL`. `status.bootURL` shows the address in use.
 

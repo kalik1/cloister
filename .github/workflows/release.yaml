@@ -242,7 +242,7 @@ jobs:
         id: meta
         working-directory: ${{ runner.temp }}/release-files
         run: |
-          for f in "${PACKAGE_NAME}-${VERSION}.tar.gz" "${PACKAGE_NAME}-${VERSION}.tar.gz.sha256" artifacthub-pkg.yml cloister-cluster.yaml cloister-engine.yaml "cloister-${VERSION}.tgz" "cloister-engine-${VERSION}.tgz"; do
+          for f in "${PACKAGE_NAME}-${VERSION}.tar.gz" "${PACKAGE_NAME}-${VERSION}.tar.gz.sha256" artifacthub-pkg.yml cloister-cluster.yaml cloister-engine.yaml cloister-boot.yaml "cloister-${VERSION}.tgz" "cloister-engine-${VERSION}.tgz"; do
             [ -s "${f}" ] || { echo "::error::${f} is missing from the build job's files"; exit 1; }
           done
           sha256sum -c "${PACKAGE_NAME}-${VERSION}.tar.gz.sha256"
@@ -262,7 +262,7 @@ jobs:
             "${PACKAGE_NAME}-${VERSION}.tar.gz" \
             "${PACKAGE_NAME}-${VERSION}.tar.gz.sha256" \
             artifacthub-pkg.yml \
-            cloister-cluster.yaml cloister-engine.yaml \
+            cloister-cluster.yaml cloister-engine.yaml cloister-boot.yaml \
             "cloister-${VERSION}.tgz" "cloister-engine-${VERSION}.tgz" \
             "${KIND[@]}" \
             --repo "${GITHUB_REPOSITORY}" \

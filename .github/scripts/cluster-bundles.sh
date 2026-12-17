@@ -4,6 +4,7 @@
 # The files each GitHub Release carries next to the plugin:
 #   cloister-engine.yaml   Cluster API and Kamaji (charts/cloister-engine)
 #   cloister-cluster.yaml  Cloister: CRDs, controller, gateway, roles (charts/cloister)
+#   cloister-boot.yaml     the boot server for physical machines, on top of cloister-cluster.yaml
 #   cloister-<v>.tgz, cloister-engine-<v>.tgz   the same as Helm charts
 # The plain files are for distributions (k4all) and for kubectl apply --server-side.
 set -euo pipefail
@@ -30,4 +31,10 @@ metadata:
   echo "$namespace"
   helm template cloister "$out/cloister-${version}.tgz" --namespace cloister-system --kube-version 1.36.0
 } > "$out/cloister-cluster.yaml"
-for f in cloister-engine.yaml cloister-cluster.yaml; do echo "$f: $(grep -c '^kind:' "$out/$f") objects"; done
+{
+  echo "# The boot server of Cloister ${version}, for physical machines. Apply cloister-cluster.yaml first, then this with"
+  echo "# --server-side. It asks for a volume of 5 GiB and opens the node ports 30443 and 30080."
+  helm template cloister "$out/cloister-${version}.tgz" --namespace cloister-system --kube-version 1.36.0 --set boot.enabled=true |
+    python3 "$(dirname "$0")/only-new.py" "$out/cloister-cluster.yaml"
+} > "$out/cloister-boot.yaml"
+for f in cloister-engine.yaml cloister-cluster.yaml cloister-boot.yaml; do echo "$f: $(grep -c '^kind:' "$out/$f") objects"; done
