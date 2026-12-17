@@ -30,7 +30,7 @@ export function PlatformTab() {
   const v = useCloister();
   const p = v.config?.status?.platform;
   if (!p) return <Notice title="Not looked at yet">{v.configs.forbidden ? "Your role cannot read Cloister's settings." : "Cloister's controller reports what it finds here a few seconds after it starts."}</Notice>;
-  const vmAddon = v.capabilities.k4all ? k4allAddonUrl('virtualization') : null;
+  const vmAddon = v.capabilities.k4all ? k4allAddonUrl('features') : null;
   const findings: Finding[] = [
     {
       name: 'Virtual machines (KubeVirt)',

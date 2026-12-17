@@ -108,10 +108,13 @@ export function headlampUrl(route: string, params: Record<string, string>): stri
   }
 }
 
-/** A page of the k4all addon's settings (/k4all/settings/<page>) when the k4all plugin is loaded. */
-export function k4allAddonUrl(page: string): string | null {
+/** Pages of the k4all addon's settings Cloister points at, as that plugin addresses them: some are tabs of one page. */
+const K4ALL_PAGES = { features: '?tab=features', networking: '?tab=networking', virtualization: '/virtualization' };
+
+/** A page of the k4all addon's settings, when the k4all plugin is loaded. */
+export function k4allAddonUrl(page: keyof typeof K4ALL_PAGES): string | null {
   const base = headlampUrl('k4all-settings', {});
-  return base ? `${base.replace(/\/$/, '')}/${page}` : null;
+  return base ? base.replace(/\/$/, '') + K4ALL_PAGES[page] : null;
 }
 
 /** The route Hangar, the sibling console for virtual machines, registers (a VM: view "vm", its namespace, its name). */

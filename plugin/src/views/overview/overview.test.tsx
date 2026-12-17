@@ -8,7 +8,7 @@ import OverviewView from '.';
 describe('the overview', () => {
   it('says how every cluster is, draws its plan and links to it', () => {
     renderView(<OverviewView />);
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('1 of 3 clusters are ready. sandbox is degraded: One node of pool pods is not ready. next is being built.');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('1 of 3 clusters is ready. sandbox is degraded: One node of pool pods is not ready. next is being built.');
     const plans = within(screen.getByRole('list', { name: 'Plans of the clusters' }));
     expect(plans.getAllByRole('link').map(a => a.getAttribute('href'))).toEqual(['/cloister/clusters/demo', '/cloister/clusters/next', '/cloister/clusters/sandbox']);
     expect(plans.getByRole('img', { name: /^Plan of Demo: the wall is virtual machines/ })).toBeTruthy();

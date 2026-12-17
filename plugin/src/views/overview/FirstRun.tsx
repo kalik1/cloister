@@ -32,7 +32,7 @@ export function FirstRun() {
   const t = useTokens();
   const v = useCloister();
   const providers = v.providers.items.filter(p => p.spec.enabled !== false);
-  const kubevirtPage = v.capabilities.k4all && !v.capabilities.kubevirt ? k4allAddonUrl('virt') : null;
+  const kubevirtPage = v.capabilities.k4all && !v.capabilities.kubevirt ? k4allAddonUrl('features') : null;
   return (
     <>
       <Band label="What Cloister does">

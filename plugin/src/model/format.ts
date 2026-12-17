@@ -26,18 +26,6 @@ export function parseGoDuration(s: string | null | undefined): number | null {
   return m[1] === '-' ? -total : total;
 }
 
-/** ms as a Go duration ("720h0m0s"). Whole seconds. */
-export function toGoDuration(ms: number): string {
-  const neg = ms < 0;
-  let s = Math.round(Math.abs(ms) / 1000);
-  const h = Math.floor(s / 3600);
-  s -= h * 3600;
-  const m = Math.floor(s / 60);
-  s -= m * 60;
-  const out = h ? `${h}h${m}m${s}s` : m ? `${m}m${s}s` : `${s}s`;
-  return neg ? `-${out}` : out;
-}
-
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
@@ -147,20 +135,9 @@ export function listWords(items: string[], last = 'and'): string {
   return `${items.slice(0, -1).join(', ')} ${last} ${items[items.length - 1]}`;
 }
 
-/** A percentage 0..100 of done/total, or null when the total is unknown. */
-export function percent(done: number | null | undefined, total: number | null | undefined): number | null {
-  if (!total || total <= 0 || done === null || done === undefined) return null;
-  return Math.max(0, Math.min(100, (done / total) * 100));
-}
-
 /** "succeeded" → "Succeeded": a word as the screens write states. */
 export function upperFirst(s: string): string {
   return s ? s[0].toUpperCase() + s.slice(1) : s;
-}
-
-/** The first letter in lower case, the rest as is ("Being built" to "being built"). */
-export function lowerFirst(s: string): string {
-  return s ? s[0].toLowerCase() + s.slice(1) : s;
 }
 
 /** A long message cut to `max` characters with "…" (the screens give the whole of it as a title). */

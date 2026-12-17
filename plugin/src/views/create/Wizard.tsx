@@ -21,7 +21,7 @@ import { count } from '../../model/format';
 import { cpNamespace, nodesNamespace, slug } from '../../model/names';
 import { blocking, problemOf } from '../../model/poolSpec';
 import { getAt, setAt } from '../../model/schemaForm';
-import { HostedClusterSpec, NodePool } from '../../model/types';
+import { HostedClusterSpec, NodePool, NodeProvider } from '../../model/types';
 import { ListProblem, Loading } from '../../shell/Gate';
 import { hrefFor, useNav } from '../../shell/nav';
 import { previewChange } from '../../ui/ChangeDialog';
@@ -188,7 +188,7 @@ function WizardForm() {
                 )}
                 {first && (
                   <Box sx={{ mt: 1.5 }}>
-                    {level === 'simple' ? <QuickNode pool={first} onChange={setFirst} driver={provider?.spec.driver} /> : <PoolForm pool={first} onChange={setFirst} provider={provider} cluster={draft.cluster} problems={poolProblems[0] ?? []} brief idPrefix="first-pool" />}
+                    {level === 'simple' ? <QuickNode pool={first} onChange={setFirst} provider={provider} /> : <PoolForm pool={first} onChange={setFirst} provider={provider} cluster={draft.cluster} problems={poolProblems[0] ?? []} brief idPrefix="first-pool" />}
                     {level === 'simple' && (
                       <More label="More about the nodes" problems={blocking(poolProblems[0] ?? []).filter(p => p.field !== 'provider' && p.field !== 'metadata.name').length}>
                         <PoolForm pool={first} onChange={setFirst} provider={provider} cluster={draft.cluster} problems={poolProblems[0] ?? []} brief idPrefix="first-pool" />
@@ -254,7 +254,9 @@ function VersionPick({ value, onChange, offered, problem }: { value: string; onC
 }
 
 /** The three numbers people change most; the rest is under "More". */
-function QuickNode({ pool, onChange, driver }: { pool: NodePool; onChange: (p: NodePool) => void; driver?: string }) {
+function QuickNode({ pool, onChange, provider }: { pool: NodePool; onChange: (p: NodePool) => void; provider?: NodeProvider }) {
+  const driver = provider?.spec.driver;
+  const known = provider?.spec.parametersSchema?.properties;
   const p = pool.spec.parameters;
   const param = (k: string, x: unknown) => onChange({ ...pool, spec: { ...pool.spec, parameters: setAt(p ?? {}, [k], x) } });
   const cpuKey = driver === 'vm' ? 'cores' : 'cpu';
@@ -275,9 +277,11 @@ function QuickNode({ pool, onChange, driver }: { pool: NodePool; onChange: (p: N
           <Field label="Memory of each" field="NodePool spec.parameters.memory">
             <Amount label="Memory of each node" value={text('memory')} onChange={x => param('memory', x)} placeholder="4Gi" presets={['4Gi', '8Gi', '16Gi']} />
           </Field>
-          <Field label="Disk of each" field="NodePool spec.parameters.diskSize">
-            <Amount label="Disk of each node" value={text('diskSize')} onChange={x => param('diskSize', x)} placeholder="20Gi" presets={['20Gi', '40Gi', '80Gi']} />
-          </Field>
+          {(!known || 'diskSize' in known) && (
+            <Field label="Disk of each" field="NodePool spec.parameters.diskSize">
+              <Amount label="Disk of each node" value={text('diskSize')} onChange={x => param('diskSize', x)} placeholder="20Gi" presets={['20Gi', '40Gi', '80Gi']} />
+            </Field>
+          )}
         </>
       )}
     </>

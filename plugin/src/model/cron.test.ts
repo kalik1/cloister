@@ -1,4 +1,4 @@
-import { cronWords, nextAfter, parseCron, runsAfter, scheduleWords, typicalGap } from './cron';
+import { cronWords, nextAfter, parseCron, runsAfter } from './cron';
 
 const T = (s: string) => Date.parse(s);
 const iso = (n: number | null) => (n === null ? null : new Date(n).toISOString());
@@ -90,21 +90,14 @@ describe('nextAfter', () => {
 
 describe('words', () => {
   it('says the common schedules plainly', () => {
-    expect(scheduleWords('0 2 * * *')).toBe('every day at 02:00 (UTC)');
-    expect(scheduleWords('*/15 * * * *')).toBe('every 15 minutes');
-    expect(scheduleWords('@hourly')).toBe('every hour, on the hour');
-    expect(scheduleWords('0 */6 * * *')).toBe('every 6 hours at 00 past (UTC)');
-    expect(scheduleWords('30 1 * * 1-5')).toBe('every weekday at 01:30 (UTC)');
-    expect(scheduleWords('0 3 * * 0')).toBe('every Sunday at 03:00 (UTC)');
-    expect(scheduleWords('0 4 1 * *')).toBe('on day 1 of the month at 04:00 (UTC)');
-    expect(scheduleWords('@every 6h')).toBe('every 6 hours, counted from the last run');
-    expect(scheduleWords('CRON_TZ=Europe/Rome 0 2 * * *')).toBe('every day at 02:00 (Europe/Rome)');
-    expect(scheduleWords('nope')).toMatch(/invalid schedule/);
-  });
-
-  it('gives the gap between runs', () => {
-    expect(typicalGap(cron('*/15 * * * *'), T('2026-12-14T00:00:00Z'))).toBe(15 * 60_000);
-    expect(typicalGap(cron('@every 2h'), 0)).toBe(7_200_000);
-    expect(cronWords(cron('0 2 * * *'))).toContain('02:00');
+    expect(cronWords(cron('0 2 * * *'))).toBe('every day at 02:00 (UTC)');
+    expect(cronWords(cron('*/15 * * * *'))).toBe('every 15 minutes');
+    expect(cronWords(cron('@hourly'))).toBe('every hour, on the hour');
+    expect(cronWords(cron('0 */6 * * *'))).toBe('every 6 hours at 00 past (UTC)');
+    expect(cronWords(cron('30 1 * * 1-5'))).toBe('every weekday at 01:30 (UTC)');
+    expect(cronWords(cron('0 3 * * 0'))).toBe('every Sunday at 03:00 (UTC)');
+    expect(cronWords(cron('0 4 1 * *'))).toBe('on day 1 of the month at 04:00 (UTC)');
+    expect(cronWords(cron('@every 6h'))).toBe('every 6 hours, counted from the last run');
+    expect(cronWords(cron('CRON_TZ=Europe/Rome 0 2 * * *'))).toBe('every day at 02:00 (Europe/Rome)');
   });
 });

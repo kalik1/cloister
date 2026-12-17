@@ -24,8 +24,6 @@ export const STATE: Record<Tone, string> = {
   idle: '#7C8A94',
 };
 
-export type StateTone = Tone;
-
 export interface CloisterTokens {
   dark: boolean;
   /** The roof band (always dark): the one loud element of a screen. */

@@ -9,12 +9,10 @@ import Box from '@mui/material/Box';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import MenuItem from '@mui/material/MenuItem';
 import Radio from '@mui/material/Radio';
-import Switch from '@mui/material/Switch';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import yaml from 'js-yaml';
 import React from 'react';
-import { goDurationWords, parseGoDuration } from '../model/format';
 import { useSettings } from '../shell/settings';
 import { IconAction, Mono } from './kit';
 import { useTokens } from './useTokens';
@@ -99,67 +97,6 @@ export function TextInput({ value, onChange, placeholder, id, mono, width = 360,
   );
 }
 
-export function NumberInput({ value, onChange, id, min = 1 }: { value: number | undefined; onChange: (v: number | undefined) => void; id?: string; min?: number }) {
-  return (
-    <TextField
-      id={id}
-      size="small"
-      type="number"
-      value={value ?? ''}
-      inputProps={{ min }}
-      onChange={e => {
-        const n = parseInt(e.target.value, 10);
-        onChange(isFinite(n) ? n : undefined);
-      }}
-      sx={{ width: 140 }}
-    />
-  );
-}
-
-/** A Go duration ("720h", "30m"), with what it means in words and presets. */
-export function DurationInput({ value, onChange, id, presets, placeholder }: { value: string | undefined; onChange: (v: string | undefined) => void; id?: string; presets?: { label: string; value: string }[]; placeholder?: string }) {
-  const t = useTokens();
-  const ms = value ? parseGoDuration(value) : null;
-  return (
-    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-      <TextField
-        id={id}
-        size="small"
-        value={value ?? ''}
-        placeholder={placeholder}
-        onChange={e => onChange(e.target.value.trim() === '' ? undefined : e.target.value.trim())}
-        inputProps={{ spellCheck: false, style: { fontFamily: t.font.mono } }}
-        sx={{ width: 150 }}
-      />
-      {presets?.map(p => (
-        <Box
-          key={p.value}
-          component="button"
-          type="button"
-          aria-pressed={value === p.value}
-          onClick={() => onChange(p.value)}
-          sx={{
-            all: 'unset',
-            cursor: 'pointer',
-            px: 1,
-            py: 0.25,
-            borderRadius: '2px',
-            fontSize: t.type.small,
-            border: `1px solid ${value === p.value ? t.accent : t.rule}`,
-            color: value === p.value ? t.accent : t.text,
-            '&:focus-visible': { outline: `2px solid ${t.focus}`, outlineOffset: 1 },
-          }}
-        >
-          {p.label}
-        </Box>
-      ))}
-      <Box component="span" sx={{ fontSize: t.type.small, color: value && ms === null ? 'error.main' : t.muted }}>
-        {!value ? '' : ms === null ? 'Not a duration: write it as 720h, 30m or 1h30m' : goDurationWords(value)}
-      </Box>
-    </Box>
-  );
-}
-
 /** A list of strings (names, resources): type and Enter, or pick from `options`. */
 export function ListInput({ value, onChange, options = [], placeholder, id, mono = true }: { value: string[] | undefined; onChange: (v: string[] | undefined) => void; options?: string[]; placeholder?: string; id?: string; mono?: boolean }) {
   const t = useTokens();
@@ -175,25 +112,6 @@ export function ListInput({ value, onChange, options = [], placeholder, id, mono
       renderInput={params => <TextField {...params} placeholder={(value ?? []).length ? undefined : placeholder} inputProps={{ ...params.inputProps, spellCheck: false }} />}
       sx={{ maxWidth: 560, '& .MuiChip-label': { fontFamily: mono ? t.font.mono : undefined, fontSize: t.type.small } }}
     />
-  );
-}
-
-/** Not set (the default), yes or no, for an optional boolean. */
-export function TriState({ value, onChange, defaultWords, id, yes = 'Yes', no = 'No' }: { value: boolean | null | undefined; onChange: (v: boolean | undefined) => void; defaultWords: string; id?: string; yes?: string; no?: string }) {
-  return (
-    <TextField
-      id={id}
-      select
-      size="small"
-      value={value === true ? 'y' : value === false ? 'n' : ''}
-      onChange={e => onChange(e.target.value === 'y' ? true : e.target.value === 'n' ? false : undefined)}
-      SelectProps={{ displayEmpty: true }}
-      sx={{ minWidth: 260 }}
-    >
-      <MenuItem value="">{defaultWords}</MenuItem>
-      <MenuItem value="y">{yes}</MenuItem>
-      <MenuItem value="n">{no}</MenuItem>
-    </TextField>
   );
 }
 
@@ -343,17 +261,5 @@ export function RadioRows<T extends string>({ value, onChange, choices, name, la
         );
       })}
     </Box>
-  );
-}
-
-/** The Kubernetes details switch: field names next to the words. */
-export function DetailsSwitch() {
-  const t = useTokens();
-  const [settings, update] = useSettings();
-  return (
-    <FormControlLabel
-      control={<Switch size="small" checked={settings.details} onChange={e => update({ details: e.target.checked })} />}
-      label={<Box sx={{ fontSize: t.type.body }}>Kubernetes details</Box>}
-    />
   );
 }

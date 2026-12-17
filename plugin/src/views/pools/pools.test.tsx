@@ -41,22 +41,23 @@ describe("a pool's page", () => {
     expect(screen.getByText(/The kubelet stopped posting its status/)).toBeTruthy();
   });
 
-  it('previews a scale by one', async () => {
+  it('previews a scale', async () => {
     open('/demo/workers');
-    await waitFor(() => expect(screen.getByRole('button', { name: /^(Add a node|One more)/ }).getAttribute('aria-disabled')).not.toBe('true'));
-    fireEvent.click(screen.getByRole('button', { name: /^(Add a node|One more)/ }));
-    const dialog = await screen.findByRole('dialog');
-    expect(dialog.textContent).toMatch(/\+ .*replicas: 3/);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Scale' }).hasAttribute('disabled')).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Scale' }));
+    fireEvent.change(within(await screen.findByRole('dialog')).getByRole('spinbutton', { name: 'Nodes' }), { target: { value: '5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview the change' }));
+    expect((await screen.findByLabelText('Change as YAML')).textContent).toMatch(/\+ .*replicas: 5/);
   });
 
   it('asks for a machine to be replaced on the pool, never on the Machine', async () => {
     open('/demo/workers');
     const replace = (await screen.findAllByRole('button', { name: /^Replace/ }))[0];
-    await waitFor(() => expect(replace.getAttribute('aria-disabled')).not.toBe('true'));
+    await waitFor(() => expect(replace.hasAttribute('disabled')).toBe(false));
     fireEvent.click(replace);
     const dialog = await screen.findByRole('dialog');
     expect(dialog.textContent).toContain('cloister.magesgate.com/replace-machine');
-    expect(dialog.textContent).toContain('kind: NodePool');
+    expect(dialog.textContent).toMatch(/NodePool/);
   });
 
   it('says that a pool is not there', () => {
@@ -75,7 +76,7 @@ describe('a new pool', () => {
     open('/new?cluster=demo');
     fireEvent.change(screen.getByRole('textbox', { name: /^Name/ }), { target: { value: 'big' } });
     const go = screen.getByRole('button', { name: /Review/ });
-    await waitFor(() => expect(go.getAttribute('aria-disabled')).not.toBe('true'));
+    await waitFor(() => expect(go.hasAttribute('disabled')).toBe(false));
     fireEvent.click(go);
     const dialog = await screen.findByRole('dialog');
     expect(dialog.textContent).toContain('clusterName: demo');

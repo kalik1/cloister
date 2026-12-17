@@ -1,4 +1,4 @@
-import { bytes, clip, count, goDurationWords, listWords, parseGoDuration, parseQuantity, percent, relative, spanShort, spanWords, toGoDuration } from './format';
+import { bytes, clip, count, goDurationWords, listWords, parseGoDuration, parseQuantity, relative, spanShort, spanWords } from './format';
 
 describe('format', () => {
   it('parses and writes Go durations', () => {
@@ -9,8 +9,6 @@ describe('format', () => {
     expect(parseGoDuration('0')).toBe(0);
     expect(parseGoDuration('30d')).toBeNull();
     expect(parseGoDuration('')).toBeNull();
-    expect(toGoDuration(720 * 3_600_000)).toBe('720h0m0s');
-    expect(toGoDuration(90_000)).toBe('1m30s');
   });
 
   it('says spans for people', () => {
@@ -31,8 +29,6 @@ describe('format', () => {
     expect(count(1, 'node')).toBe('1 node');
     expect(count(2, 'entry', 'entries')).toBe('2 entries');
     expect(listWords(['a', 'b', 'c'])).toBe('a, b and c');
-    expect(percent(5, 10)).toBe(50);
-    expect(percent(5, 0)).toBeNull();
   });
 });
 

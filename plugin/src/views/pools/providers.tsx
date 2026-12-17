@@ -48,7 +48,7 @@ export function providerFix(p: NodeProvider, v: Pick<CloisterData, 'capabilities
   if (p.spec.enabled === false) return { label: 'Turn it on', to: providerHref(p.metadata.name) };
   if (p.status?.ready !== false) return null;
   if (p.spec.driver === 'metal' && !v.config?.spec?.metal?.enabled) return { label: 'Turn on the metal service', to: hrefFor('settings', 'metal') };
-  const addon = p.spec.driver === 'vm' && v.capabilities.k4all ? k4allAddonUrl('virtualization') : null;
+  const addon = p.spec.driver === 'vm' && v.capabilities.k4all ? k4allAddonUrl('features') : null;
   if (addon) return { label: 'Turn on virtual machines in k4all', to: addon };
   return { label: 'See what it needs', to: providerHref(p.metadata.name) };
 }

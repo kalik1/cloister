@@ -10,14 +10,11 @@ import { Obj } from '../model/types';
 import { ktext } from './client';
 import { PolledList, usePolledList } from './polled';
 
-export type Role = 'control-plane' | 'etcd' | 'etcd-snapshot' | 'autoscaler';
-
 const path = (group: string, ns: string, resource: string) => `${group ? `/apis/${group}` : '/api/v1'}/namespaces/${ns}/${resource}`;
 
 export const usePodsIn = (ns: string | null): PolledList => usePolledList(ns && path('', ns, 'pods'), {}, 10_000);
 export const useClaimsIn = (ns: string | null): PolledList => usePolledList(ns && path('', ns, 'persistentvolumeclaims'), {}, 60_000);
 export const useJobsIn = (ns: string | null): PolledList => usePolledList(ns && path('batch/v1', ns, 'jobs'));
-export const useCronJobsIn = (ns: string | null): PolledList => usePolledList(ns && path('batch/v1', ns, 'cronjobs'), {}, 60_000);
 export const usePodMetricsIn = (ns: string | null): PolledList => usePolledList(ns && path('metrics.k8s.io/v1beta1', ns, 'pods'), {}, 30_000);
 
 /** The events about a hosted cluster: in its two namespaces, and those of the HostedCluster (cluster-scoped objects' events are kept in "default"). */

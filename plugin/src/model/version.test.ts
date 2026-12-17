@@ -21,7 +21,7 @@ describe('versions to upgrade to', () => {
 
   it('compare as numbers', () => {
     expect(['v1.9.0', 'v1.34.10', 'v1.34.9'].sort(compareVersions)).toEqual(['v1.9.0', 'v1.34.9', 'v1.34.10']);
-    expect(minorOf('v1.34.2')).toBe('v1.34');
+    expect(minorOf('v1.34.2')).toBe('1.34');
   });
 
   it('a pool more than three minors behind blocks', () => {

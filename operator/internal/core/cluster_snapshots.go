@@ -20,12 +20,13 @@ import (
 // toolsImage has the shell that the etcd image lacks: it names the finished snapshots and removes old ones.
 const toolsImage = "docker.io/library/busybox:1.37.0"
 
-// rotateScript gives the checked snapshot its name, then keeps the newest ones.
+// rotateScript gives the checked snapshot its name, then keeps the newest ones. Of unfinished files it removes only
+// those that no Job can still be writing: a snapshot asked for by hand may run beside the scheduled one.
 const rotateScript = `set -eu
 cd /snapshots
 mv ".partial-$JOB.db" "etcd-$(date -u +%Y%m%dT%H%M%SZ).db"
 sync
-rm -f .partial-*
+find . -name '.partial-*' -mmin +60 -delete
 ls -1 etcd-*.db | sort -r | tail -n "+$((KEEP + 1))" | while read -r old; do rm -f -- "$old"; done
 ls -l
 `

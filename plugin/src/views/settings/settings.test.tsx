@@ -28,7 +28,7 @@ it.each(['', '/network', '/metal', '/platform', '/engine', '/preferences', '/abo
 
 it('says what turning the metal service off does, before it does it', async () => {
   open('/metal');
-  expect(screen.getByRole('button', { name: 'Review the change' }).getAttribute('aria-disabled')).toBe('true');
+  expect(screen.getByRole('button', { name: 'Review the change' }).hasAttribute('disabled')).toBe(true);
   fireEvent.click(screen.getByRole('checkbox', { name: /Run the metal service/ }));
   fireEvent.click(screen.getByRole('button', { name: 'Review the change' }));
   expect((await screen.findByRole('dialog')).textContent).toContain('The boot server stops');

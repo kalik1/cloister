@@ -1,11 +1,11 @@
 vi.mock('@kinvolk/headlamp-plugin/lib', () => vi.importActual('../../testing/headlamp'));
 
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import { fixtureData, LOADING } from '../../api/fixtureData';
 import { clearPermissionCache } from '../../api/permissions';
 import { PROVIDERS } from '../../model/fixtures';
 import { useNav } from '../../shell/nav';
-import { answer, forgetAnswers, requests } from '../../testing/headlamp';
+import { answer, forgetAnswers } from '../../testing/headlamp';
 import { RenderOptions, renderView } from '../../testing/render';
 import CreateView from '.';
 
@@ -41,10 +41,15 @@ describe('the new-cluster wizard', () => {
     expect(text).toContain('kind: HostedCluster');
     expect(text).toContain('kind: NodePool');
     expect(text).toContain('cloister-team-blue');
-    answer(/hostedclusters|nodepools/, (_p: string, init: { body?: string }) => JSON.parse(init.body ?? '{}'));
+    const dry: unknown[] = [];
+    answer(/hostedclusters|nodepools/, (_p: string, init: { body?: string }, query?: Record<string, string>) => {
+      dry.push(query?.dryRun);
+      return JSON.parse(init.body ?? '{}');
+    });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Validate' }));
-    await waitFor(() => expect(requests.some(r => r.method === 'POST' && /hostedclusters/.test(r.path))).toBe(true));
-    expect(requests.filter(r => r.method !== 'GET' && /hostedclusters|nodepools/.test(r.path)).every(r => r.path.includes('dryRun=All'))).toBe(true);
+    expect(await within(dialog).findByText('Valid')).toBeTruthy();
+    expect(dry.length).toBeGreaterThan(0);
+    expect(dry.every(x => x === 'All')).toBe(true);
   });
 
   it('refuses nodes that share the kernel until somebody accepts it', async () => {

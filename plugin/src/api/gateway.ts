@@ -8,7 +8,7 @@
  */
 
 import { GATEWAY_VERSION, Obj } from '../model/types';
-import { kget, kpost, ktext } from './client';
+import { kpost, ktext } from './client';
 import { PolledList, usePolledList } from './polled';
 
 const base = `/apis/${GATEWAY_VERSION}`;
@@ -16,10 +16,6 @@ const of = (cluster: string) => `${base}/hostedclusters/${encodeURIComponent(clu
 
 /** A path of the hosted cluster's API ("/api/v1/pods") as a path of this cluster's. */
 export const hostedPath = (cluster: string, path: string) => `${of(cluster)}/proxy/${path.replace(/^\//, '')}`;
-
-export function hostedGet<T = any>(cluster: string, path: string, query?: Record<string, string>, opts: { signal?: AbortSignal } = {}): Promise<T> {
-  return kget<T>(hostedPath(cluster, path), query, opts);
-}
 
 /** The log of a container in the hosted cluster. */
 export function hostedLog(cluster: string, ns: string, pod: string, query: Record<string, string>): Promise<string> {

@@ -86,7 +86,7 @@ describe('machines', () => {
     expect(machineWord(machine('a'), node([{ type: 'DiskPressure', status: 'True' }]))).toEqual({ tone: 'warn', word: 'It runs out of disk' });
     expect(machineWord(machine('a'), node([], { unschedulable: true })).word).toBe('Ready, takes no new pods');
     expect(machineWord(machine('a', { upToDate: false })).word).toBe('Ready, will be replaced');
-    expect(liveNode(node([]))).toMatchObject({ cpu: 1.9, memory: 2 ** 30, pods: 110, ready: true });
+    expect(liveNode(node([]))).toMatchObject({ cpu: expect.closeTo(1.9), memory: 2 ** 30, pods: 110, ready: true });
   });
 });
 

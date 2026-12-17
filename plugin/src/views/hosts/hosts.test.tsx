@@ -117,7 +117,7 @@ describe('boot media', () => {
 
   it('offers no download of a revoked one', () => {
     open('/media/item/old', { data: fixtureData({ media: [bootMedia('old', { phase: 'Revoked' }, { revoked: true })] }) });
-    expect(screen.getByRole('button', { name: /Download the ISO/ }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('button', { name: /Download the ISO/ }).hasAttribute('disabled')).toBe(true);
     expect(screen.queryByText('From a USB stick')).toBeNull();
   });
 });

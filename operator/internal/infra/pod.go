@@ -3,6 +3,7 @@ package infra
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -128,7 +129,7 @@ const evicted = "Ended"
 func podState(pod *corev1.Pod, keeps bool) State {
 	switch pod.Status.Phase {
 	case corev1.PodFailed, corev1.PodSucceeded:
-		st := State{Reason: evicted, Message: "The node pod ended: " + orUnknown(firstOf(pod.Status.Message, pod.Status.Reason))}
+		st := State{Reason: evicted, Message: "The node pod ended: " + firstOf(pod.Status.Message, pod.Status.Reason, "no reason is given")}
 		if keeps {
 			st.Message += ". A new one takes over its disk"
 		} else {
@@ -170,7 +171,7 @@ func podState(pod *corev1.Pod, keeps bool) State {
 func containerTrouble(all []corev1.ContainerStatus) string {
 	for _, c := range all {
 		if t := c.State.Terminated; t != nil && t.ExitCode != 0 {
-			return fmt.Sprintf("The container %s stopped with status %d: %s", c.Name, t.ExitCode, orUnknown(firstOf(t.Message, t.Reason)))
+			return fmt.Sprintf("The container %s stopped with status %d: %s", c.Name, t.ExitCode, firstOf(strings.TrimSpace(t.Message), t.Reason, "no reason is given"))
 		}
 		w := c.State.Waiting
 		if w == nil || w.Reason == "PodInitializing" || w.Reason == "ContainerCreating" {
@@ -178,7 +179,7 @@ func containerTrouble(all []corev1.ContainerStatus) string {
 		}
 		text := firstOf(w.Message, w.Reason)
 		if last := c.LastTerminationState.Terminated; last != nil && last.Message != "" {
-			text = last.Message
+			text = strings.TrimSpace(last.Message)
 		}
 		return fmt.Sprintf("The container %s does not start (%s): %s", c.Name, w.Reason, text)
 	}

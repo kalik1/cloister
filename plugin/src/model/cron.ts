@@ -355,19 +355,3 @@ export function cronWords(c: Cron): string {
   if (!times) return `${days}${inMonths}, ${mins.length} times an hour in ${hours.length} hours${zone}`;
   return `${days}${inMonths}${at}${zone}`;
 }
-
-/** Words for a schedule string, or the parser's error. */
-export function scheduleWords(text: string | null | undefined): string {
-  const p = parseCron(text);
-  return p.ok ? cronWords(p.cron) : p.error;
-}
-
-/** The typical gap between runs (ms), from the next few runs. */
-export function typicalGap(c: Cron, from: number): number {
-  if (c.kind === 'every') return c.delayMs;
-  const runs = runsAfter(c, from, 8);
-  if (runs.length < 2) return 365 * 86_400_000;
-  let min = Infinity;
-  for (let i = 1; i < runs.length; i++) min = Math.min(min, runs[i] - runs[i - 1]);
-  return min;
-}

@@ -67,11 +67,6 @@ export function useCanState(a: Attrs | null): boolean | null {
   return a ? ok : null;
 }
 
-/** true/false once known; true while loading so controls do not flicker. */
-export function useCan(a: Attrs | null): boolean {
-  return useCanState(a) !== false;
-}
-
 export const NOT_ALLOWED = 'Your role does not allow this';
 
 /** The reason a control is disabled, or null when allowed. */

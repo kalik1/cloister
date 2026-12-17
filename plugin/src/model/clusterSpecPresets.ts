@@ -54,9 +54,15 @@ export const PRESETS: Preset[] = [
 /** A preset's node size in the words of the provider's parameters; {} when the provider sizes its own machines. */
 export function presetParameters(p: Preset, provider: NodeProvider | undefined): Record<string, unknown> {
   if (provider?.spec.type !== 'BuiltIn') return {};
-  if (provider.spec.driver === 'vm') return { cores: p.node.cpu, memory: p.node.memory, diskSize: p.node.disk };
-  if (provider.spec.driver === 'pod') return { cpu: String(p.node.cpu), memory: p.node.memory, diskSize: p.node.disk };
-  return {};
+  const all: Record<string, unknown> =
+    provider.spec.driver === 'vm'
+      ? { cores: p.node.cpu, memory: p.node.memory, diskSize: p.node.disk }
+      : provider.spec.driver === 'pod'
+      ? { cpu: String(p.node.cpu), memory: p.node.memory, diskSize: p.node.disk }
+      : {};
+  // A schema that lacks one of them refuses it: an engine of another version may have other settings.
+  const known = provider.spec.parametersSchema?.properties;
+  return known ? Object.fromEntries(Object.entries(all).filter(([k]) => k in known)) : all;
 }
 
 /** A copy without some of its fields. */

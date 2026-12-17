@@ -46,6 +46,6 @@ it.each(STARTERS.map(s => [s.id, s] as const))('previews the starter %s', async 
 it('explains YAML that is not a provider', () => {
   open('/new');
   fireEvent.change(screen.getByRole('textbox', { name: /YAML/ }), { target: { value: 'kind: Pod' } });
-  expect(screen.getByRole('button', { name: /Review/ }).getAttribute('aria-disabled')).toBe('true');
+  expect(screen.getByRole('button', { name: /Review/ }).hasAttribute('disabled')).toBe(true);
   expect(document.body.textContent).toMatch(/NodeProvider/);
 });

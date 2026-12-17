@@ -18,11 +18,6 @@ export interface ListState<T extends Obj = Obj> {
   forbidden: boolean;
 }
 
-/** A list's items once it answered without an error; null while loading, when denied, or after an error (which is not "none"). */
-export function readItems<T extends Obj>(l: ListState<T>): T[] | null {
-  return l.loaded && !l.error ? l.items : null;
-}
-
 export type InstallState =
   | { status: 'checking' }
   /** cloister.magesgate.com is not served. */

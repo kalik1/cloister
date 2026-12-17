@@ -77,7 +77,7 @@ export function UpgradePage({ c, pools }: { c: HostedCluster; pools: NodePool[] 
             }))}
           />
           <Box sx={{ mt: 1, fontSize: t.type.small, color: t.muted, maxWidth: '75ch' }}>
-            <Link href={`https://github.com/kubernetes/kubernetes/blob/master/CHANGELOG/CHANGELOG-${minor.replace(/^v/, '')}.md`} target="_blank" rel="noreferrer">
+            <Link href={`https://github.com/kubernetes/kubernetes/blob/master/CHANGELOG/CHANGELOG-${minor}.md`} target="_blank" rel="noreferrer">
               What is new in {minor}
             </Link>
             {further.length > 0 && `. ${further[0]} comes after it: Kubernetes goes up one minor version at a time.`}

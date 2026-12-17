@@ -24,6 +24,11 @@ const draft = (o = {}) => newDraft({ name: 'demo', config, provider: vm, ...o })
 const spec = (d: ClusterDraft, path: string, value: unknown): ClusterDraft => ({ ...d, cluster: { ...d.cluster, spec: setAt(d.cluster.spec, path.split('.'), value) } });
 
 describe('a new draft', () => {
+  it("sends only settings the provider's schema has", () => {
+    const thin = provider('pod', { driver: 'pod', parametersSchema: { type: 'object', properties: { cpu: { type: 'string' } } } });
+    expect(newDraft({ name: 'demo', config, provider: thin }).pools[0].spec.parameters).toEqual({ cpu: '2' });
+  });
+
   it('is complete and valid with nothing typed but a name', () => {
     const d = draft();
     expect(firstBlocker(d, ctx())).toBeNull();

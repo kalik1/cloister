@@ -25,7 +25,8 @@ const having = (re: RegExp) => files.filter(x => re.test(x.text)).map(x => x.f);
 describe('design hygiene', () => {
   it('no " · " meta strings', () => expect(having(/ · /)).toEqual([]));
   it('no upper-case text transforms (sentence case only)', () => expect(having(/textTransform:\s*['"]uppercase/)).toEqual([]));
-  it('no shadows (hairlines only)', () => expect(having(/boxShadow|box-shadow|elevation=\{?[1-9]/)).toEqual([]));
+  // A ring drawn inside the border ("inset 0 0 0 1px") is a hairline: it marks the chosen card.
+  it('no shadows (hairlines only)', () => expect(having(/boxShadow(?!:[^\n]*inset 0 0 0 1px)|box-shadow|elevation=\{?[1-9]/)).toEqual([]));
   it('no arrows appended to links or buttons', () => expect(having(/[→↗➜]|&rarr;|\s->\s*</)).toEqual([]));
 
   it('no leftovers of a sibling plugin', () => {

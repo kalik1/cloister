@@ -94,10 +94,10 @@ rules:
     verbs: [bind]
   # Kubernetes lets nobody grant what they do not have: spec.access hands these out, for one cluster each.
   - apiGroups: [gateway.cloister.magesgate.com]
-    resources: [clusters/proxy]
+    resources: [hostedclusters/proxy]
     verbs: [get, create, update, patch, delete]
   - apiGroups: [gateway.cloister.magesgate.com]
-    resources: [clusters/kubeconfig, clusters/viewerkubeconfig, clusters/adminkubeconfig, clusters/jointoken]
+    resources: [hostedclusters/kubeconfig, hostedclusters/viewerkubeconfig, hostedclusters/adminkubeconfig, hostedclusters/jointoken]
     verbs: [create]
   - apiGroups: ["", events.k8s.io]
     resources: [events]

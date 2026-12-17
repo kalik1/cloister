@@ -103,7 +103,8 @@ describe('the verdict', () => {
   it.each([
     ['one', [hostedCluster('a')], 'a is ready.'],
     ['two', [hostedCluster('a'), hostedCluster('b')], 'All 2 clusters are ready.'],
-    ['one that changes', [hostedCluster('a'), hostedCluster('b', {}, { phase: 'Upgrading' })], '1 of 2 clusters is ready. b is being upgraded.'],
+    ['one that changes', [hostedCluster('a'), hostedCluster('b', {}, { phase: 'Upgrading' })], '1 of 2 clusters is ready. b is upgrading.'],
+    ['one that is paused', [hostedCluster('a', {}, { phase: 'Paused' })], 'a is paused.'],
     ['one that is broken', [hostedCluster('a', {}, { phase: 'Degraded', message: 'etcd lost a member.' })], 'a is degraded: etcd lost a member.'],
   ])('%s', (_n, cs, want) => expect(verdict(cs)).toBe(want));
 });
