@@ -875,6 +875,65 @@ spec:
                   ready:
                     format: int32
                     type: integer
+                  restore:
+                    description: Restore is the last restore of a snapshot, or the
+                      one that runs.
+                    properties:
+                      completedAt:
+                        format: date-time
+                        type: string
+                      message:
+                        type: string
+                      result:
+                        enum:
+                        - Running
+                        - Succeeded
+                        - Failed
+                        type: string
+                      snapshot:
+                        type: string
+                      startedAt:
+                        format: date-time
+                        type: string
+                      step:
+                        enum:
+                        - Saving
+                        - Checking
+                        - Stopping
+                        - Writing
+                        - Starting
+                        type: string
+                      withoutSaving:
+                        description: WithoutSaving is true when the state before the
+                          restore was not saved.
+                        type: boolean
+                    required:
+                    - result
+                    - snapshot
+                    - startedAt
+                    type: object
+                  snapshots:
+                    description: Snapshots are the files that can be restored, the
+                      newest first.
+                    items:
+                      description: SnapshotFile is an etcd snapshot on the cluster's
+                        snapshot volume.
+                      properties:
+                        name:
+                          type: string
+                        sizeBytes:
+                          format: int64
+                          type: integer
+                        time:
+                          format: date-time
+                          type: string
+                      required:
+                      - name
+                      type: object
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - name
+                    x-kubernetes-list-type: map
                 type: object
               isolation:
                 description: Isolation is the weakest level among the pools.
@@ -909,6 +968,7 @@ spec:
                 - Provisioning
                 - Ready
                 - Upgrading
+                - Restoring
                 - Degraded
                 - Paused
                 - Deleting

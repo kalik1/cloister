@@ -40,6 +40,12 @@ export function clusterLevel(c: HostedCluster, pools: NodePool[], providers: Nod
   return c.status?.isolation ?? weakest(pools.map(p => poolLevel(p, providers)).filter((l): l is IsolationLevel => !!l));
 }
 
+/** The pools whose nodes do not run here: the network policies of this cluster do not bind them. */
+export function outsidePools(pools: NodePool[], providers: NodeProvider[]): { pools: string[]; all: boolean } {
+  const names = pools.filter(p => ['Machine', 'External'].includes(poolLevel(p, providers) ?? '')).map(p => p.metadata.name);
+  return { pools: names, all: names.length > 0 && names.length === pools.length };
+}
+
 /** Whether the network wall stands: policies on, and something here enforces them. null: not known yet. */
 export function networkWall(c: HostedCluster, platform: PlatformStatus | undefined): boolean | null {
   if (c.spec.isolation?.networkPolicies === false) return false;
@@ -51,7 +57,7 @@ export function networkWall(c: HostedCluster, platform: PlatformStatus | undefin
 }
 
 export interface Layer {
-  id: 'kernel' | 'keys' | 'network' | 'reach' | 'quota' | 'identity';
+  id: 'kernel' | 'keys' | 'network' | 'outside' | 'reach' | 'quota' | 'identity';
   tone: Tone;
   title: string;
   text: string;
@@ -63,6 +69,7 @@ export function layers(c: HostedCluster, pools: NodePool[], providers: NodeProvi
   const out: Layer[] = [];
   const iso = c.spec.isolation ?? {};
   const level = clusterLevel(c, pools, providers);
+  const outside = outsidePools(pools, providers);
   const shared = pools.filter(p => poolLevel(p, providers) === 'SharedKernel').map(p => p.metadata.name);
   if (!level) out.push({ id: 'kernel', tone: 'idle', title: 'No nodes yet', text: 'The kind of the first node pool decides what separates its nodes from this cluster.' });
   else if (level === 'SharedKernel')
@@ -87,8 +94,8 @@ export function layers(c: HostedCluster, pools: NodePool[], providers: NodeProvi
     out.push({
       id: 'network',
       tone: 'err',
-      title: 'Nothing limits the network',
-      text: 'Network policies are turned off for this cluster: its nodes reach every pod, Service and machine this cluster reaches.',
+      title: 'Nothing limits where the nodes connect to',
+      text: 'Network policies are turned off for this cluster: its nodes reach every pod, Service and machine this cluster reaches. The control plane stays closed.',
       fix: 'Turn on network policies in its isolation settings.',
     });
   else if (platform && !platform.networkPolicyEngine)
@@ -100,7 +107,7 @@ export function layers(c: HostedCluster, pools: NodePool[], providers: NodeProvi
       fix: 'Use a pod network that enforces them, such as Calico or Cilium.',
     });
   else if (isolated?.status === 'False') out.push({ id: 'network', tone: 'warn', title: 'The network is not closed yet', text: isolated.message || 'Cloister has not put every network policy in place yet.' });
-  else
+  else if (!outside.all)
     out.push({
       id: 'network',
       tone: platform || isolated?.status === 'True' ? 'ok' : 'idle',
@@ -108,8 +115,17 @@ export function layers(c: HostedCluster, pools: NodePool[], providers: NodeProvi
       text: 'Nodes reach their own API server, DNS, each other and the internet. They do not reach the pods, Services and machines of this cluster, nor other hosted clusters.',
     });
 
+  if (outside.pools.length)
+    out.push({
+      id: 'outside',
+      tone: 'idle',
+      title: `${outside.all ? 'Its nodes stand' : `The nodes of ${listWords(outside.pools)} stand`} on your own network`,
+      text: "The network policies of this cluster do not bind them: they reach what any machine on their network reaches, also the addresses of this cluster's nodes. They hold no key to this cluster.",
+      fix: 'Put them in a network of their own, and let the firewall there decide what they reach.',
+    });
+
   const blocked = iso.blockedCIDRs ?? [];
-  if (iso.networkPolicies !== false)
+  if (iso.networkPolicies !== false && !outside.all)
     out.push(
       blocked.length
         ? { id: 'reach', tone: 'ok', title: `${blocked.length === 1 ? 'One more network is' : `${blocked.length} more networks are`} closed to the nodes`, text: `${listWords(blocked)}${iso.allowedCIDRs?.length ? `, except ${listWords(iso.allowedCIDRs)}` : ''}.` }
@@ -124,7 +140,9 @@ export function layers(c: HostedCluster, pools: NodePool[], providers: NodeProvi
 
   const q = iso.quota;
   const caps = [q?.cpu && `${q.cpu} CPUs`, q?.memory && `${q.memory} of memory`, q?.storage && `${q.storage} of storage`, q?.nodes !== undefined && q?.nodes !== null && `${q.nodes} nodes`].filter((x): x is string => !!x);
-  out.push(
+  // Physical machines and those of a cloud take nothing here.
+  if (!outside.all)
+    out.push(
     caps.length
       ? { id: 'quota', tone: 'ok', title: 'It cannot take more than its share', text: `Its nodes get at most ${listWords(caps)} here, whatever its pools ask for.` }
       : { id: 'quota', tone: 'idle', title: 'No limit on what it may take', text: 'A pool that grows can use all the free capacity of this cluster.', fix: 'Set a quota in its isolation settings.' }
@@ -133,15 +151,12 @@ export function layers(c: HostedCluster, pools: NodePool[], providers: NodeProvi
   return out;
 }
 
-/** One sentence for the band: what separates it, or the worst thing missing. */
+/** One sentence for the band: what separates it, or the worst thing missing; and your network, when it stays open to the nodes. */
 export function isolationSentence(ls: Layer[], level: IsolationLevel | null): string {
   const bad = ls.find(l => l.tone === 'err') ?? ls.find(l => l.tone === 'warn');
   if (bad) return `${bad.title}.`;
   if (!level) return 'It has no nodes yet, so nothing can reach out of it.';
-  return {
-    Machine: 'Its nodes are machines of their own, and the network between is closed.',
-    VirtualMachine: 'Its nodes are virtual machines with their own kernels, and the network between is closed.',
-    SharedKernel: "Its nodes share this cluster's kernel.",
-    External: 'Its nodes run outside this cluster.',
-  }[level];
+  const out = ls.find(l => l.id === 'outside');
+  if (out) return `${out.title}: only its firewalls limit them.`;
+  return `The network between its nodes and this cluster is closed. ${ls.some(l => l.id === 'reach' && l.fix) ? 'Your local network is open to them.' : ''}`.trim();
 }

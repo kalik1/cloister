@@ -40,7 +40,7 @@ export function Disks({ host, wanted, onChoose }: { host: Host; wanted?: string;
               '&:focus-within': onChoose ? { outline: `2px solid ${t.focus}`, outlineOffset: -2 } : undefined,
             }}
           >
-            {onChoose ? <input type="radio" name={name} checked={hit} disabled={off} onChange={() => onChoose(diskId(disk))} style={{ accentColor: t.accent, width: 16, height: 16, margin: 0 }} /> : <Icon icon="mdi:harddisk" width={20} style={{ color: t.muted }} aria-hidden />}
+            {onChoose ? <input type="radio" name={name} checked={hit} disabled={off} onChange={() => onChoose(diskId(disk))} style={{ accentColor: t.accent, colorScheme: t.dark ? 'dark' : 'light', width: 16, height: 16, margin: 0 }} /> : <Icon icon="mdi:harddisk" width={20} style={{ color: t.muted }} aria-hidden />}
             <Box sx={{ minWidth: 0 }}>
               <Box sx={{ display: 'flex', gap: 1, alignItems: 'baseline', flexWrap: 'wrap' }}>
                 <Mono>{disk.name}</Mono>

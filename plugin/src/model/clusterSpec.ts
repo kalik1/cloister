@@ -386,6 +386,32 @@ export function firstBlocker(d: ClusterDraft, ctx: ClusterContext): string | nul
 
 /* ------------------------------------------------------------ isolation */
 
+/** The private networks of RFC 1918: a LAN is in one of them. */
+export const PRIVATE_RANGES = ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'];
+
+/** Whether nodes that run here are kept from every private network. */
+export const lanClosed = (s: HostedClusterSpec) => PRIVATE_RANGES.every(r => s.isolation?.blockedCIDRs?.includes(r));
+
+/** Closes the private networks to the nodes, or opens them again; other blocked networks stay. */
+export function withLan(s: HostedClusterSpec, closed: boolean): HostedClusterSpec {
+  const others = (s.isolation?.blockedCIDRs ?? []).filter(x => !PRIVATE_RANGES.includes(x));
+  const blocked = closed ? [...PRIVATE_RANGES, ...others] : others;
+  const rest = without(s.isolation, 'blockedCIDRs');
+  // Exceptions mean nothing without a blocked network.
+  const isolation = blocked.length ? { ...rest, blockedCIDRs: blocked } : without(rest, 'allowedCIDRs');
+  return Object.keys(isolation).length ? { ...s, isolation } : without(s, 'isolation');
+}
+
+/** Whether the draft has nodes inside this cluster, which its network policies are for. */
+export const nodesInside = (d: ClusterDraft, providers: NodeProvider[]) => d.pools.some(p => ['vm', 'pod'].includes(providers.find(x => x.metadata.name === p.spec.provider)?.spec.driver ?? ''));
+
+/** What the nodes reach beside their own cluster, as it is. */
+function reachWords(s: HostedClusterSpec, engine: string): string {
+  const blocked = s.isolation?.blockedCIDRs ?? [];
+  if (lanClosed(s)) return `Nodes reach their own API server, DNS and the internet, not this cluster or your local network (${engine} enforces it).`;
+  return `Nodes reach their own API server, DNS, the internet and your local network${blocked.length ? ` without ${listWords(blocked)}` : ''}, not this cluster (${engine} enforces it).`;
+}
+
 export interface IsolationVerdict {
   tone: 'ok' | 'warn' | 'err';
   title: string;
@@ -405,7 +431,7 @@ export function isolationVerdict(d: ClusterDraft, providers: NodeProvider[], pla
   const good = [
     'Keys and etcd of its own, in a namespace apart from the nodes.',
     ...(level && level !== 'SharedKernel' ? [LEVEL_MEANING[level]] : []),
-    ...(inside && i?.networkPolicies !== false && platform?.networkPolicyEngine ? [`Nodes reach their own API server, DNS and the internet, not this cluster (${platform.networkPolicyEngine} enforces it).`] : []),
+    ...(inside && i?.networkPolicies !== false && platform?.networkPolicyEngine ? [reachWords(d.cluster.spec, platform.networkPolicyEngine)] : []),
     ...(i?.quota && Object.keys(i.quota).length ? ['A quota caps what its nodes take here.'] : []),
   ];
   const tone = i?.networkPolicies === false && inside ? 'err' : gaps.length ? 'warn' : 'ok';

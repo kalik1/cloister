@@ -64,6 +64,18 @@ describe('the new-cluster wizard', () => {
     expect(dialog.textContent).toContain('allowSharedKernel: true');
   });
 
+  it('says that the nodes reach the local network, and closes it in one click', async () => {
+    open();
+    name('team-blue');
+    expect(screen.getByText(/reach the internet and also the other machines of your network/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Close your local network/ }));
+    expect(screen.getByText(/a NAS for volumes, a private registry/)).toBeTruthy();
+    expect(screen.getByLabelText(/^Exceptions/)).toBeTruthy();
+    review();
+    const text = (await screen.findByRole('dialog')).textContent;
+    for (const r of ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16']) expect(text).toContain(r);
+  });
+
   it('says why a provider cannot be used', () => {
     open();
     expect(screen.getByRole('radio', { name: /Physical machines/ }).hasAttribute('disabled')).toBe(true);

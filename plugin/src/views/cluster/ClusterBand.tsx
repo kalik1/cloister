@@ -89,6 +89,8 @@ export function ClusterBand({ c, pools }: { c: HostedCluster; pools: NodePool[] 
   const next = proposedTarget(upgradeTargets(currentVersion(c), offered));
   const wall = isolationSentence(layers(c, pools, v.providers.items, v.config?.status?.platform), plan.level);
   const nodes = c.status?.nodes;
+  // Until it is up, the page of its creation says more than any tab here.
+  const starting = !c.metadata.deletionTimestamp && (!c.status?.phase || c.status.phase === 'Pending' || c.status.phase === 'Provisioning');
   const noUpgrade = upgradeReason(c, offered, editReason(c, rights));
   return (
     <Band label={`Cluster ${titleOf(c)}`}>
@@ -118,15 +120,20 @@ export function ClusterBand({ c, pools }: { c: HostedCluster; pools: NodePool[] 
             </Box>
           </Box>
           <Box sx={{ display: 'flex', gap: 1, alignItems: 'flex-start', mt: 1 }}>
-            <Box sx={{ pt: 0.6 }}>
+            <Box sx={{ pt: 0.25 }}>
               <Glyph tone={ph.tone} size={11} />
             </Box>
             <Box sx={{ fontSize: t.type.body, maxWidth: '75ch', overflowWrap: 'anywhere' }}>
               <strong>{ph.word}.</strong> {c.status?.message}
+              {starting && (
+                <Box component="span" sx={{ ml: 0.75, '& a': { color: t.bandText, textDecoration: 'underline' } }}>
+                  <RLink to={hrefFor('create', name)}>Follow each step</RLink>
+                </Box>
+              )}
             </Box>
           </Box>
           {c.spec.description && <Box sx={{ mt: 0.5, color: t.bandMuted, fontSize: t.type.body, maxWidth: '75ch' }}>{c.spec.description}</Box>}
-          <Box sx={{ mt: 1.75, ...tabular, '& a': { color: t.bandText } }}>
+          <Box sx={{ mt: 1.75, ...tabular, '& a': { color: t.bandText, textDecoration: 'underline' } }}>
             <KV
               onBand
               labelWidth={120}

@@ -43,6 +43,18 @@ describe('the inventory', () => {
     expect(text).toContain('installDisk: /dev/disk/by-id/nvme-eui.0025385b71b0d2a1');
   });
 
+  it('asks which disk to erase when every disk holds data', async () => {
+    const disks = ['sda', 'sdb'].map(n => ({ name: n, size: '1T', hasData: true }));
+    open('', { data: fixtureData({ hosts: [host('two-disks', { phase: 'Discovered', inventory: { disks } })] }) });
+    expect(screen.getByText(/All its 2 disks hold data/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Look and approve' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getAllByRole('radio').some(r => (r as HTMLInputElement).checked)).toBe(false);
+    expect(within(dialog).queryByRole('checkbox')).toBeNull();
+    fireEvent.click(within(dialog).getByRole('radio', { name: /sdb/ }));
+    expect(within(dialog).getByRole('checkbox', { name: 'Erase sdb of two-disks' })).toBeTruthy();
+  });
+
   it('starts with how to get machines when there are none', () => {
     open('', { data: fixtureData({ hosts: [] }) });
     expect(screen.getByText('No machines yet')).toBeTruthy();

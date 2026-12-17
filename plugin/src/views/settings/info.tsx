@@ -128,7 +128,7 @@ export function EngineTab() {
       <Panel title="Parts" dense>
         <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, '& li:not(:first-of-type)': { borderTop: `1px solid ${t.rule}` } }}>
           {(st?.engine ?? []).map(e => (
-            <Part key={e.name} name={upperFirst(ENGINE_WORDS[e.name] ?? e.name)} version={e.version} tone={e.ready ? 'ok' : 'err'}>
+            <Part key={e.name} name={e.name === 'cert-manager' ? e.name : upperFirst(ENGINE_WORDS[e.name] ?? e.name)} version={e.version} tone={e.ready ? 'ok' : 'err'}>
               {e.ready ? 'Ready' : e.message || 'Not ready'}
             </Part>
           ))}

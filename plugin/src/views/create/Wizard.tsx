@@ -15,7 +15,7 @@ import yaml from 'js-yaml';
 import React from 'react';
 import { useCloister } from '../../api/context';
 import { saveFile } from '../../api/files';
-import { ClusterContext, ClusterDraft, clusterProblems, draftPoolProblems, firstBlocker, newDraft, offeredVersions, renamed, tidy, withProvider, withSize } from '../../model/clusterSpec';
+import { ClusterContext, ClusterDraft, clusterProblems, draftPoolProblems, firstBlocker, newDraft, nodesInside, offeredVersions, renamed, tidy, withProvider, withSize } from '../../model/clusterSpec';
 import { PresetId, PRESETS } from '../../model/clusterSpecPresets';
 import { count } from '../../model/format';
 import { cpNamespace, nodesNamespace, slug } from '../../model/names';
@@ -34,6 +34,7 @@ import { Amount, More, Pick, ProblemNotice, Stepper } from '../pools/controls';
 import { PoolForm } from '../pools/PoolForm';
 import { firstUsable, ProviderCards } from '../pools/providers';
 import { AboutFields, ClusterForm, EndpointFields } from './ClusterForm';
+import { LanReach } from './LanReach';
 import { DraftPools } from './Pools';
 import { Summary } from './Summary';
 import { useCapacity } from './useCapacity';
@@ -185,6 +186,11 @@ function WizardForm() {
                       label={<Box sx={{ fontSize: t.type.body, fontWeight: 600 }}>I understand, and I accept it for this cluster</Box>}
                     />
                   </Notice>
+                )}
+                {level === 'simple' && draft.cluster.spec.isolation?.networkPolicies !== false && nodesInside(draft, v.providers.items) && (
+                  <Box sx={{ mt: 1.5 }}>
+                    <LanReach value={draft.cluster.spec} onChange={x => setDraft(d => ({ ...d, cluster: { ...d.cluster, spec: x } }))} exceptions problem={bad('isolation.allowedCIDRs')} />
+                  </Box>
                 )}
                 {first && (
                   <Box sx={{ mt: 1.5 }}>

@@ -16,7 +16,7 @@ import { clusterHref, hostHref, mediaHref, useNav } from '../../shell/nav';
 import { previewChange } from '../../ui/ChangeDialog';
 import { CodeBlock } from '../../ui/Copy';
 import { Action, Band, Columns, Empty, KV, LinkAction, Notice, Page, Panel, Progress, RLink, When } from '../../ui/kit';
-import { StateLabel } from '../../ui/Mark';
+import { Glyph, StateLabel } from '../../ui/Mark';
 import { bandPrimaryButton } from '../../ui/tokens';
 import { useTokens } from '../../ui/useTokens';
 import { MEDIA_REASON } from './MediaList';
@@ -123,8 +123,9 @@ export function MediaPage({ name }: { name: string }) {
       <Band label="The media now">
         <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'center' }}>
           <Box sx={{ flex: '1 1 320px', minWidth: 0 }}>
-            <Box sx={{ fontSize: t.type.title, fontWeight: 600 }}>
-              <StateLabel tone={ph.tone}>{ph.word}</StateLabel>
+            <Box sx={{ fontSize: t.type.title, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 1 }}>
+              <Glyph tone={ph.tone} size={11} />
+              {ph.word}
             </Box>
             <Box sx={{ color: t.bandMuted }}>{no ?? `${lifeWords(m, v.now)}, until ${new Date(m.status?.expiresAt ?? m.spec?.expiresAt ?? v.now).toLocaleString()}.`}</Box>
           </Box>

@@ -38,12 +38,13 @@ export function FormDialog({ title, children, onClose, onNext, next = 'Preview t
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose} color="inherit">
+        <Button onClick={onClose} color="inherit" sx={{ textTransform: 'none' }}>
           Cancel
         </Button>
         <Button
           variant="contained"
           disabled={!!reason}
+          sx={{ textTransform: 'none' }}
           onClick={() => {
             onClose();
             onNext();

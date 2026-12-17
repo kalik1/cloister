@@ -135,7 +135,7 @@ export function AccessTab({ c }: TabProps) {
         </Panel>
       </Columns>
       <Panel title="Who has access" dense>
-        <Box sx={{ px: 2, py: 1, fontSize: t.type.small, color: t.muted, borderBottom: `1px solid ${t.rule}`, maxWidth: '90ch' }}>
+        <Box sx={{ px: 2, py: 1, fontSize: t.type.small, color: t.muted, borderBottom: `1px solid ${t.rule}` }}>
           People of this cluster who may use this one hosted cluster. Those with the roles cloister-viewer, cloister-operator and cloister-admin reach every hosted cluster and are not listed here.
         </Box>
         <DataTable

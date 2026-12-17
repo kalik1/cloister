@@ -13,12 +13,14 @@ import { useTokens } from '../../ui/useTokens';
 
 const FIRST = 8;
 
-export function AttentionPanel({ items, title, quiet = 'Nothing needs attention.' }: { items: Attention[]; title: string; quiet?: string }) {
+export function AttentionPanel({ items, quiet = 'Nothing needs attention.' }: { items: Attention[]; quiet?: string }) {
   const t = useTokens();
   const [all, setAll] = React.useState(false);
+  // Notes (an upgrade that is out) are in the list, but do not count: the top bar says the same number.
+  const urgent = items.filter(a => a.tone !== 'idle').length;
   const shown = all ? items : items.slice(0, FIRST);
   return (
-    <Panel title={items.length ? `${title} (${items.length})` : title} dense>
+    <Panel title={urgent ? `Needs attention (${urgent})` : items.length ? 'Good to know' : 'Needs attention'} dense>
       {!items.length ? (
         <Box sx={{ px: 2, py: 2, color: t.muted, fontSize: t.type.body, display: 'flex', gap: 1, alignItems: 'center' }}>
           <Glyph tone="ok" size={10} /> {quiet}

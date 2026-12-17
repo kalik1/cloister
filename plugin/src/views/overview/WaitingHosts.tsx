@@ -3,7 +3,7 @@
 import Box from '@mui/material/Box';
 import React from 'react';
 import { useCloister } from '../../api/context';
-import { count } from '../../model/format';
+import { bytes, count, parseQuantity } from '../../model/format';
 import { hostHref, hrefFor } from '../../shell/nav';
 import { LinkAction, Mono, Panel, When } from '../../ui/kit';
 import { useTokens } from '../../ui/useTokens';
@@ -19,7 +19,7 @@ export function WaitingHosts() {
         {waiting.slice(0, 4).map((h, i) => {
           const inv = h.status?.inventory;
           const what = [inv?.manufacturer, inv?.product].filter(Boolean).join(' ');
-          const size = [inv?.cpus && count(inv.cpus, 'CPU'), inv?.memory && `${inv.memory} of memory`, inv?.disks?.length && count(inv.disks.length, 'disk')].filter(Boolean).join(', ');
+          const size = [inv?.cpus && count(inv.cpus, 'CPU'), inv?.memory && `${bytes(parseQuantity(inv.memory) ?? 0)} of memory`, inv?.disks?.length && count(inv.disks.length, 'disk')].filter(Boolean).join(', ');
           return (
             <Box component="li" key={h.metadata.name} sx={{ display: 'flex', gap: 1.5, alignItems: 'center', px: 2, py: 1.25, borderTop: i ? `1px solid ${t.rule}` : 'none', flexWrap: 'wrap' }}>
               <Box sx={{ flex: 1, minWidth: 220 }}>

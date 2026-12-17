@@ -5,10 +5,12 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"time"
 
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/config"
@@ -65,7 +67,10 @@ func runController(ctx context.Context, args []string) error {
 		Metrics: metricsserver.Options{BindAddress: metricsAddr}, HealthProbeBindAddress: healthAddr,
 		LeaderElection: leaderElect, LeaderElectionID: "cloister-controller", LeaderElectionNamespace: o.SystemNamespace,
 		LeaderElectionReleaseOnCancel: true,
-		Client:                        client.Options{Cache: &client.CacheOptions{DisableFor: core.Uncached(), Unstructured: true}},
+		// Longer than the defaults (15 s, 10 s, 2 s): the API server of a small cluster with one disk is sometimes silent
+		// for that long, and nothing is gained by starting over then. A clean stop hands over at once all the same.
+		LeaseDuration: ptr.To(60 * time.Second), RenewDeadline: ptr.To(40 * time.Second), RetryPeriod: ptr.To(5 * time.Second),
+		Client: client.Options{Cache: &client.CacheOptions{DisableFor: core.Uncached(), Unstructured: true}},
 	})
 	if err != nil {
 		return fmt.Errorf("prepare the controllers: %w", err)

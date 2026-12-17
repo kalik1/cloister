@@ -12,16 +12,32 @@ const host = (spec: HostSpec = {}, status: HostStatus = {}, name = 'h1'): Host =
 });
 
 describe('the disk to erase', () => {
-  it('is the smallest that fits and stays in the machine', () => {
-    expect(installTarget(host())).toEqual({ disk: ssd, chosen: false, problem: null });
+  const disks = (...d: HostDisk[]) => installTarget(host({}, { inventory: { disks: d } }));
+  const empty = (name: string, o: Partial<HostDisk> = {}): HostDisk => ({ name, size: '500G', ...o });
+  it.each<[string, HostDisk[], string | undefined]>([
+    ['an empty one before a smaller one with data', [ssd, nvme], 'nvme0n1'],
+    ['the smallest of the empty ones', [empty('sdx', { size: '2T' }), empty('sdy')], 'sdy'],
+    ['of two equal ones the lower ID, whatever their names', [empty('sda', { byID: '/dev/disk/by-id/b' }), empty('sdb', { byID: '/dev/disk/by-id/a' })], 'sdb'],
+    ['of two equal ones without an ID the lower name', [empty('sdb'), empty('sda')], 'sda'],
+    ['the one with data when there is no other', [ssd, stick, small], 'sda'],
+    ['none when several hold data', [ssd, empty('sdz', { hasData: true })], undefined],
+  ])('is %s', (_what, d, name) => expect(disks(...d).disk?.name).toBe(name));
+  it('asks for a choice when several hold data, and the approval is where it is made', () => {
+    const h = host({}, { inventory: { disks: [ssd, empty('sdz', { hasData: true })] } });
+    expect(installTarget(h).problem).toMatch(/All its 2 disks hold data/);
+    expect(hostReasons(h).approve).toBeNull();
+    expect(installTarget(h, 'sdz')).toMatchObject({ chosen: true, problem: null });
+  });
+  it('lists the disks with the one it takes first', () => {
+    expect(installTarget(host())).toEqual({ disk: nvme, chosen: false, problem: null });
     expect(diskChoices(host()).map(c => [c.disk.name, !!c.reason])).toEqual([
-      ['sda', false],
       ['nvme0n1', false],
+      ['sda', false],
       ['sdc', true],
       ['sdb', true],
     ]);
   });
-  it.each(['/dev/disk/by-id/ata-ssd', '/dev/sda', 'sda'])('is the one a person names: %s', n => expect(installTarget(host({ installDisk: n }))).toMatchObject({ disk: ssd, chosen: true, problem: null }));
+  it.each(['/dev/disk/by-id/ata-ssd', 'ata-ssd', '/dev/sda', 'sda'])('is the one a person names: %s', n => expect(installTarget(host({ installDisk: n }))).toMatchObject({ disk: ssd, chosen: true, problem: null }));
   it('says what is wrong with it', () => {
     expect(installTarget(host({ installDisk: 'sdz' })).problem).toMatch(/no disk sdz/);
     expect(installTarget(host({ installDisk: 'sdc' })).problem).toMatch(/Too small/);

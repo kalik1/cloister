@@ -9,5 +9,5 @@ fi
 touch /var/lib/cloister/join-tried
 /bin/bash @SCRIPT@
 touch @DONE@
-# The script holds the join token.
-rm -f @SCRIPT@ /var/lib/cloister/join-tried
+# Both hold the join token.
+rm -f @SCRIPT@ /run/kubeadm/kubeadm-join-config.yaml /var/lib/cloister/join-tried

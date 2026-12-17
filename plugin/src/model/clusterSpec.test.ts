@@ -1,4 +1,4 @@
-import { ClusterContext, ClusterDraft, clusterProblems, draftFootprint, endpointChoices, firstBlocker, isolationVerdict, newDraft, renamed, sharedRanges, tidy, uniqueRanges, withProvider, withSize } from './clusterSpec';
+import { ClusterContext, ClusterDraft, clusterProblems, draftFootprint, endpointChoices, firstBlocker, isolationVerdict, lanClosed, newDraft, PRIVATE_RANGES, renamed, sharedRanges, tidy, uniqueRanges, withLan, withProvider, withSize } from './clusterSpec';
 import { configEffects, configProblems } from './clusterSpecConfig';
 import { creationOf } from './clusterSpecSteps';
 import { setAt } from './schemaForm';
@@ -22,6 +22,23 @@ const config: CloisterConfig = {
 const ctx = (o: Partial<ClusterContext> = {}): ClusterContext => ({ config, providers, clusters: [], namespaces: [], ...o });
 const draft = (o = {}) => newDraft({ name: 'demo', config, provider: vm, ...o });
 const spec = (d: ClusterDraft, path: string, value: unknown): ClusterDraft => ({ ...d, cluster: { ...d.cluster, spec: setAt(d.cluster.spec, path.split('.'), value) } });
+
+describe('the local network', () => {
+  const base = draft().cluster.spec;
+  it('closes to the nodes and opens again, and other blocked networks stay', () => {
+    const own = { ...base, isolation: { ...base.isolation, blockedCIDRs: ['203.0.113.0/24'], allowedCIDRs: ['192.168.1.10/32'] } };
+    const closed = withLan(own, true);
+    expect([lanClosed(own), lanClosed(closed)]).toEqual([false, true]);
+    expect(closed.isolation?.blockedCIDRs).toEqual([...PRIVATE_RANGES, '203.0.113.0/24']);
+    expect(withLan(closed, false).isolation).toEqual(own.isolation);
+  });
+  it('leaves nothing behind when it opens', () => expect(withLan(withLan({ ...base, isolation: undefined }, true), false)).not.toHaveProperty('isolation'));
+  it('is named in the verdict as long as it is open', () => {
+    const words = (d: ClusterDraft) => isolationVerdict(d, providers, config.status?.platform).points.join(' ');
+    expect(words(draft())).toMatch(/internet and your local network, not this cluster/);
+    expect(words({ ...draft(), cluster: { ...draft().cluster, spec: withLan(base, true) } })).toMatch(/not this cluster or your local network/);
+  });
+});
 
 describe('a new draft', () => {
   it("sends only settings the provider's schema has", () => {

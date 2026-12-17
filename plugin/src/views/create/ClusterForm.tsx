@@ -21,6 +21,7 @@ import { Action, Notice, Panel, RLink } from '../../ui/kit';
 import { Amount, Check, Pick, Stepper } from '../pools/controls';
 import { StorageClassPick } from '../pools/SchemaForm';
 import { Fold } from './Fold';
+import { LanReach } from './LanReach';
 import { Component, Subjects, Tolerations } from './parts';
 
 export interface ClusterFormProps {
@@ -152,7 +153,8 @@ export function ClusterForm({ value, onChange, problems, existing, without = [] 
         summary={[s.isolation?.networkPolicies === false ? 'Not isolated on the network' : 'Nodes cannot reach this cluster', quota && Object.keys(quota).length ? 'with a quota' : 'no quota'].join(', ')}
         problems={within('isolation')}
       >
-        <Check label="Keep its nodes away from this cluster" help="They reach their own API server, DNS and the internet. The pods, Services and nodes of this cluster stay out of reach." checked={s.isolation?.networkPolicies !== false} onChange={x => set('isolation.networkPolicies', x ? undefined : false)} />
+        <Check label="Keep its nodes away from this cluster" help="The pods, Services and nodes of this cluster stay out of their reach. They keep their own API server, DNS and the internet." checked={s.isolation?.networkPolicies !== false} onChange={x => set('isolation.networkPolicies', x ? undefined : false)} />
+        {s.isolation?.networkPolicies !== false && <LanReach value={s} onChange={x => onChange({ ...value, spec: x })} />}
         {s.isolation?.networkPolicies === false && (
           <Notice tone="err" title="Nothing keeps the nodes apart on the network">
             Whoever controls a node can reach every pod and Service of this cluster that has no policy of its own.

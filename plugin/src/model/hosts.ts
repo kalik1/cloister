@@ -2,8 +2,9 @@
  * Physical machines: which disk an installation erases, what a host waits
  * for, what can be done with it now and why not, and which free hosts a
  * pool could take. The rules for the disk are the metal driver's
- * (operator/internal/metal): the smallest disk of 20 GB or more that is
- * not removable, unless a person chose one.
+ * (operator/internal/metal/hoststate/disk.go): the one a person chose;
+ * else the smallest empty one of 20 GB or more that is not removable; one
+ * with data only when the machine has no other.
  */
 
 import { isIP, parseCidr } from './clusterSpecCidr';
@@ -28,16 +29,29 @@ export interface DiskChoice {
 
 const tooSmall = (d: HostDisk) => (quantity(d.size) ?? 0) < MIN_DISK_BYTES;
 
+/** The order of bytes, as the driver compares: no language rules. */
+const before = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/** Every disk, the one taken without a choice first. */
 export function diskChoices(h: Host): DiskChoice[] {
   return (h.status?.inventory?.disks ?? [])
     .map(disk => ({ disk, reason: tooSmall(disk) ? 'Too small: a node needs 20 GB.' : disk.removable ? 'Removable: it may be the USB stick the machine booted from.' : null }))
-    .sort((a, b) => Number(!!a.reason) - Number(!!b.reason) || (quantity(a.disk.size) ?? 0) - (quantity(b.disk.size) ?? 0) || a.disk.name.localeCompare(b.disk.name));
+    .sort(
+      (a, b) =>
+        Number(!!a.reason) - Number(!!b.reason) ||
+        Number(!!a.disk.hasData) - Number(!!b.disk.hasData) ||
+        (quantity(a.disk.size) ?? 0) - (quantity(b.disk.size) ?? 0) ||
+        // The names sda and sdb can change places at any start: of two equal disks the ID decides.
+        before(a.disk.byID ?? '', b.disk.byID ?? '') ||
+        before(a.disk.name, b.disk.name)
+    );
 }
 
 const bare = (s: string) => s.replace(/^\/dev\//, '');
 /** The value of spec.installDisk that names a disk for good: its by-id path when it has one. */
 export const diskId = (d: HostDisk) => d.byID || `/dev/${bare(d.name)}`;
-export const namesDisk = (d: HostDisk, name: string) => name === d.byID || bare(name) === bare(d.name);
+const bareId = (s: string) => s.replace(/^\/dev\/disk\/by-id\//, '');
+export const namesDisk = (d: HostDisk, name: string) => (!!d.byID && bareId(name) === bareId(d.byID)) || bare(name) === bare(d.name);
 
 export interface InstallTarget {
   disk: HostDisk | null;
@@ -56,8 +70,9 @@ export function installTarget(h: Host, wanted = h.spec?.installDisk): InstallTar
     if (!hit) return { disk: null, chosen: true, problem: known ? `The machine has no disk ${wanted}.` : null };
     return { disk: hit.disk, chosen: true, problem: tooSmall(hit.disk) ? hit.reason : null };
   }
-  const first = choices.find(c => !c.reason);
-  return { disk: first?.disk ?? null, chosen: false, problem: first || !known ? null : 'No disk of 20 GB or more that is not removable. Add one, or choose a disk by hand.' };
+  const fit = choices.filter(c => !c.reason).map(c => c.disk);
+  if (fit.length > 1 && fit[0].hasData) return { disk: null, chosen: false, problem: `All its ${fit.length} disks hold data. Choose the one to erase.` };
+  return { disk: fit[0] ?? null, chosen: false, problem: fit.length || !known ? null : 'No disk of 20 GB or more that is not removable. Add one, or choose a disk by hand.' };
 }
 
 /** "Samsung 980 PRO, 931 GiB NVMe". */
@@ -133,7 +148,8 @@ export interface HostReasons {
 export function hostReasons(h: Host): HostReasons {
   const claim = h.status?.claimedBy;
   return {
-    approve: h.spec?.approved ? 'The host is approved already.' : h.status?.inventory ? installTarget(h).problem : 'The machine has not told its hardware yet.',
+    // A missing choice of disk is no reason: the approval asks for it.
+    approve: h.spec?.approved ? 'The host is approved already.' : !h.status?.inventory ? 'The machine has not told its hardware yet.' : diskChoices(h).some(c => !tooSmall(c.disk)) ? null : installTarget(h).problem,
     release: claim ? null : 'No pool uses this host.',
     remove: claim ? `It is a node of ${claim.cluster}. Release it first.` : null,
     power: h.spec?.bmc ? null : 'Cloister does not know how to reach its management controller (BMC). Add it under Edit.',

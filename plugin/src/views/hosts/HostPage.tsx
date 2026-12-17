@@ -17,7 +17,7 @@ import { ListProblem, Loading } from '../../shell/Gate';
 import { clusterHref, hostHref, hrefFor, mediaHref, poolHref, useNav } from '../../shell/nav';
 import { CodeBlock } from '../../ui/Copy';
 import { Action, Band, Columns, Empty, KV, LinkAction, Mono, Notice, Page, Panel, Progress, RLink, When } from '../../ui/kit';
-import { Chip, StateLabel } from '../../ui/Mark';
+import { Chip, Glyph, StateLabel } from '../../ui/Mark';
 import { bandPrimaryButton, STATE } from '../../ui/tokens';
 import { useTokens } from '../../ui/useTokens';
 import { Events } from '../pools/Events';
@@ -54,7 +54,7 @@ function Timeline({ steps, now }: { steps: TimelineStep[]; now: number }) {
                 </>
               ) : null}
             </Box>
-            <Box component="span" sx={{ position: 'absolute', clip: 'rect(0 0 0 0)', width: 1, height: 1, overflow: 'hidden' }}>
+            <Box component="span" sx={{ position: 'absolute', clip: 'rect(0 0 0 0)', width: '1px', height: '1px', overflow: 'hidden' }}>
               {WORDS[s.state]}
             </Box>
           </Box>
@@ -91,8 +91,9 @@ export function HostPage({ name, tab }: { name: string; tab?: string }) {
       <Band label="The machine now">
         <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'flex-start', mb: 2.5 }}>
           <Box sx={{ flex: '1 1 320px', minWidth: 0 }}>
-            <Box sx={{ fontSize: t.type.title, fontWeight: 600 }}>
-              <StateLabel tone={ph.tone}>{ph.word}</StateLabel>
+            <Box sx={{ fontSize: t.type.title, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 1 }}>
+              <Glyph tone={ph.tone} size={11} />
+              {ph.word}
             </Box>
             {h.status?.message && <Box>{h.status.message}</Box>}
             {todo && <Box sx={{ color: t.bandMuted, maxWidth: '70ch' }}>{todo}</Box>}
@@ -152,7 +153,7 @@ function Machine({ h }: { h: Host }) {
             </Notice>
           )}
           <Disks host={h} />
-          {!target.chosen && target.disk && h.status?.phase !== 'Joined' && <Box sx={{ fontSize: t.type.small, color: t.muted, mt: 1 }}>Nobody chose a disk: Cloister takes the smallest one of 20 GB or more that is not removable. Choose another under Edit.</Box>}
+          {!target.chosen && target.disk && h.status?.phase !== 'Joined' && <Box sx={{ fontSize: t.type.small, color: t.muted, mt: 1 }}>Nobody chose a disk: Cloister takes the smallest empty one of 20 GB or more, and one with data only when there is no other. Choose another under Edit.</Box>}
         </Panel>
         <Panel title="Who uses it">
           <KV

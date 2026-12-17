@@ -222,7 +222,7 @@ function Machines({ pool }: { pool: NodePool }) {
                   {c.message ? `. ${c.message}` : ''}
                 </StateLabel>
                 <Box sx={{ fontSize: t.type.small, color: t.muted }}>
-                  since <When at={c.lastTransitionTime} now={v.now} />
+                  changed <When at={c.lastTransitionTime} now={v.now} />
                 </Box>
               </Box>,
             ])}

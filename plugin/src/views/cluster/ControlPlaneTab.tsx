@@ -151,7 +151,7 @@ export function ControlPlaneTab({ c }: TabProps) {
   return (
     <>
       <Panel title="API server, controller manager, scheduler" dense>
-        <Box sx={{ px: 2, py: 1, fontSize: t.type.small, color: t.muted, borderBottom: `1px solid ${t.rule}`, maxWidth: '90ch' }}>
+        <Box sx={{ px: 2, py: 1, fontSize: t.type.small, color: t.muted, borderBottom: `1px solid ${t.rule}` }}>
           {condition(c, 'ControlPlaneReady')?.status === 'False' && <Box sx={{ color: t.text }}>{condition(c, 'ControlPlaneReady')?.message}</Box>}
           {parts.length ? `In each pod: ${listWords(parts)}. ` : ''}
           {(c.spec.controlPlane?.replicas ?? 1) === 1 ? 'With one replica the API server is away for a moment when its pod moves or is upgraded; what runs on the nodes keeps running.' : 'With more replicas the API server keeps answering when one pod goes away.'}

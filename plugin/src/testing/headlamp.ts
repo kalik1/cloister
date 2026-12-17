@@ -31,6 +31,7 @@ export const list = (kind: string, items: any[]) => ({ kind: `${kind}List`, meta
 const ROUTES: Record<string, (p: Record<string, string>) => string> = {
   cloister: p => ['/cloister', p.view, p.a, p.b, p.c].filter(Boolean).join('/'),
   Pod: p => `/pods/${p.namespace}/${p.name}`,
+  'k4all-settings': () => '/k4all/settings',
   hangar: p => `/hangar/${p.view}/${p.a}/${p.b}`,
 };
 
@@ -55,4 +56,6 @@ export const Router = {
 
 export const K8s = { ResourceClasses: {} };
 export const CommonComponents = { SectionBox: ({ children }: { children: unknown }) => children };
-export const registerDetailsViewSection = () => undefined;
+/** The sections registered on Headlamp's details pages, for tests to render. */
+export const detailsSections: ((p: { resource: unknown }) => unknown)[] = [];
+export const registerDetailsViewSection = (section: (p: { resource: unknown }) => unknown) => void detailsSections.push(section);

@@ -129,7 +129,7 @@ export interface PoolContext {
 /** Why nodes of this provider cannot be added to this cluster, or null. The fix is in the text. */
 export function providerRefusal(p: NodeProvider, cluster: HostedCluster | null | undefined): string | null {
   if (p.spec.enabled === false) return `${p.spec.displayName} is turned off. An administrator can turn it on under Providers.`;
-  if (p.status && !p.status.ready) return p.status.missing?.length ? `${p.spec.displayName} needs ${p.status.missing.join(', ')}, which this cluster does not have.` : p.status.conditions?.find(c => c.status === 'False')?.message ?? `${p.spec.displayName} is not ready.`;
+  if (p.status && !p.status.ready) return p.status.missing?.length ? `It needs ${p.status.missing.join(', ')}, which this cluster does not have.` : p.status.conditions?.find(c => c.status === 'False')?.message ?? `${p.spec.displayName} is not ready.`;
   if (!cluster) return null;
   const owner = cluster.spec.infrastructureProvider;
   if (owner && owner !== p.metadata.name) return `Every pool of ${cluster.metadata.name} runs on ${owner}: an external provider owns the whole cluster.`;

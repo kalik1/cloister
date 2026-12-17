@@ -37,6 +37,9 @@ made of lines.
 | Elsewhere (a cloud) | a thin line around the court only: the cells stand outside |
 | Network policies off, or nothing enforces them | ochre breaches in the wall, at its corners |
 
+The drawing of the Networking tab says the rest: what stops at the wall, what passes,
+and in ochre what passes and should be looked at (the local network, physical nodes).
+
 - Cells stand along the wall in the order of the pools, a gap between two pools. A
   cell has the glyph colour of its machine: ready, joining (pulses), needs a look,
   failed; an empty outline for a node that is wanted and not there yet. Past 60 nodes a
@@ -131,6 +134,8 @@ badge). Sibling of Cairn's stones, Hangar's chassis and Cellar's doorway.
   the cluster, ready, being removed.
 - Isolation is never "secure" or "safe": the panel says what separates, layer by layer,
   and what is missing. "Network policies are written, but nothing enforces them."
+  Two facts are never left out: the local network is open to the nodes until somebody
+  blocks it, and no policy of this cluster binds a physical or external node.
 - Buttons are verbs: "New cluster", "Get a kubeconfig", "Upgrade…", "Take a snapshot
   now", "Pause", "Delete cluster". The task repeats the verb.
 - Errors say what happened and what to do; deleting lists what is lost and asks for the
@@ -177,19 +182,25 @@ badge). Sibling of Cairn's stones, Hangar's chassis and Cellar's doorway.
 ```
 plugin/src/
   index.tsx     sidebar entry, the route, the app-bar badge, details sections
-  shell/        CloisterApp, TopBar, Search, nav (routes, hrefs, links to Hangar and
-                Headlamp's pages), routes (the view table), Gate, AppBadge, ActivityStrip,
-                settings (per browser)
-  api/          client, context (useCloister), cloister (the provider, FEEDS), gateway,
-                podData (pods, logs, certificates, use of a namespace here), permissions,
-                resources (KINDS), classes, discovery, k4all, fresh, apply, tasks, files,
-                derived, fixtureData (for tests)
-  model/        pure logic with tests: types, names, phase, version, isolation,
-                conditions, attention, plan (the drawing), reach (who reaches whom),
-                capacity, machines, workloads, access, logs, search, tasks, fixtures,
-                and the wizards' (schemaForm, poolSpec, clusterSpec, hosts, bootmedia)
-  ui/           tokens, kit, Mark, Plan, DataTable, ChangeDialog, dialogs, form, LogViewer
+  shell/        CloisterApp, TopBar, Search, nav (routes, hrefs, links to Hangar, k4all
+                and Headlamp's pages), routes (the view table), Gate, AppBadge,
+                ActivityStrip, settings (per browser)
+  api/          client, context (useCloister), cloister (the provider, FEEDS), keyedLists,
+                polled (lists read while shown), gateway, podData (pods, logs, jobs, use of
+                a namespace here), lookup, permissions, resources (KINDS), classes,
+                discovery, k4all, fresh, apply, tasks, files, derived, fixtureData (tests)
+  model/        pure logic with tests: types, names, phase, version, isolation, reach (who
+                reaches whom), conditions, attention, verdict, plan (the drawing), capacity,
+                machines, workloads, snapshots, cron, certificates, upgrade, access, belongs,
+                logs, search, tasks, diff, patch, steps, format, fixtures; and the wizards'
+                (schemaForm, poolSpec, clusterSpec*, hosts, bootmedia)
+  ui/           tokens, kit, Mark, Plan, DataTable, EventTable, Subtabs, Copy, LogViewer,
+                PodLogs, YamlPanel, ChangeDialog, dialogs, form
   views/        overview, clusters, cluster (the page and its tabs), activity; create,
                 pools, providers, hosts, settings
   details/      sections on Headlamp's Namespace, Pod and VirtualMachine pages
+  testing/      a stand-in for Headlamp's library, and the render helper of view tests
 ```
+
+`src/hygiene.test.ts` holds the design rules a copy breaks silently (no shadows, no
+all-caps, no " · "), `src/icons.test.ts` that every icon is bundled.

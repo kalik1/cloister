@@ -6,7 +6,7 @@ import { useCloister } from '../../api/context';
 import { useAttention } from '../../api/derived';
 import { useClusterRights } from '../../api/permissions';
 import { conditionRows } from '../../model/conditions';
-import { bytes, parseQuantity, upperFirst } from '../../model/format';
+import { bytes, parseQuantity } from '../../model/format';
 import { clusterLevel, Layer, layers } from '../../model/isolation';
 import { networkWall } from '../../model/isolation';
 import { HostedCluster } from '../../model/types';
@@ -19,6 +19,9 @@ import { useTokens } from '../../ui/useTokens';
 import { AttentionPanel } from '../overview/AttentionPanel';
 import type { TabProps } from '.';
 import { editReason } from './actions';
+
+/** The add-ons as their makers write them; another one keeps its name. */
+const ADDON_WORDS: Record<string, string> = { coredns: 'CoreDNS', calico: 'Calico', metallb: 'MetalLB' };
 
 function ConditionsPanel({ c }: { c: HostedCluster }) {
   const t = useTokens();
@@ -46,7 +49,7 @@ function ConditionsPanel({ c }: { c: HostedCluster }) {
                 )}
               </Box>
               <Box sx={{ fontSize: t.type.small, color: t.muted, maxWidth: '75ch', overflowWrap: 'anywhere' }}>
-                {r.tone === 'ok' ? r.means : r.condition?.message || r.means}
+                {r.condition ? (r.tone === 'ok' ? r.means : r.condition.message || r.means) : `${r.state}.`}
                 {r.tone === 'warn' && r.look && <Box sx={{ color: t.text }}>{r.look}</Box>}
               </Box>
             </Box>
@@ -144,7 +147,7 @@ function PartsPanel({ c }: { c: HostedCluster }) {
           {addons.map(a => (
             <Box component="li" key={a.name} sx={{ display: 'flex', gap: 1, justifyContent: 'space-between', py: 0.35 }}>
               <span>
-                {upperFirst(a.name)} <Box component="span" sx={{ color: t.muted, fontSize: t.type.small }}>{a.version}</Box>
+                {ADDON_WORDS[a.name] ?? a.name} <Box component="span" sx={{ color: t.muted, fontSize: t.type.small }}>{a.version}</Box>
               </span>
               <StateLabel tone={a.ready ? 'ok' : 'warn'} title={a.message}>
                 {a.ready ? 'Ready' : 'Not ready'}
@@ -163,7 +166,7 @@ export function SummaryTab({ c, pools }: TabProps) {
   const found = useAttention().filter(a => a.cluster === c.metadata.name);
   return (
     <>
-      {found.length > 0 && <AttentionPanel items={found} title="Needs attention" />}
+      {found.length > 0 && <AttentionPanel items={found} />}
       <Columns min={420}>
         <ConditionsPanel c={c} />
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>

@@ -12,6 +12,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	v1alpha1 "github.com/kalik1/cloister/operator/api/v1alpha1"
+	"github.com/kalik1/cloister/operator/internal/metal/hoststate"
 	"github.com/kalik1/cloister/operator/internal/metal/protocol"
 )
 
@@ -257,6 +258,32 @@ func TestReleasedWhileInstalling(t *testing.T) {
 	}
 	if got := l.report(me, protocol.Report{}); got.Action != protocol.ActionWipe || got.Disk.Name != "sda" {
 		t.Errorf("then it must be erased, got %+v", got)
+	}
+}
+
+// The rule that chooses a disk is for installations. A wipe goes to the disk that was written, also when the rule
+// would choose another one by now.
+func TestWipeGoesToTheInstalledDisk(t *testing.T) {
+	l := newLab(t, bootMedia("rack", nil))
+	name, me := l.enrol(l.token("rack"), machine(1))
+	l.approve(name, true)
+	l.claim(name, "m1")
+	var in protocol.Installation
+	if code, body := l.call(protocol.PathInstall, me, protocol.InstallRequest{Task: "task-m1"}, &in); code != http.StatusOK || in.Disk.Name != "sda" {
+		t.Fatalf("install: %d %s", code, body)
+	}
+	l.report(me, protocol.Report{Event: protocol.EventWritten, Task: "task-m1"})
+	l.release(name)
+	l.clock = l.clock.Add(time.Hour)
+
+	later := machine(1)
+	later.Disks[0].HasData, later.Disks[1].HasData = true, false
+	if d, err := hoststate.ChooseDisk(&later); err != nil || d.Name != "sdb" {
+		t.Fatalf("the test needs the rule to choose the other disk: %s, %v", d.Name, err)
+	}
+	_, me = l.enrol(l.token("rack"), later)
+	if got := l.report(me, protocol.Report{Inventory: &later}); got.Action != protocol.ActionWipe || got.Disk.ByID != in.Disk.ByID {
+		t.Errorf("the wipe goes to another disk: %+v", got.Disk)
 	}
 }
 

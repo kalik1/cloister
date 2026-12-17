@@ -10,7 +10,7 @@ import { useCloister } from '../../api/context';
 import { HostedList, useHostedList } from '../../api/gateway';
 import { useClusterRights } from '../../api/permissions';
 import { count } from '../../model/format';
-import { machineWord } from '../../model/machines';
+import { liveNode, machineWord } from '../../model/machines';
 import { poolPhase } from '../../model/phase';
 import { MachineStatus, NodePool, Obj } from '../../model/types';
 import { poolTarget } from '../../model/version';
@@ -141,6 +141,14 @@ export function NodesTab({ c, pools, item }: TabProps) {
             rowKey={n => n.metadata.name}
             columns={[
               { id: 'name', header: 'Node', sort: n => n.metadata.name, cell: n => <Mono>{n.metadata.name}</Mono> },
+              {
+                id: 'state',
+                header: 'State',
+                cell: n => {
+                  const live = liveNode(n);
+                  return <StateLabel tone={live.ready ? (live.troubles.length ? 'warn' : 'ok') : 'err'}>{live.ready ? live.troubles[0] ?? 'Ready' : 'Not ready'}</StateLabel>;
+                },
+              },
               { id: 'version', header: 'Version', cell: n => n.status?.nodeInfo?.kubeletVersion ?? '—' },
               { id: 'age', header: 'Joined', cell: n => <When at={n.metadata.creationTimestamp} now={v.now} /> },
             ]}

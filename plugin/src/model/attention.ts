@@ -64,7 +64,7 @@ function ofCluster(c: HostedCluster, pools: NodePool[], i: AttentionInput): Atte
   else if (c.status?.phase === 'Degraded') {
     const off = (type: string) => condition(c, type)?.status === 'False';
     const [label, tab] = off('EtcdReady') || off('ControlPlaneReady') ? ['Open its control plane', 'control-plane'] : off('NodesReady') ? ['Open its nodes', 'nodes'] : ['See what is wrong', 'summary'];
-    add('degraded', { tone: 'err', title: `${title} is degraded`, detail: c.status?.message, fix: to(label, tab) });
+    add('degraded', { tone: 'warn', title: `${title} is degraded`, detail: c.status?.message, fix: to(label, tab) });
   } else if (ph.tone === 'move') {
     const from = since(c, 'Ready') ?? ms(c.metadata.creationTimestamp);
     if (from !== null && i.now - from > SLOW_BUILD) add('slow', { tone: 'warn', title: `${title} takes long: ${ph.word.toLowerCase()} for ${spanWords(i.now - from)}`, detail: c.status?.message, fix: to('See where it stands', 'summary') });
@@ -74,7 +74,8 @@ function ofCluster(c: HostedCluster, pools: NodePool[], i: AttentionInput): Atte
   for (const p of pools) {
     const pool = p.metadata.name;
     if (p.status?.phase === 'Blocked') add(`pool/${pool}`, { tone: 'err', title: `Pool ${pool} of ${title} is blocked`, detail: p.status?.message, fix: { label: 'Open the pool', view: 'pools', a: name, b: pool } });
-    else if (p.status?.phase === 'Degraded') {
+    // The cluster's own line says it already when its message names the pool.
+    else if (p.status?.phase === 'Degraded' && !(c.status?.phase === 'Degraded' && new RegExp(`\\bpool ${pool}\\b`, 'i').test(c.status.message ?? ''))) {
       const bad = (p.status.machines ?? []).filter(m => !m.ready && m.phase !== 'Deleting');
       add(`pool/${pool}`, {
         tone: 'warn',
@@ -101,7 +102,7 @@ function ofCluster(c: HostedCluster, pools: NodePool[], i: AttentionInput): Atte
   if (supported?.status === 'False') add('version', { tone: 'warn', title: `The version of ${title} needs a look`, detail: supported.message, fix: to('See its version', 'summary') });
   else if (c.status?.phase === 'Ready') {
     const patch = upgradeTargets(currentVersion(c), i.config?.status?.kubernetesVersions ?? []).find(t => t.kind === 'patch');
-    if (patch) add('patch', { tone: 'idle', title: `${title} can be upgraded to ${patch.version}`, detail: `Fixes for the version it runs, ${currentVersion(c)}.`, fix: to('See its version', 'summary') });
+    if (patch) add('patch', { tone: 'idle', title: `${title} can be upgraded to ${patch.version}`, detail: `Fixes for the version it runs, ${currentVersion(c)}.`, fix: to('See the upgrade', 'upgrade') });
   }
   return out;
 }

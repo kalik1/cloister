@@ -98,7 +98,7 @@ export function ProviderCards({ value, onChange, cluster, name }: { value: strin
             }}
           >
             <Box component="label" htmlFor={id} sx={{ display: 'flex', alignItems: 'center', gap: 1, cursor: reason ? 'not-allowed' : 'pointer', fontSize: t.type.section, fontWeight: 600, opacity: reason ? 0.75 : 1, '&::after': reason ? undefined : { content: '""', position: 'absolute', inset: 0 } }}>
-              <input type="radio" id={id} name={name} checked={on} disabled={!!reason} onChange={() => onChange(p)} aria-describedby={`${id}-text`} style={{ accentColor: t.accent, width: 16, height: 16, margin: 0, flex: 'none' }} />
+              <input type="radio" id={id} name={name} checked={on} disabled={!!reason} onChange={() => onChange(p)} aria-describedby={`${id}-text`} style={{ accentColor: t.accent, colorScheme: t.dark ? 'dark' : 'light', width: 16, height: 16, margin: 0, flex: 'none' }} />
               <ProviderIcon provider={p} />
               {p.spec.displayName}
             </Box>

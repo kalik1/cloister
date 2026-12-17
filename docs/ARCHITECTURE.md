@@ -121,7 +121,10 @@ resourceNames. None of them can read Secrets of the control-plane namespace.
    network, no service account token. A pod pool needs `isolation.allowSharedKernel`.
 4. NetworkPolicies, default deny both ways in both namespaces. Nodes: own API server and konnectivity, DNS, each other,
    the internet minus the management cluster's pod, Service and node networks, link-local (169.254.0.0/16) and
-   `blockedCIDRs`.
+   `blockedCIDRs`. The rest of the local network stays open unless `blockedCIDRs` names it.
+   **Physical nodes are not covered**: a NetworkPolicy binds pods of this cluster, and a physical machine is none. What
+   it reaches is decided by your own switches and firewalls: give it a VLAN that reaches only the hosted API server, the
+   boot server and the internet.
 5. ResourceQuota, LimitRange; the control plane's service account tokens are not mounted.
 6. Condition `Isolated` is True only if a policy engine that enforces was found; otherwise it says what is missing.
 

@@ -20,7 +20,7 @@ import { clusterHref, hostHref, mediaHref, poolHref, providerHref, useNav } from
 export function hitHref(h: Hit): string {
   switch (h.kind) {
     case 'cluster':
-      return clusterHref(h.name, h.name === 'new' ? 'summary' : undefined);
+      return clusterHref(h.name);
     case 'pool':
       return poolHref(h.cluster!, h.name);
     case 'machine':
@@ -72,8 +72,7 @@ export function GlobalSearch() {
         if (!hit || typeof hit === 'string') return;
         setQ('');
         input.current?.blur();
-        const to = hitHref(hit);
-        nav.push(to);
+        nav.push(hitHref(hit));
       }}
       renderOption={(props, h) => (
         <Box component="li" {...props} key={h.key} sx={{ display: 'flex', gap: 1, alignItems: 'center', fontSize: t.type.body }}>

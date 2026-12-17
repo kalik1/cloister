@@ -68,6 +68,8 @@ type poolRun struct {
 	provider *v1.NodeProvider
 	md       *unstructured.Unstructured
 	waiting  bool
+	// phaseEvent tells about a new phase. nil: the phase is the same.
+	phaseEvent func()
 }
 
 func (r *poolRun) event(kind, reason, action, format string, args ...any) {
@@ -117,6 +119,9 @@ func (r *PoolReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 	run.finishStatus(before, stepErr)
 	if err := run.writeStatus(ctx, before); err != nil {
 		return retryConflict(err)
+	}
+	if run.phaseEvent != nil {
+		run.phaseEvent()
 	}
 	if stepErr != nil && !isSpecError(stepErr) && !errors.Is(stepErr, errNotYet) {
 		return ctrl.Result{}, stepErr

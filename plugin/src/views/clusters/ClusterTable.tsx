@@ -3,7 +3,7 @@
 import Box from '@mui/material/Box';
 import React from 'react';
 import { useCloister } from '../../api/context';
-import { LEVEL_WORDS, LEVELS } from '../../model/isolation';
+import { clusterLevel, LEVEL_WORDS, LEVELS } from '../../model/isolation';
 import { titleOf } from '../../model/names';
 import { clusterPhase } from '../../model/phase';
 import { HostedCluster } from '../../model/types';
@@ -20,6 +20,7 @@ export function ClusterTable({ clusters, empty }: { clusters: HostedCluster[]; e
   const v = useCloister();
   const nav = useNav();
   const offered = v.config?.status?.kubernetesVersions ?? [];
+  const levelOf = (c: HostedCluster) => clusterLevel(c, v.pools.items.filter(p => p.spec.clusterName === c.metadata.name), v.providers.items);
   const cols: Column<HostedCluster>[] = [
     {
       id: 'name',
@@ -55,15 +56,17 @@ export function ClusterTable({ clusters, empty }: { clusters: HostedCluster[]; e
     {
       id: 'wall',
       header: 'Separated by',
-      sort: c => (c.status?.isolation ? LEVELS.indexOf(c.status.isolation) : 9),
-      cell: c =>
-        c.status?.isolation ? (
+      sort: c => LEVELS.indexOf(levelOf(c) ?? 'External'),
+      cell: c => {
+        const level = levelOf(c);
+        return level ? (
           <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>
-            <WallSample level={c.status.isolation} size={16} /> {LEVEL_WORDS[c.status.isolation]}
+            <WallSample level={level} size={16} /> {LEVEL_WORDS[level]}
           </Box>
         ) : (
           'No nodes yet'
-        ),
+        );
+      },
       minWidth: 820,
     },
     { id: 'endpoint', header: 'Address', sort: c => c.status?.endpoint ?? '', cell: c => (c.status?.endpoint ? <Mono>{c.status.endpoint}</Mono> : '—'), minWidth: 1000 },

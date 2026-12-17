@@ -125,7 +125,7 @@ func conditionText(list []metav1.Condition, kind, none string) string {
 	return none
 }
 
-// finishStatus derives phase, message and conditions, and tells when the phase changes.
+// finishStatus derives phase, message and conditions. The Event of a new phase waits until the status is stored.
 func (r *poolRun) finishStatus(before *v1.NodePool, err error) {
 	p := r.pool
 	p.Status.ObservedGeneration = p.Generation
@@ -139,7 +139,7 @@ func (r *poolRun) finishStatus(before *v1.NodePool, err error) {
 	if phase == v1.PoolBlocked || phase == v1.PoolDegraded {
 		kind = corev1.EventTypeWarning
 	}
-	r.event(kind, "Phase"+string(phase), "Reconcile", "Pool %s: %s", p.Name, message)
+	r.phaseEvent = func() { r.event(kind, "Phase"+string(phase), "Reconcile", "Pool %s: %s", p.Name, message) }
 }
 
 // poolPhase puts the pool's state in one word and one sentence.

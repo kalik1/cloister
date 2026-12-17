@@ -10,8 +10,9 @@ import CircularProgress from '@mui/material/CircularProgress';
 import React from 'react';
 import { InstallState, ListState, useCloister } from '../api/context';
 import { GATEWAY_VERSION } from '../model/types';
-import { Action, Mono, Notice, Page } from '../ui/kit';
+import { Action, Mono, Notice, Page, RLink } from '../ui/kit';
 import { useTokens } from '../ui/useTokens';
+import { k4allAddonUrl } from './nav';
 
 export function Loading({ label = 'Looking for Cloister…' }: { label?: string }) {
   const t = useTokens();
@@ -26,6 +27,7 @@ export function Loading({ label = 'Looking for Cloister…' }: { label?: string 
 export function NotInstalled() {
   const v = useCloister();
   const t = useTokens();
+  const features = k4allAddonUrl('features');
   return (
     <Page title="Cloister's engine is not installed here" actions={<Action icon="mdi:refresh" onClick={v.refresh}>Check again</Action>}>
       <Box sx={{ maxWidth: '75ch', fontSize: t.type.body, lineHeight: 1.6 }}>
@@ -46,7 +48,11 @@ export function NotInstalled() {
             <strong>KubeVirt</strong>, if nodes should be virtual machines{v.capabilities.kubevirt ? ': it is here already' : ''}. It is the safest kind of node, and not needed for nodes on physical machines.
           </li>
         </Box>
-        {v.capabilities.k4all && <p>k4all runs this cluster: it can install Cloister from its settings, with the parts Cloister needs.</p>}
+        {v.capabilities.k4all && (
+          <p>
+            k4all runs this cluster: it brings cert-manager, and turns KubeVirt on in {features ? <RLink to={features}>its settings</RLink> : 'its settings'}.
+          </p>
+        )}
         <p>This page finds it on its own once it runs.</p>
       </Box>
     </Page>

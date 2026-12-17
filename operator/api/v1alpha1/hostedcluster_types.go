@@ -273,7 +273,7 @@ type AccessSpec struct {
 }
 
 // ClusterPhase is the cluster's state in one word.
-// +kubebuilder:validation:Enum=Pending;Provisioning;Ready;Upgrading;Degraded;Paused;Deleting;Failed
+// +kubebuilder:validation:Enum=Pending;Provisioning;Ready;Upgrading;Restoring;Degraded;Paused;Deleting;Failed
 type ClusterPhase string
 
 const (
@@ -281,6 +281,7 @@ const (
 	ClusterProvisioning ClusterPhase = "Provisioning"
 	ClusterReady        ClusterPhase = "Ready"
 	ClusterUpgrading    ClusterPhase = "Upgrading"
+	ClusterRestoring    ClusterPhase = "Restoring"
 	ClusterDegraded     ClusterPhase = "Degraded"
 	ClusterPaused       ClusterPhase = "Paused"
 	ClusterDeleting     ClusterPhase = "Deleting"
@@ -362,6 +363,42 @@ type EtcdStatus struct {
 	ReplicaStatus `json:",inline"`
 	// +optional
 	LastSnapshot *SnapshotRecord `json:"lastSnapshot,omitempty"`
+	// Snapshots are the files that can be restored, the newest first.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	Snapshots []SnapshotFile `json:"snapshots,omitempty"`
+	// Restore is the last restore of a snapshot, or the one that runs.
+	// +optional
+	Restore *RestoreRecord `json:"restore,omitempty"`
+}
+
+// SnapshotFile is an etcd snapshot on the cluster's snapshot volume.
+type SnapshotFile struct {
+	Name string `json:"name"`
+	// +optional
+	Time metav1.Time `json:"time,omitempty"`
+	// +optional
+	SizeBytes int64 `json:"sizeBytes,omitempty"`
+}
+
+// RestoreRecord is one restore of an etcd snapshot. Its step is kept here because the cluster is down between
+// Stopping and Starting: a controller that restarts must go on from there.
+type RestoreRecord struct {
+	Snapshot  string      `json:"snapshot"`
+	StartedAt metav1.Time `json:"startedAt"`
+	// +optional
+	CompletedAt *metav1.Time `json:"completedAt,omitempty"`
+	// +kubebuilder:validation:Enum=Running;Succeeded;Failed
+	Result string `json:"result"`
+	// +optional
+	// +kubebuilder:validation:Enum=Saving;Checking;Stopping;Writing;Starting
+	Step string `json:"step,omitempty"`
+	// WithoutSaving is true when the state before the restore was not saved.
+	// +optional
+	WithoutSaving bool `json:"withoutSaving,omitempty"`
+	// +optional
+	Message string `json:"message,omitempty"`
 }
 
 // SnapshotRecord is the last etcd snapshot run.

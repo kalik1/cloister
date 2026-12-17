@@ -4,7 +4,7 @@ import Box from '@mui/material/Box';
 import React from 'react';
 import { useCloister } from '../../api/context';
 import { useClusterRights } from '../../api/permissions';
-import { networkWall } from '../../model/isolation';
+import { networkWall, outsidePools } from '../../model/isolation';
 import { namespacesOf, titleOf } from '../../model/names';
 import { Path, paths, PLACE_WORDS } from '../../model/reach';
 import { condition } from '../../model/types';
@@ -20,13 +20,15 @@ import { ReachDrawing } from './ReachDrawing';
 const STATE_WORD: Record<Path['state'], ['ok' | 'idle' | 'warn', string]> = { open: ['ok', 'Open'], closed: ['idle', 'Closed'], gap: ['warn', 'Open, look at it'] };
 const TYPE_WORDS = { NodePort: "A port on this cluster's nodes (NodePort)", LoadBalancer: 'An address of its own (LoadBalancer)', Passthrough: "A name behind this cluster's Traefik (TLS passthrough)" } as const;
 
-export function NetworkingTab({ c }: TabProps) {
+export function NetworkingTab({ c, pools }: TabProps) {
   const t = useTokens();
   const v = useCloister();
   const name = c.metadata.name;
   const platform = v.config?.status?.platform;
   const rights = useClusterRights(name);
-  const list = paths(c, platform);
+  const outside = outsidePools(pools, v.providers.items);
+  const list = paths(c, platform, outside);
+  const lanOpen = !outside.all && c.spec.isolation?.networkPolicies !== false && !c.spec.isolation?.blockedCIDRs?.length;
   const e = c.spec.endpoint ?? {};
   const type = e.type ?? 'NodePort';
   const net = c.spec.networking ?? {};
@@ -45,6 +47,11 @@ export function NetworkingTab({ c }: TabProps) {
           {ep.message}
         </Notice>
       )}
+      {lanOpen && (
+        <Notice tone="warn" title="Your local network is open to its nodes" action={<LinkAction to={clusterHref(name, 'edit')} reason={editReason(c, rights)}>Block networks</LinkAction>}>
+          Cloister closes the addresses of this cluster, not the rest of your network: whoever runs something on the nodes can reach your storage, routers and other machines. Block those networks if they should not.
+        </Notice>
+      )}
       <Band label="Who can reach whom">
         <Box component="h2" sx={{ m: 0, mb: 1, fontSize: t.type.section, fontWeight: 600 }}>
           Who can reach whom
@@ -61,7 +68,7 @@ export function NetworkingTab({ c }: TabProps) {
           {list.map((p, i) => {
             const [tone, word] = STATE_WORD[p.state];
             return (
-              <Box component="li" key={`${p.from}/${p.to}`} sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: '260px 150px minmax(0, 1fr)' }, gap: { xs: 0.25, md: 1.5 }, px: 2, py: 1, borderTop: i ? `1px solid ${t.rule}` : 'none', fontSize: t.type.body }}>
+              <Box component="li" key={`${p.from}/${p.to}`} sx={{ display: 'grid', alignItems: 'start', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: '280px 150px minmax(0, 1fr)' }, gap: { xs: 0.25, md: 1.5 }, px: 2, py: 1, borderTop: i ? `1px solid ${t.rule}` : 'none', fontSize: t.type.body }}>
                 <Box sx={{ fontWeight: 600 }}>
                   {PLACE_WORDS[p.from]} to {PLACE_WORDS[p.to].charAt(0).toLowerCase() + PLACE_WORDS[p.to].slice(1)}
                 </Box>

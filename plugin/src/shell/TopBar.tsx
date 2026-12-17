@@ -61,7 +61,12 @@ export function TopBar() {
           </Box>
         )}
         <Box sx={{ flex: 1 }} />
-        {ready && <GlobalSearch />}
+        {/* On a phone the search is a line of its own, under the name and the refresh button. */}
+        {ready && (
+          <Box sx={{ order: { xs: 1, sm: 0 }, width: { xs: '100%', sm: 'auto' } }}>
+            <GlobalSearch />
+          </Box>
+        )}
         <LiveStamp />
         <IconAction icon="mdi:refresh" label="Read everything again" onClick={() => v.refresh()} />
       </Box>

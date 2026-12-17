@@ -1,4 +1,4 @@
-import { CONFIG, hostedCluster } from './fixtures';
+import { cond, CONFIG, hostedCluster } from './fixtures';
 import { paths } from './reach';
 import { HostedCluster } from './types';
 
@@ -16,9 +16,24 @@ describe('who can reach whom', () => {
     expect(way(hostedCluster('a', { isolation: { blockedCIDRs: ['10.0.0.0/8'], allowedCIDRs: ['10.1.1.1/32'] } }), 'nodes', 'lan').text).toBe('Closed for 10.0.0.0/8, but open for 10.1.1.1/32.');
   });
 
-  it('says why when the wall is open', () => {
-    expect(way(hostedCluster('a'), 'nodes', 'host', { ...platform, networkPolicyEngine: undefined }).text).toContain('Nothing on this cluster enforces');
-    expect(way(hostedCluster('a', { isolation: { networkPolicies: false } }), 'nodes', 'host')).toMatchObject({ state: 'gap', text: expect.stringContaining('turned off') });
+  it('without an engine nothing is closed', () => {
+    const open = { ...platform, networkPolicyEngine: undefined };
+    const c = hostedCluster('a');
+    expect(['host', 'others', 'etcd', 'lan'].map(to => way(c, 'nodes', to, open).state)).toEqual(['gap', 'gap', 'gap', 'gap']);
+    expect(way(c, 'nodes', 'host', open).text).toContain('Nothing on this cluster enforces');
+  });
+
+  it('with policies turned off only the way out is open: the database, the other clusters and the way in stay closed', () => {
+    const c = hostedCluster('a', { isolation: { networkPolicies: false } }, { conditions: [cond('Isolated', 'False', 'Turned off.')] });
+    expect(way(c, 'nodes', 'host')).toMatchObject({ state: 'gap', text: expect.stringContaining('turned off') });
+    expect([way(c, 'nodes', 'lan').state, way(c, 'nodes', 'etcd').state, way(c, 'nodes', 'others').state, way(c, 'host', 'nodes').state]).toEqual(['gap', 'closed', 'closed', 'closed']);
+  });
+
+  it('physical nodes are not bound by the policies of this cluster', () => {
+    const at = (all: boolean) => paths(hostedCluster('a'), platform, { pools: ['rack'], all }).find(p => p.to === 'host' && p.from === 'nodes')!;
+    expect(at(true)).toMatchObject({ state: 'gap', text: expect.stringMatching(/^The nodes of rack are machines on your own network/) });
+    expect(at(false).text).toContain('Only DNS is open. The nodes of rack');
+    expect(paths(hostedCluster('a'), platform, { pools: ['rack'], all: true }).find(p => p.to === 'etcd' && p.from === 'nodes')!.state).toBe('closed');
   });
 
   it('says who may connect to the API server', () => {

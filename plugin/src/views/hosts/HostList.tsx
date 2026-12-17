@@ -13,7 +13,7 @@ import { clusterHref, hostHref, hrefFor, mediaHref, useNav } from '../../shell/n
 import { Column, DataTable } from '../../ui/DataTable';
 import { Action, Band, Empty, LinkAction, Mono, Notice, Page, Panel, RLink, Toolbar, When } from '../../ui/kit';
 import { StateLabel } from '../../ui/Mark';
-import { tabular } from '../../ui/tokens';
+import { bandPrimaryButton, tabular } from '../../ui/tokens';
 import { useTokens } from '../../ui/useTokens';
 import { Pick } from '../pools/controls';
 import { approveHost, HOST_REASON } from './actions';
@@ -53,7 +53,7 @@ function Waiting({ host }: { host: Host }) {
         <Box sx={{ fontSize: t.type.small, mt: 0.5 }}>{target.problem ?? (target.disk ? `It would erase ${target.disk.name} (${diskWords(target.disk)})${target.disk.hasData ? ', which holds data' : ''}.` : '')}</Box>
       </Box>
       <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', color: t.bandText }}>
-        <Action variant="contained" onClick={() => approveHost(host)} reason={v.permissions.manageHosts === false ? HOST_REASON : host.status?.inventory ? null : 'It has not told its hardware yet'}>
+        <Action variant="contained" sx={bandPrimaryButton(t)} onClick={() => approveHost(host)} reason={v.permissions.manageHosts === false ? HOST_REASON : host.status?.inventory ? null : 'It has not told its hardware yet'}>
           Look and approve
         </Action>
       </Box>
@@ -114,7 +114,7 @@ export function HostList() {
             {h.status?.phase === 'Installing' && h.status.progress !== undefined ? `, ${h.status.progress}%` : ''}
           </StateLabel>
           {h.spec?.maintenance && h.status?.phase !== 'Maintenance' && <Box sx={{ fontSize: t.type.small, color: t.muted }}>in maintenance</Box>}
-          {['Releasing', 'Offline'].includes(h.status?.phase ?? '') && <Box sx={{ fontSize: t.type.small, color: t.muted, maxWidth: '45ch' }}>{byHand(h)}</Box>}
+          {['Releasing', 'Offline'].includes(h.status?.phase ?? '') && <Box sx={{ fontSize: t.type.small, color: t.muted, maxWidth: '45ch', whiteSpace: 'normal' }}>{byHand(h)}</Box>}
         </Box>
       ),
     },

@@ -212,7 +212,7 @@ describe('networking', () => {
 
   it('shows the open ways when policies are off', () => {
     open('demo/networking', { data: fixtureData({ clusters: [hostedCluster('demo', { isolation: { networkPolicies: false } })] }) });
-    expect(screen.getAllByText('Open, look at it').length).toBe(5);
+    expect(screen.getAllByText('Open, look at it').length).toBe(2);
   });
 });
 

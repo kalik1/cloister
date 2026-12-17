@@ -74,7 +74,7 @@ export function Summary({ draft, capacity, actions }: { draft: ClusterDraft; cap
         </li>
         {draft.pools.map((p, i) => (
           <li key={i}>
-            {count(p.spec.replicas ?? 1, 'node')} of {providers.find(x => x.metadata.name === p.spec.provider)?.spec.displayName ?? p.spec.provider}
+            {count(p.spec.replicas ?? 1, 'node')}: {providers.find(x => x.metadata.name === p.spec.provider)?.spec.displayName ?? p.spec.provider}
             {p.spec.autoscaling ? `, up to ${p.spec.autoscaling.max} with the load` : ''}
           </li>
         ))}

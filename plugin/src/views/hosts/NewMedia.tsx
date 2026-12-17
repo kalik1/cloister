@@ -91,7 +91,7 @@ export function NewMedia() {
                 text: 'For many equal machines in a closed room.',
                 extra: (
                   <Notice tone="warn" title="Know what you open">
-                    Any machine that starts from this media joins your clusters, also one you did not mean: its smallest disk is erased, and it gets the keys of a node. Machines that start from the network still wait for a person.
+                    Any machine that starts from this media joins your clusters, also one you did not mean: one of its disks is erased (an empty one if it has one), and it gets the keys of a node. Machines that start from the network still wait for a person.
                   </Notice>
                 ),
               },

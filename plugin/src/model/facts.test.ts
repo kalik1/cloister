@@ -61,6 +61,29 @@ describe('isolation, said as it is', () => {
   });
 });
 
+describe('a quota', () => {
+  it('is not missed where the nodes take nothing from this cluster', () => {
+    const ids = (provider: string) => layers(hostedCluster('a', { isolation: {} }), [nodePool('a', 'w', { provider })], PROVIDERS, platform).map(l => l.id);
+    expect([ids('vm').includes('quota'), ids('metal').includes('quota')]).toEqual([true, false]);
+  });
+});
+
+describe('isolation in one sentence', () => {
+  const say = (c = hostedCluster('a'), provider = 'vm') => {
+    const pools = [nodePool('a', 'w', { provider })];
+    return isolationSentence(layers(c, pools, PROVIDERS, platform), clusterLevel({ ...c, status: { ...c.status!, isolation: undefined } }, pools, PROVIDERS));
+  };
+
+  it('never hides that the local network is open', () => {
+    expect(say()).toBe('The network between its nodes and this cluster is closed.');
+    expect(say(hostedCluster('a', { isolation: {} }))).toBe('The network between its nodes and this cluster is closed. Your local network is open to them.');
+  });
+
+  it('never says closed for physical nodes: no policy here binds them', () => {
+    expect(say(hostedCluster('a'), 'metal')).toBe('Its nodes stand on your own network: only its firewalls limit them.');
+  });
+});
+
 describe('conditions', () => {
   it('come in the order things happen, unknown ones last; snapshots that are off are not missing', () => {
     const c = hostedCluster('a', { etcd: { replicas: 1 } }, { conditions: [cond('NewThing', 'True', 'From a newer operator.'), cond('EtcdReady', 'False', '0 of 1.')] });
@@ -75,6 +98,12 @@ describe('conditions', () => {
 describe('needs attention', () => {
   it('a quiet scene says nothing but the patch to install', () => {
     expect(keys({ clusters: [hostedCluster('a')], pools: [nodePool('a', 'w')], providers: PROVIDERS })).toEqual(['idle a/patch']);
+  });
+
+  it('says a degraded pool once, when the cluster names it already', () => {
+    const pools = [nodePool('a', 'w', {}, { phase: 'Degraded' }), nodePool('a', 'x', {}, { phase: 'Degraded' })];
+    const c = hostedCluster('a', {}, { phase: 'Degraded', message: 'One node of pool w is not ready.' });
+    expect(keys({ clusters: [c], pools })).toEqual(['warn a/degraded', 'warn a/pool/x']);
   });
 
   it('puts broken things first', () => {

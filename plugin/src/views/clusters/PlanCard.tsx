@@ -23,9 +23,6 @@ export function usePlan(c: HostedCluster, pools: NodePool[]) {
   return React.useMemo(() => planOf(c, pools, { providers: v.providers.items, platform: v.config?.status?.platform }), [c, pools, v.providers.items, v.config]);
 }
 
-/** A cluster named "new" is linked with its tab: the plain link would read as "create". */
-export const pageOf = (c: HostedCluster) => clusterHref(c.metadata.name);
-
 export function PlanCard({ c, pools, size = 116 }: { c: HostedCluster; pools: NodePool[]; size?: number }) {
   const t = useTokens();
   const plan = usePlan(c, pools);
@@ -34,7 +31,7 @@ export function PlanCard({ c, pools, size = 116 }: { c: HostedCluster; pools: No
   return (
     <Box
       component={RouterLink}
-      to={pageOf(c)}
+      to={clusterHref(c.metadata.name)}
       sx={{
         display: 'flex',
         flexDirection: 'column',

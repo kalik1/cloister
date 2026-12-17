@@ -86,6 +86,9 @@ type clusterRun struct {
 	publishedPorts []int32
 	// waiting: come back soon.
 	waiting bool
+	// news are the Events of this round. They go out once the status is stored: a round that lost against another
+	// change is done again, and would tell everything twice.
+	news []func()
 	// remark is a wish that cannot be fulfilled on a cluster that otherwise runs.
 	remark string
 }
@@ -95,7 +98,14 @@ func (r *clusterRun) nodesNS() string             { return v1.NodesNamespace(r.h
 func (r *clusterRun) platform() v1.PlatformStatus { return r.cfg.Status.Platform }
 
 func (r *clusterRun) event(kind, reason, action, format string, args ...any) {
-	r.Events.Eventf(r.hc, nil, kind, reason, action, format, args...)
+	r.news = append(r.news, func() { r.Events.Eventf(r.hc, nil, kind, reason, action, format, args...) })
+}
+
+func (r *clusterRun) tell() {
+	for _, say := range r.news {
+		say()
+	}
+	r.news = nil
 }
 
 func (r *clusterRun) hasSharedKernelPool() bool {
@@ -149,6 +159,7 @@ func (r *ClusterReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	} else {
 		done, err := run.remove(ctx)
 		if done && err == nil {
+			run.tell()
 			return ctrl.Result{}, nil
 		}
 		stepErr, run.waiting = err, true
@@ -159,6 +170,7 @@ func (r *ClusterReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 			return retryConflict(err)
 		}
 	}
+	run.tell()
 	switch {
 	case stepErr != nil && !isSpecError(stepErr):
 		return ctrl.Result{}, stepErr

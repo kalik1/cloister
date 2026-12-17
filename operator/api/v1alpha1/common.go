@@ -20,6 +20,10 @@ const (
 	Finalizer = "cloister.magesgate.com/finalizer"
 	// AnnotationSnapshotNow on a HostedCluster asks for an etcd snapshot now; its value is any new string.
 	AnnotationSnapshotNow = "cloister.magesgate.com/snapshot-now"
+	// AnnotationRestoreSnapshot on a HostedCluster puts an etcd snapshot back; its value is the file's name. What
+	// changed since is lost, so the present state is saved first. The word "without-saving" after the name goes on
+	// when that is not possible, because etcd is down.
+	AnnotationRestoreSnapshot = "cloister.magesgate.com/restore-snapshot"
 	// AnnotationRotateNow on a NodePool replaces every node once; its value is any new string.
 	AnnotationRotateNow = "cloister.magesgate.com/rotate-now"
 	// AnnotationReplaceMachine on a NodePool replaces one node; its value is the Machine's name. The controller checks
