@@ -30,6 +30,18 @@ kubectl apply --server-side -f https://github.com/kalik1/cloister/releases/downl
 Machines find the boot server at the node's address, port 30443 (HTTPS) and 30080 (HTTP, for network starts only).
 Behind another name or address, set `spec.metal.externalURL`. `status.bootURL` shows the address in use.
 
+Open these ways in your firewall:
+
+| From | To | Port |
+|---|---|---|
+| The machines | this cluster | TCP 30443 |
+| The machines, for network starts | this cluster | TCP 30080, and UDP 67, 69 and 4011 to your own DHCP and TFTP server |
+| The nodes | the endpoint of their hosted cluster | its two TCP ports: the API server and konnectivity. With `NodePort` both are between 30000 and 32767: `kubectl -n cloister-<cluster> get svc` shows them |
+| The nodes | each other | what the network plug-in needs. Calico with VXLAN: UDP 4789 |
+| The nodes and the boot server | the internet | TCP 443 |
+| The controller in this cluster | your BMCs | TCP 443 |
+| Your BMCs, for `boot-media` | this cluster | TCP 30443 |
+
 ## 1. Make a boot media
 
 In the console: **Hosts**, then **New boot media**. Or:
@@ -163,7 +175,9 @@ fits. Machines with a graphics card go last, unless you choose by label. When no
 The machine writes the system to its disk, restarts, installs Kubernetes, restarts again and joins.
 
 **Leave the stick in or take it out, both work.** If the machine starts from the media again, Cloister knows it and
-sends it on to its disk. That costs up to 3 minutes at each start, so put the disk first in the boot order in the end.
+sends it on to its disk. That makes each start a minute or two longer, and up to 3 minutes more when the machine
+restarted a moment ago. So put the disk first in the boot order when the node runs. A machine that always starts
+from the network also needs the boot server for every start.
 
 An update of a pool needs a free host for the new node, unless you set `rollout.maxSurge: 0` and
 `rollout.maxUnavailable: 1`.
@@ -182,6 +196,7 @@ disk is not there, it stops.
 
 When a node leaves its pool, the host goes to `Releasing`. Its disk is erased at the next start from a media, then the
 host is `Available` again. With a BMC, Cloister starts the machine itself. Only the disk Cloister installed is erased.
+After a start from the network, or from a media that has ended, you must approve the host again first.
 
 - Erasing removes the signatures of all partitions, and tells the disk to drop its content. A hard disk cannot do
   that: its old data can still be found with special tools. Erase it yourself before you give the machine away.
