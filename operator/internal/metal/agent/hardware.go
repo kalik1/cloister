@@ -146,6 +146,19 @@ func (h hardware) nics() []v1alpha1.HostNIC {
 	return out
 }
 
+// plainDisplays are makers of chips that only show a screen: those of baseboard controllers and of virtual machines.
+// Nearly every server has one. Counted as a graphics card, it would hide which servers have a real one.
+var plainDisplays = map[string]bool{
+	"1a03": true, // ASPEED
+	"102b": true, // Matrox
+	"1013": true, // Cirrus Logic
+	"1234": true, // QEMU
+	"1b36": true, // QXL
+	"1af4": true, // virtio
+	"15ad": true, // VMware
+	"1414": true, // Hyper-V
+}
+
 func (h hardware) gpus() []string {
 	const devices = "sys/bus/pci/devices"
 	var out []string
@@ -154,8 +167,13 @@ func (h hardware) gpus() []string {
 		if !strings.HasPrefix(h.read(devices, d, "class"), "0x03") {
 			continue
 		}
-		out = append(out, h.pciName(
-			strings.TrimPrefix(h.read(devices, d, "vendor"), "0x"), strings.TrimPrefix(h.read(devices, d, "device"), "0x")))
+		vendor := strings.TrimPrefix(h.read(devices, d, "vendor"), "0x")
+		// Intel's graphics inside the processor are always at this address; its cards are not.
+		inProcessor := vendor == "8086" && strings.HasSuffix(d, ":00:02.0")
+		if plainDisplays[vendor] || inProcessor {
+			continue
+		}
+		out = append(out, h.pciName(vendor, strings.TrimPrefix(h.read(devices, d, "device"), "0x")))
 	}
 	return out
 }

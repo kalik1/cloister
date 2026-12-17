@@ -7,6 +7,7 @@ import (
 	"reflect"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/client-go/tools/events"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -107,6 +108,9 @@ func (r *PoolReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 	if errors.Is(stepErr, errNotYet) {
 		run.waiting = true
 	}
+	if apierrors.IsConflict(stepErr) {
+		return retryConflict(stepErr)
+	}
 	if err := run.observe(ctx); err != nil {
 		return ctrl.Result{}, errors.Join(stepErr, err)
 	}
@@ -153,6 +157,9 @@ func (r *poolRun) steps(ctx context.Context) error {
 			return err
 		}
 		r.md = nil
+	}
+	if err := r.machineRequests(ctx); err != nil {
+		return err
 	}
 	if p.Spec.Paused || hc.Spec.Paused {
 		return r.pauseDeployment(ctx)

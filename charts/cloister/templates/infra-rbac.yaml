@@ -13,13 +13,10 @@ metadata:
 rules:
   - apiGroups: [infrastructure.cloister.magesgate.com]
     resources: [cloisterclusters, cloistercontrolplanes, cloistermachines]
-    verbs: [get, list, watch, patch, update]
+    verbs: [get, list, watch, patch]
   - apiGroups: [infrastructure.cloister.magesgate.com]
     resources: [cloisterclusters/status, cloistercontrolplanes/status, cloistermachines/status]
-    verbs: [get, patch, update]
-  - apiGroups: [infrastructure.cloister.magesgate.com]
-    resources: [cloisterclusters/finalizers, cloistercontrolplanes/finalizers, cloistermachines/finalizers]
-    verbs: [update]
+    verbs: [patch]
   - apiGroups: [cluster.x-k8s.io]
     resources: [clusters, machines]
     verbs: [get, list, watch]
@@ -37,9 +34,6 @@ rules:
   - apiGroups: [storage.k8s.io]
     resources: [storageclasses]
     verbs: [get, list, watch]
-  - apiGroups: ["", events.k8s.io]
-    resources: [events]
-    verbs: [create, patch]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -70,7 +64,7 @@ rules:
     verbs: [create, patch, delete]
   - apiGroups: [""]
     resources: [persistentvolumeclaims]
-    verbs: [get, create, patch, delete]
+    verbs: [create, patch, delete]
   - apiGroups: [kubevirt.io]
     resources: [virtualmachines]
     verbs: [create, patch, delete]

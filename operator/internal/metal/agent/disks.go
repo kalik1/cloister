@@ -36,7 +36,7 @@ func (h hardware) disks() []v1alpha1.HostDisk {
 		device, _ := filepath.EvalSymlinks(h.path("sys/block", name))
 		out = append(out, v1alpha1.HostDisk{
 			Name: name, ByID: ids[name], Size: *resource.NewQuantity(size, resource.DecimalSI),
-			Model: strings.TrimSpace(h.read("sys/block", name, "device/vendor") + " " + h.read("sys/block", name, "device/model")),
+			Model: h.diskModel(name),
 			Kind:  h.diskKind(name),
 			// A stick that calls itself a fixed disk is still on USB.
 			Removable: h.read("sys/block", name, "removable") == "1" || strings.Contains(device, "/usb"),
@@ -44,6 +44,14 @@ func (h hardware) disks() []v1alpha1.HostDisk {
 		})
 	}
 	return out
+}
+
+func (h hardware) diskModel(name string) string {
+	vendor := h.read("sys/block", name, "device/vendor")
+	if strings.HasPrefix(vendor, "0x") {
+		vendor = "" // a number, not a name: virtio and NVMe
+	}
+	return strings.TrimSpace(vendor + " " + h.read("sys/block", name, "device/model"))
 }
 
 func (h hardware) diskKind(name string) string {

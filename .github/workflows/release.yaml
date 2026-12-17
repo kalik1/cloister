@@ -95,6 +95,7 @@ jobs:
     needs: [version, ci]
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         include:
           - {file: Containerfile, arg: VERSION, scope: cloister, image: cloister}

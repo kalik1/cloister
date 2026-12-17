@@ -22,7 +22,7 @@ spec:
       type: string
     - jsonPath: .status.expiresAt
       name: Expires
-      type: date
+      type: string
     - jsonPath: .status.hosts
       name: Hosts
       type: integer

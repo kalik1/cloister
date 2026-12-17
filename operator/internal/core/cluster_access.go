@@ -25,7 +25,6 @@ func accessRules(role api.Role) []rbacv1.PolicyRule {
 	if role == api.RoleAdmin {
 		rules = append(rules,
 			rbacv1.PolicyRule{APIGroups: []string{v1.GroupVersion.Group}, Resources: []string{"nodepools", "nodepools/scale"}, Verbs: []string{"create", "update", "patch", "delete"}},
-			rbacv1.PolicyRule{APIGroups: []string{"cluster.x-k8s.io"}, Resources: []string{"machines"}, Verbs: []string{"delete"}},
 			rbacv1.PolicyRule{APIGroups: []string{""}, Resources: []string{"pods/log"}, Verbs: []string{"get"}},
 		)
 	}

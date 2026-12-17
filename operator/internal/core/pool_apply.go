@@ -16,6 +16,7 @@ import (
 
 	infrav1 "github.com/kalik1/cloister/operator/api/infrastructure/v1alpha1"
 	v1 "github.com/kalik1/cloister/operator/api/v1alpha1"
+	"github.com/kalik1/cloister/operator/internal/infra"
 )
 
 const (
@@ -46,18 +47,27 @@ func poolLabels(p *v1.NodePool) map[string]string {
 // applyPool makes the templates, the MachineDeployment and the MachineHealthCheck.
 func (r *poolRun) applyPool(ctx context.Context, params map[string]any) error {
 	p, version := r.pool, poolVersion(r.pool, r.hc)
+	if r.provider.Spec.Driver == v1.ProviderPod && params["image"] == "" {
+		// Node images are published for some patches only. Cluster API compares what it asked for with what the kubelet
+		// says: asking for more would show the node as out of date for ever. An image of the pool's own is its affair.
+		image, err := infra.PodNodeVersion(version)
+		if err != nil {
+			return &specError{Field: "kubernetesVersion", Text: err.Error()}
+		}
+		version = image
+	}
 	bootstrap := newObject(gvkKubeadmTemplate, p.Namespace, "")
 	bootstrap.Object["spec"] = bootstrapSpec(p, r.provider, version)
-	infra, err := r.machineTemplate(params, version)
+	machine, err := r.machineTemplate(params, version)
 	if err != nil {
 		return err
 	}
-	for _, t := range []*unstructured.Unstructured{bootstrap, infra} {
+	for _, t := range []*unstructured.Unstructured{bootstrap, machine} {
 		if err := r.ensureTemplate(ctx, t); err != nil {
 			return err
 		}
 	}
-	md := r.machineDeployment(bootstrap, infra, version, params)
+	md := r.machineDeployment(bootstrap, machine, version, params)
 	if err := apply(ctx, r.Client, md); err != nil {
 		return err
 	}
@@ -70,7 +80,7 @@ func (r *poolRun) applyPool(ctx context.Context, params map[string]any) error {
 	if err := r.applyHealthCheck(ctx); err != nil {
 		return err
 	}
-	return r.collectTemplates(ctx, []*unstructured.Unstructured{bootstrap, infra})
+	return r.collectTemplates(ctx, []*unstructured.Unstructured{bootstrap, machine})
 }
 
 // machineTemplate is Cloister's own, or the external provider's.
@@ -114,7 +124,7 @@ func (r *poolRun) ensureTemplate(ctx context.Context, u *unstructured.Unstructur
 }
 
 // machineDeployment is the pool in Cluster API's words.
-func (r *poolRun) machineDeployment(bootstrap, infra *unstructured.Unstructured, version string, params map[string]any) *unstructured.Unstructured {
+func (r *poolRun) machineDeployment(bootstrap, machine *unstructured.Unstructured, version string, params map[string]any) *unstructured.Unstructured {
 	p := r.pool
 	u := newObject(gvkMachineDeployment, p.Namespace, p.Name)
 	u.SetLabels(poolLabels(p))
@@ -139,7 +149,7 @@ func (r *poolRun) machineDeployment(bootstrap, infra *unstructured.Unstructured,
 			"metadata": map[string]any{"labels": anyMap(machineLabels)},
 			"spec": map[string]any{
 				"clusterName": p.Spec.ClusterName, "version": version, "deletion": deletion,
-				"bootstrap": map[string]any{"configRef": ref(bootstrap)}, "infrastructureRef": ref(infra),
+				"bootstrap": map[string]any{"configRef": ref(bootstrap)}, "infrastructureRef": ref(machine),
 			},
 		},
 	}

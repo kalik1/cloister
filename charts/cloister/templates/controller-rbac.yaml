@@ -61,6 +61,10 @@ rules:
   - apiGroups: [discovery.k8s.io]
     resources: [endpointslices]
     verbs: [list]
+  # This cluster's own service network, which the nodes are kept out of.
+  - apiGroups: [networking.k8s.io]
+    resources: [servicecidrs]
+    verbs: [list]
   - apiGroups: [metallb.io]
     resources: [ipaddresspools]
     verbs: [list]
@@ -181,13 +185,17 @@ rules:
   - apiGroups: [infrastructure.cloister.magesgate.com]
     resources: [cloistermachinetemplates]
     verbs: [get, list, create, patch, delete]
+  # One node is to be replaced or removed.
+  - apiGroups: [cluster.x-k8s.io]
+    resources: [machines]
+    verbs: [patch, delete]
   # Only to hand it out: to the people of spec.access, and to the cluster autoscaler.
   - apiGroups: [cloister.magesgate.com]
     resources: [nodepools, nodepools/scale]
     verbs: [create, update, patch, delete]
   - apiGroups: [cluster.x-k8s.io]
     resources: [machines]
-    verbs: [update, patch, delete]
+    verbs: [update]
   - apiGroups: [cluster.x-k8s.io]
     resources: [machinesets, machinepools]
     verbs: [get, list, watch]
@@ -266,7 +274,8 @@ spec:
       expression: request.userInfo.username == 'system:serviceaccount:{{ .Release.Namespace }}:cloister-controller'
   variables:
     - name: place
-      expression: "request.namespace != '' && request.kind.kind != 'Namespace' ? request.namespace : request.name"
+      # The request of an object without a namespace has no such field.
+      expression: "has(request.namespace) && request.namespace != '' && request.kind.kind != 'Namespace' ? request.namespace : request.name"
   validations:
     - expression: variables.place.startsWith('cloister-') && variables.place != '{{ .Release.Namespace }}'
       messageExpression: "'The Cloister controller may not change ' + request.kind.kind + ' ' + request.name + ': it is not one of a hosted cluster'"

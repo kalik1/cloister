@@ -275,7 +275,7 @@ type BootMediaStatus struct {
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:path=bootmedia,categories=cloister
 // +kubebuilder:printcolumn:name="Phase",type=string,JSONPath=`.status.phase`
-// +kubebuilder:printcolumn:name="Expires",type=date,JSONPath=`.status.expiresAt`
+// +kubebuilder:printcolumn:name="Expires",type=string,JSONPath=`.status.expiresAt`
 // +kubebuilder:printcolumn:name="Hosts",type=integer,JSONPath=`.status.hosts`
 type BootMedia struct {
 	metav1.TypeMeta   `json:",inline"`

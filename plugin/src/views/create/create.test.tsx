@@ -1,0 +1,109 @@
+vi.mock('@kinvolk/headlamp-plugin/lib', () => vi.importActual('../../testing/headlamp'));
+
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { fixtureData, LOADING } from '../../api/fixtureData';
+import { clearPermissionCache } from '../../api/permissions';
+import { PROVIDERS } from '../../model/fixtures';
+import { useNav } from '../../shell/nav';
+import { answer, forgetAnswers, requests } from '../../testing/headlamp';
+import { RenderOptions, renderView } from '../../testing/render';
+import CreateView from '.';
+
+function At() {
+  const nav = useNav();
+  return <CreateView a={nav.a} b={nav.b} c={nav.c} query={nav.query} />;
+}
+const open = (path = '', o: RenderOptions = {}) => renderView(<At />, { at: `/cloister/create${path}`, ...o });
+const name = (x: string) => fireEvent.change(screen.getByRole('textbox', { name: /^Name/ }), { target: { value: x } });
+const review = () => fireEvent.click(screen.getByRole('button', { name: 'Review and create' }));
+
+beforeEach(() => {
+  forgetAnswers();
+  clearPermissionCache();
+  window.localStorage.clear();
+  answer(/selfsubjectaccessreviews/, { status: { allowed: true } });
+});
+
+describe('the new-cluster wizard', () => {
+  it('needs a name only, and says so when asked to create without one', () => {
+    open();
+    review();
+    expect(screen.getByRole('status').textContent).toMatch(/To fix first/);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('previews the cluster with its first pool, and a dry run stores nothing', async () => {
+    open();
+    name('team-blue');
+    review();
+    const dialog = await screen.findByRole('dialog');
+    const text = dialog.textContent ?? '';
+    expect(text).toContain('kind: HostedCluster');
+    expect(text).toContain('kind: NodePool');
+    expect(text).toContain('cloister-team-blue');
+    answer(/hostedclusters|nodepools/, (_p: string, init: { body?: string }) => JSON.parse(init.body ?? '{}'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Validate' }));
+    await waitFor(() => expect(requests.some(r => r.method === 'POST' && /hostedclusters/.test(r.path))).toBe(true));
+    expect(requests.filter(r => r.method !== 'GET' && /hostedclusters|nodepools/.test(r.path)).every(r => r.path.includes('dryRun=All'))).toBe(true);
+  });
+
+  it('refuses nodes that share the kernel until somebody accepts it', async () => {
+    open('?provider=pod');
+    name('lab');
+    expect(screen.getByText("These nodes share this cluster's kernel")).toBeTruthy();
+    review();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox', { name: /I understand/ }));
+    review();
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.textContent).toContain('allowSharedKernel: true');
+  });
+
+  it('says why a provider cannot be used', () => {
+    open();
+    expect(screen.getByRole('radio', { name: /Physical machines/ }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getAllByText(/boot server/).length).toBeGreaterThan(0);
+  });
+
+  it('opens every setting on the same draft, and shows the YAML', () => {
+    open();
+    name('team-blue');
+    fireEvent.click(screen.getByRole('button', { name: 'All settings' }));
+    expect((screen.getByRole('textbox', { name: /^Name/ }) as HTMLInputElement).value).toBe('team-blue');
+    fireEvent.click(screen.getByRole('button', { name: 'YAML' }));
+    expect(document.body.textContent).toContain('name: team-blue');
+  });
+
+  it('tells who cannot create before they fill anything in', () => {
+    const data = fixtureData();
+    open('', { data: { ...data, permissions: { ...data.permissions, manageClusters: false } } });
+    expect(screen.getByRole('status').textContent).toContain('cannot create clusters');
+  });
+
+  it('waits for the lists, and stands a cluster without providers', () => {
+    const { unmount } = open('', { data: fixtureData({ providers: LOADING }) });
+    expect(screen.getByText(/Looking at what this cluster offers/)).toBeTruthy();
+    unmount();
+    open('', { data: fixtureData({ providers: [] }) });
+    expect(screen.getByRole('heading', { level: 1, name: 'New cluster' })).toBeTruthy();
+  });
+
+  it('works with external providers it knows nothing about', () => {
+    const aws = { ...PROVIDERS[0], metadata: { name: 'aws' }, spec: { ...PROVIDERS[0].spec, displayName: 'AWS', type: 'ClusterAPI' as const, driver: undefined, isolation: { level: 'External' as const }, parametersSchema: { type: 'object', required: ['region'], properties: { region: { type: 'string', title: 'Region', enum: ['eu-south-1', 'eu-west-1'] } } } } };
+    open('?provider=aws', { data: fixtureData({ providers: [...PROVIDERS, aws] }) });
+    expect((screen.getByRole('radio', { name: /AWS/ }) as HTMLInputElement).checked).toBe(true);
+  });
+});
+
+describe('the progress of a new cluster', () => {
+  it('shows the steps of one that is being made', () => {
+    open('/next');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(/next/i);
+    expect(document.body.textContent).toMatch(/etcd/);
+  });
+
+  it('ends with the kubeconfig', () => {
+    open('/demo');
+    expect(screen.getByRole('button', { name: /kubeconfig/i })).toBeTruthy();
+  });
+});

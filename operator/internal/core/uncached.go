@@ -5,6 +5,7 @@ import (
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	storagev1 "k8s.io/api/storage/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -17,7 +18,7 @@ import (
 func Uncached() []client.Object {
 	out := []client.Object{
 		&corev1.Secret{}, &corev1.ConfigMap{}, &corev1.PersistentVolumeClaim{}, &corev1.ResourceQuota{}, &corev1.ServiceAccount{},
-		&appsv1.Deployment{}, &appsv1.DaemonSet{}, &batchv1.CronJob{}, &discoveryv1.EndpointSlice{}, &storagev1.StorageClass{},
+		&appsv1.Deployment{}, &appsv1.DaemonSet{}, &batchv1.CronJob{}, &discoveryv1.EndpointSlice{}, &networkingv1.ServiceCIDR{}, &storagev1.StorageClass{},
 		&rbacv1.Role{}, &rbacv1.RoleBinding{}, &rbacv1.ClusterRole{}, &rbacv1.ClusterRoleBinding{},
 	}
 	for _, gvk := range []schema.GroupVersionKind{

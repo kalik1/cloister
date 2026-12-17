@@ -25,6 +25,7 @@ func TestRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	cfg.Impersonate.UserName = "system:serviceaccount:cloister-infra-test:infra-tester"
 	s := runtime.NewScheme()
 	clientgoscheme.AddToScheme(s)
 	infrav1.AddToScheme(s)

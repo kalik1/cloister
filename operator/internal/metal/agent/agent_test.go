@@ -121,6 +121,11 @@ func testMachine(t *testing.T) hardware {
 	write("sys/bus/pci/devices/0000:01:00.0/class", "0x030200")
 	write("sys/bus/pci/devices/0000:01:00.0/vendor", "0x10de")
 	write("sys/bus/pci/devices/0000:01:00.0/device", "0x2204")
+	for address, vendor := range map[string]string{"0000:00:02.0": "0x8086", "0000:02:00.0": "0x1a03", "0000:03:00.0": "0x1234"} {
+		write("sys/bus/pci/devices/"+address+"/class", "0x030000")
+		write("sys/bus/pci/devices/"+address+"/vendor", vendor)
+		write("sys/bus/pci/devices/"+address+"/device", "0x1111")
+	}
 	write("usr/share/hwdata/pci.ids", "1002  AMD\n\t2204  Wrong one\n10de  NVIDIA\n\t2203  Other\n\t2204  GA102 [GeForce RTX 3090]\n10df  Next\n")
 	return h
 }

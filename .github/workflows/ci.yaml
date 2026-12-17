@@ -135,6 +135,7 @@ jobs:
     name: Image builds (amd64, arm64)
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         include:
           - {file: Containerfile, arg: VERSION, scope: cloister}

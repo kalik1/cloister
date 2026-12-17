@@ -1,0 +1,77 @@
+{
+  "name": "cloister-headlamp-plugin",
+  "version": "0.1.0-rc.1",
+  "description": "Cloister: hosted Kubernetes clusters, as a Headlamp plugin",
+  "license": "GPL-3.0-only",
+  "private": true,
+  "scripts": {
+    "start": "headlamp-plugin start",
+    "build": "headlamp-plugin build",
+    "format": "headlamp-plugin format",
+    "lint": "headlamp-plugin lint",
+    "lint-fix": "headlamp-plugin lint --fix",
+    "package": "headlamp-plugin package",
+    "tsc": "headlamp-plugin tsc",
+    "test": "headlamp-plugin test",
+    "i18n": "headlamp-plugin i18n",
+    "icons": "node scripts/gen-icons.mjs",
+    "prebuild": "node scripts/gen-icons.mjs",
+    "prestart": "node scripts/gen-icons.mjs"
+  },
+  "keywords": [
+    "headlamp",
+    "headlamp-plugin",
+    "kubernetes",
+    "cluster-api",
+    "hosted-control-plane",
+    "kamaji",
+    "cloister"
+  ],
+  "prettier": "@headlamp-k8s/eslint-config/prettier-config",
+  "eslintConfig": {
+    "extends": [
+      "@headlamp-k8s",
+      "prettier",
+      "plugin:jsx-a11y/recommended"
+    ],
+    "rules": {
+      "no-restricted-imports": [
+        "error",
+        {
+          "paths": [
+            {
+              "name": "@mui/material/Slider",
+              "message": "MUI Slider crashed Cairn (a sibling plugin) under Headlamp's theme (\"e.charAt is not a function\"). Likely cause, not proven: MUI 5.18's Slider builds a variant for every theme palette key with a .main and runs decomposeColor on it, which throws when a .main is not a string. Use buttons, a select or a number field."
+            },
+            {
+              "name": "@mui/material",
+              "importNames": [
+                "Slider"
+              ],
+              "message": "MUI Slider crashed Cairn (a sibling plugin) under Headlamp's theme (\"e.charAt is not a function\"). Likely cause, not proven: MUI 5.18's Slider builds a variant for every theme palette key with a .main and runs decomposeColor on it, which throws when a .main is not a string. Use buttons, a select or a number field."
+            }
+          ],
+          "patterns": [
+            {
+              "group": [
+                "@mui/material/Slider/*"
+              ],
+              "message": "MUI Slider crashed Cairn (a sibling plugin) under Headlamp's theme (\"e.charAt is not a function\"). Likely cause, not proven: MUI 5.18's Slider builds a variant for every theme palette key with a .main and runs decomposeColor on it, which throws when a .main is not a string. Use buttons, a select or a number field."
+            }
+          ]
+        }
+      ],
+      "react-hooks/rules-of-hooks": "error"
+    }
+  },
+  "overrides": {
+    "typescript": "5.6.2"
+  },
+  "dependencies": {
+    "js-yaml": "^4.1.0"
+  },
+  "devDependencies": {
+    "@kinvolk/headlamp-plugin": "0.14.0",
+    "@types/js-yaml": "^4.0.9"
+  }
+}

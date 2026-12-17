@@ -4,14 +4,14 @@ import (
 	"fmt"
 
 	"k8s.io/apimachinery/pkg/util/version"
+
+	"github.com/kalik1/cloister/operator/internal/infra"
 )
 
 // release is a Kubernetes minor this version of Cloister offers, with the parts that go with it.
 type release struct {
 	// Kubernetes is the newest patch known when this Cloister was released.
 	Kubernetes string
-	// NodeImage is the newest kindest/node tag of the minor, for pod nodes.
-	NodeImage string
 	// Etcd is the image tag kubeadm pairs with the minor.
 	Etcd string
 	// Konnectivity of the minor.
@@ -22,9 +22,9 @@ type release struct {
 
 // releases, newest first. Bounded by Kamaji (kubeadm 1.37) above.
 var releases = []release{
-	{Kubernetes: "v1.37.4", NodeImage: "v1.37.0", Etcd: "3.7.0-0", Konnectivity: "v0.37.3", Autoscaler: "v1.37.0"},
-	{Kubernetes: "v1.36.8", NodeImage: "v1.36.4", Etcd: "3.6.8-0", Konnectivity: "v0.36.0", Autoscaler: "v1.36.2"},
-	{Kubernetes: "v1.35.12", NodeImage: "v1.35.8", Etcd: "3.6.6-0", Konnectivity: "v0.35.0", Autoscaler: "v1.35.3"},
+	{Kubernetes: "v1.37.4", Etcd: "3.7.0-0", Konnectivity: "v0.37.3", Autoscaler: "v1.37.0"},
+	{Kubernetes: "v1.36.8", Etcd: "3.6.8-0", Konnectivity: "v0.36.0", Autoscaler: "v1.36.2"},
+	{Kubernetes: "v1.35.12", Etcd: "3.6.6-0", Konnectivity: "v0.35.0", Autoscaler: "v1.35.3"},
 }
 
 // maxKubeletSkew is how many minors a kubelet may be behind its API server.
@@ -36,8 +36,8 @@ func offeredVersions() []string {
 	var out []string
 	for _, r := range releases {
 		out = append(out, r.Kubernetes)
-		if r.NodeImage != r.Kubernetes {
-			out = append(out, r.NodeImage)
+		if image, err := infra.PodNodeVersion(r.Kubernetes); err == nil && image != r.Kubernetes {
+			out = append(out, image)
 		}
 	}
 	return out

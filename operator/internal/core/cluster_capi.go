@@ -16,6 +16,10 @@ import (
 	"github.com/kalik1/cloister/operator/internal/gateway/grants"
 )
 
+// noCAKey stands where the CA's key would be. Cluster API refuses a Secret without one, but to let workers join it
+// uses the certificate alone: the key stays in Kamaji's Secret, and this copy gives nothing away.
+const noCAKey = "Not here: Cluster API only checks that this field is not empty. Kamaji keeps the key."
+
 // errNotYet says that something another program makes is not there yet: wait, it is no error.
 var errNotYet = errors.New("not there yet")
 
@@ -101,13 +105,15 @@ func (r *clusterRun) applyClusterAPISecrets(ctx context.Context) error {
 	}
 	labels := clusterLabels(r.hc.Name, roleControlPlane)
 	labels[labelCAPICluster] = r.hc.Name
-	secret := func(name, key string, data []byte) *corev1.Secret {
+	secret := func(name string, data map[string][]byte) *corev1.Secret {
 		return &corev1.Secret{
 			ObjectMeta: metav1.ObjectMeta{Name: r.hc.Name + "-" + name, Namespace: r.cpNS(), Labels: labels},
-			Type:       secretTypeClusterAPI, Data: map[string][]byte{key: data},
+			Type:       secretTypeClusterAPI, Data: data,
 		}
 	}
-	return apply(ctx, r.Client, secret("kubeconfig", "value", kubeconfig), secret("ca", corev1.TLSCertKey, ca.Data["ca.crt"]))
+	return apply(ctx, r.Client, secret("kubeconfig", map[string][]byte{"value": kubeconfig}), secret("ca", map[string][]byte{
+		corev1.TLSCertKey: ca.Data["ca.crt"], corev1.TLSPrivateKeyKey: []byte(noCAKey),
+	}))
 }
 
 // serviceURL is the hosted API server inside this cluster.
