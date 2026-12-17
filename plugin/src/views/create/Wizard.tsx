@@ -15,7 +15,7 @@ import yaml from 'js-yaml';
 import React from 'react';
 import { useCloister } from '../../api/context';
 import { saveFile } from '../../api/files';
-import { ClusterContext, ClusterDraft, clusterProblems, draftPoolProblems, firstBlocker, newDraft, nodesInside, offeredVersions, renamed, tidy, withProvider, withSize } from '../../model/clusterSpec';
+import { ClusterContext, ClusterDraft, clusterProblems, draftPoolProblems, firstBlocker, newDraft, offeredVersions, renamed, tidy, withProvider, withSize } from '../../model/clusterSpec';
 import { PresetId, PRESETS } from '../../model/clusterSpecPresets';
 import { count } from '../../model/format';
 import { cpNamespace, nodesNamespace, slug } from '../../model/names';
@@ -187,9 +187,9 @@ function WizardForm() {
                     />
                   </Notice>
                 )}
-                {level === 'simple' && draft.cluster.spec.isolation?.networkPolicies !== false && nodesInside(draft, v.providers.items) && (
+                {level === 'simple' && draft.cluster.spec.isolation?.networkPolicies !== false && (
                   <Box sx={{ mt: 1.5 }}>
-                    <LanReach value={draft.cluster.spec} onChange={x => setDraft(d => ({ ...d, cluster: { ...d.cluster, spec: x } }))} exceptions problem={bad('isolation.allowedCIDRs')} />
+                    <LanReach value={draft.cluster.spec} pools={draft.pools} onChange={x => setDraft(d => ({ ...d, cluster: { ...d.cluster, spec: x } }))} exceptions problem={bad('isolation.allowedCIDRs')} />
                   </Box>
                 )}
                 {first && (
@@ -212,7 +212,7 @@ function WizardForm() {
             {level === 'all' && (
               <>
                 <DraftPools draft={draft} problems={poolProblems} skipFirst onChange={pools => setDraft(d => ({ ...d, pools }))} />
-                <ClusterForm value={draft.cluster} problems={problems} without={['about', 'endpoint']} onChange={c => setDraft(d => ({ ...d, cluster: c }))} />
+                <ClusterForm value={draft.cluster} pools={draft.pools} problems={problems} without={['about', 'endpoint']} onChange={c => setDraft(d => ({ ...d, cluster: c }))} />
               </>
             )}
             {level === 'simple' && blocking(problems).some(p => !/^(metadata|kubernetesVersion|endpoint)/.test(p.field)) && (

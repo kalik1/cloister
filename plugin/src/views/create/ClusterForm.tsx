@@ -11,9 +11,10 @@ import React from 'react';
 import { useCloister } from '../../api/context';
 import { endpointChoices, managementRanges, NETWORK_DEFAULTS, offeredVersions, sharedRanges, uniqueRanges } from '../../model/clusterSpec';
 import { count, listWords } from '../../model/format';
+import { outsidePools } from '../../model/isolation';
 import { FieldProblem, problemOf } from '../../model/poolSpec';
 import { setAt } from '../../model/schemaForm';
-import { CNIType, EndpointType, HostedCluster, HostedClusterSpec } from '../../model/types';
+import { CNIType, EndpointType, HostedCluster, HostedClusterSpec, NodePool, PlatformStatus } from '../../model/types';
 import { currentVersion, upgradeTargets } from '../../model/version';
 import { hrefFor } from '../../shell/nav';
 import { Field, KeyValueInput, ListInput, RadioRows, TextInput } from '../../ui/form';
@@ -28,16 +29,26 @@ export interface ClusterFormProps {
   value: HostedCluster;
   onChange: (c: HostedCluster) => void;
   problems: FieldProblem[];
+  /** The pools of a cluster that does not exist yet; else those found for it. */
+  pools?: NodePool[];
   /** An existing cluster: its networks, its volumes and its provider are fixed. */
   existing?: boolean;
   /** Sections the caller shows in another place (the simple steps of the new-cluster flow). */
   without?: ('about' | 'endpoint')[];
 }
 
+/** The state of the network wall in a few words, for the closed section. */
+function wallWords(s: HostedClusterSpec, outside: ReturnType<typeof outsidePools>, platform: PlatformStatus | undefined): string {
+  if (outside.all) return 'This cluster does not limit the network of its nodes';
+  if (s.isolation?.networkPolicies === false) return 'Not isolated on the network';
+  if (platform && !platform.networkPolicyEngine) return 'Nothing here enforces its network rules';
+  return outside.pools.length ? 'Nodes that run here cannot reach this cluster' : 'Nodes cannot reach this cluster';
+}
+
 const FIXED = 'Fixed when the cluster was created.';
 const FIXED_ADDRESS = 'The nodes know the API by the address the cluster was created with.';
 
-export function ClusterForm({ value, onChange, problems, existing, without = [] }: ClusterFormProps) {
+export function ClusterForm({ value, onChange, problems, pools, existing, without = [] }: ClusterFormProps) {
   const v = useCloister();
   const s = value.spec;
   const set = (path: string, x: unknown) => onChange({ ...value, spec: setAt(s, path.split('.'), x) as HostedClusterSpec });
@@ -48,6 +59,7 @@ export function ClusterForm({ value, onChange, problems, existing, without = [] 
   const net = { ...NETWORK_DEFAULTS, ...s.networking };
   const people = (s.access?.admins?.length ?? 0) + (s.access?.viewers?.length ?? 0);
   const quota = s.isolation?.quota;
+  const its = pools ?? v.pools.items.filter(p => p.spec.clusterName === value.metadata.name);
   return (
     <Panel dense>
       {!without.includes('about') && (
@@ -150,17 +162,17 @@ export function ClusterForm({ value, onChange, problems, existing, without = [] 
       </Fold>
       <Fold
         title="Isolation"
-        summary={[s.isolation?.networkPolicies === false ? 'Not isolated on the network' : 'Nodes cannot reach this cluster', quota && Object.keys(quota).length ? 'with a quota' : 'no quota'].join(', ')}
+        summary={[wallWords(s, outsidePools(its, v.providers.items), platform), quota && Object.keys(quota).length ? 'with a quota' : 'no quota'].join(', ')}
         problems={within('isolation')}
       >
-        <Check label="Keep its nodes away from this cluster" help="The pods, Services and nodes of this cluster stay out of their reach. They keep their own API server, DNS and the internet." checked={s.isolation?.networkPolicies !== false} onChange={x => set('isolation.networkPolicies', x ? undefined : false)} />
-        {s.isolation?.networkPolicies !== false && <LanReach value={s} onChange={x => onChange({ ...value, spec: x })} />}
+        <Check label="Keep its nodes away from this cluster" help="For nodes that run here: the pods, Services and nodes of this cluster stay out of their reach. They keep their own API server, DNS and the internet." checked={s.isolation?.networkPolicies !== false} onChange={x => set('isolation.networkPolicies', x ? undefined : false)} />
+        {s.isolation?.networkPolicies !== false && <LanReach value={s} pools={its} onChange={x => onChange({ ...value, spec: x })} />}
         {s.isolation?.networkPolicies === false && (
           <Notice tone="err" title="Nothing keeps the nodes apart on the network">
             Whoever controls a node can reach every pod and Service of this cluster that has no policy of its own.
           </Notice>
         )}
-        <Field id="iso-blocked" label="Networks they may not reach" field="spec.isolation.blockedCIDRs" problem={bad('isolation.blockedCIDRs')} help={`Your LAN, your storage. Always blocked: ${listWords(managementRanges(v.config)) || "this cluster's own networks"}.`}>
+        <Field id="iso-blocked" label="Networks nodes here may not reach" field="spec.isolation.blockedCIDRs" problem={bad('isolation.blockedCIDRs')} help={`Your LAN, your storage. Always blocked: ${listWords(managementRanges(v.config)) || "this cluster's own networks"}.`}>
           <ListInput id="iso-blocked" value={s.isolation?.blockedCIDRs} onChange={x => set('isolation.blockedCIDRs', x)} placeholder="192.168.0.0/16, then Enter" options={['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '169.254.0.0/16']} />
         </Field>
         <Field id="iso-allowed" label="Exceptions" field="spec.isolation.allowedCIDRs" problem={bad('isolation.allowedCIDRs')} help="Addresses inside the blocked networks that they may reach, such as a registry.">

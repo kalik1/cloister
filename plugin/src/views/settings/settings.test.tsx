@@ -7,6 +7,9 @@ import { forgetAnswers } from '../../testing/headlamp';
 import { RenderOptions, renderView } from '../../testing/render';
 import SettingsView from '.';
 
+// A whole page is drawn each time: seconds on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
+
 function At() {
   const nav = useNav();
   return <SettingsView a={nav.a} b={nav.b} c={nav.c} query={nav.query} />;

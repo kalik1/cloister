@@ -70,7 +70,7 @@ export function NetworkTab() {
       <ConfigTab title="Networks and addresses">
         {f => (
           <>
-            <Field label="Networks of this cluster" field="status.platform.managementCIDRs" help="Found by Cloister. No hosted node reaches them, and no hosted cluster may use them for itself.">
+            <Field label="Networks of this cluster" field="status.platform.managementCIDRs" help="Found by Cloister. No node that runs in this cluster reaches them, and no hosted cluster may use them for itself.">
               <Box sx={{ py: 0.75, display: 'flex', gap: 1.5, flexWrap: 'wrap' }}>{p?.managementCIDRs?.length ? p.managementCIDRs.map(x => <Mono key={x}>{x}</Mono>) : 'Not found yet'}</Box>
             </Field>
             <Field id="net-mgmt" label="More networks to keep away from" field="spec.managementCIDRs" problem={f.bad('managementCIDRs')} help="What Cloister cannot see by itself: a second network, a storage network, the remote control of your servers.">

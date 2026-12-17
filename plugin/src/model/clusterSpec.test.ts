@@ -1,4 +1,4 @@
-import { ClusterContext, ClusterDraft, clusterProblems, draftFootprint, endpointChoices, firstBlocker, isolationVerdict, lanClosed, newDraft, PRIVATE_RANGES, renamed, sharedRanges, tidy, uniqueRanges, withLan, withProvider, withSize } from './clusterSpec';
+import { ClusterContext, ClusterDraft, clusterProblems, draftFootprint, endpointChoices, firstBlocker, isolationVerdict, lanClosed, newDraft, outsideWords, PRIVATE_RANGES, renamed, sharedRanges, tidy, uniqueRanges, withLan, withProvider, withSize } from './clusterSpec';
 import { configEffects, configProblems } from './clusterSpecConfig';
 import { creationOf } from './clusterSpecSteps';
 import { setAt } from './schemaForm';
@@ -37,6 +37,28 @@ describe('the local network', () => {
     const words = (d: ClusterDraft) => isolationVerdict(d, providers, config.status?.platform).points.join(' ');
     expect(words(draft())).toMatch(/internet and your local network, not this cluster/);
     expect(words({ ...draft(), cluster: { ...draft().cluster, spec: withLan(base, true) } })).toMatch(/not this cluster or your local network/);
+  });
+});
+
+describe('nodes the network policies do not bind', () => {
+  const on = (...ps: NodeProvider[]): ClusterDraft => ({ ...draft(), pools: ps.map(p => ({ ...draft().pools[0], metadata: { name: `in-${p.metadata.name}` }, spec: { ...draft().pools[0].spec, provider: p.metadata.name } })) });
+  it.each<[string, NodeProvider[], RegExp | null, RegExp | null]>([
+    ['virtual machines: none', [vm], null, null],
+    ['only physical', [metal], /^Physical nodes stand on your own network: only its firewalls limit them/, null],
+    ['mixed: names the pools', [vm, metal], /^The nodes of in-metal stand/, null],
+    ['only a cloud', [aws], null, /^These nodes run in another place/],
+    ['all three', [vm, metal, aws], /in-metal stand/, /in-aws run/],
+  ])('%s', (_what, ps, physical, elsewhere) => {
+    const w = outsideWords(on(...ps).pools, providers);
+    for (const [got, want] of [[w.physical, physical], [w.elsewhere, elsewhere]] as const) want ? expect(got).toMatch(want) : expect(got).toBeNull();
+  });
+  it('the verdict never says they are kept from this cluster', () => {
+    const verdict = (d: ClusterDraft) => isolationVerdict(d, providers, config.status?.platform);
+    const alone = verdict(on(metal));
+    expect(alone.tone).toBe('warn');
+    expect(alone.points.join(' ')).not.toMatch(/not this cluster/);
+    expect(verdict(on(vm, metal)).points.join(' ')).toMatch(/Nodes that run here reach .* not this cluster/);
+    expect(verdict(on(aws)).tone).toBe('ok');
   });
 });
 

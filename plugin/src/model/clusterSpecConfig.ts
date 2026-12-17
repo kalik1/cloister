@@ -30,7 +30,7 @@ export function configEffects(before: CloisterConfigSpec | undefined, after: Clo
   const out: string[] = [];
   const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
   if (!same(before?.defaults, after?.defaults)) out.push('New clusters start with the new defaults. The clusters that exist do not change.');
-  if (!same(before?.managementCIDRs, after?.managementCIDRs)) out.push('The network rules of every hosted cluster are written again: its nodes are kept from these networks.');
+  if (!same(before?.managementCIDRs, after?.managementCIDRs)) out.push('The network rules of every hosted cluster are written again: nodes that run here are kept from these networks.');
   if (before?.nodeAddress !== after?.nodeAddress) out.push('New clusters on a node port use the new address. The clusters that exist keep theirs.');
   if (before?.ingressDomain !== after?.ingressDomain) out.push('New clusters published by name get one under this domain. The clusters that exist keep theirs.');
   const on = !!after?.metal?.enabled;

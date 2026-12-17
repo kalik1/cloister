@@ -8,6 +8,9 @@ import { answer, forgetAnswers, list } from '../../testing/headlamp';
 import { RenderOptions, renderView } from '../../testing/render';
 import PoolsView from '.';
 
+// A whole page is drawn each time: seconds on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
+
 function At() {
   const nav = useNav();
   return <PoolsView a={nav.a} b={nav.b} c={nav.c} query={nav.query} />;

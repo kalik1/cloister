@@ -9,11 +9,11 @@ import { controlPlaneFootprint, Footprint, mostNodes, nodeNeeds, times } from '.
 import { cidrProblem, firstOverlap, freeRange, isIP, nodesOfPodRange, overlaps,parseCidr } from './clusterSpecCidr';
 import { poolWithPreset, PresetId, PRESETS, without,withPreset } from './clusterSpecPresets';
 import { bytes, count, listWords } from './format';
-import { LEVEL_MEANING, weakest } from './isolation';
+import { LEVEL_MEANING, outsidePools, poolLevel, weakest } from './isolation';
 import { clusterNameProblem, cpNamespace, nodesNamespace } from './names';
 import { blocking, FieldProblem, newPool, poolProblems } from './poolSpec';
 import { getAt, quantity, quantityProblem } from './schemaForm';
-import { API_VERSION, CloisterConfig, ComponentSpec, EndpointType, HostedCluster, HostedClusterSpec, NodePool, NodeProvider, PlatformStatus, Subject } from './types';
+import { API_VERSION, CloisterConfig, ComponentSpec, EndpointType, HostedCluster, HostedClusterSpec, IsolationLevel, NodePool, NodeProvider, PlatformStatus, Subject } from './types';
 import { compareVersions } from './version';
 
 export interface ClusterDraft {
@@ -402,14 +402,22 @@ export function withLan(s: HostedClusterSpec, closed: boolean): HostedClusterSpe
   return Object.keys(isolation).length ? { ...s, isolation } : without(s, 'isolation');
 }
 
-/** Whether the draft has nodes inside this cluster, which its network policies are for. */
-export const nodesInside = (d: ClusterDraft, providers: NodeProvider[]) => d.pools.some(p => ['vm', 'pod'].includes(providers.find(x => x.metadata.name === p.spec.provider)?.spec.driver ?? ''));
+/** The pools whose nodes this cluster's network policies do not bind, and what limits them instead: one sentence each for physical and for other machines. */
+export function outsideWords(pools: NodePool[], providers: NodeProvider[]): { physical: string | null; elsewhere: string | null } {
+  const named = (level: IsolationLevel) => pools.filter(p => poolLevel(p, providers) === level).map(p => p.metadata.name || 'without a name');
+  const who = (names: string[], all: string) => (names.length === pools.length ? all : `The nodes of ${listWords(names)}`);
+  const [physical, elsewhere] = [named('Machine'), named('External')];
+  return {
+    physical: physical.length ? `${who(physical, 'Physical nodes')} stand on your own network: only its firewalls limit them. They reach what any machine there reaches, also the addresses of this cluster's nodes.` : null,
+    elsewhere: elsewhere.length ? `${who(elsewhere, 'These nodes')} run in another place: the network there decides what they reach.` : null,
+  };
+}
 
 /** What the nodes reach beside their own cluster, as it is. */
-function reachWords(s: HostedClusterSpec, engine: string): string {
+function reachWords(s: HostedClusterSpec, engine: string, who: string): string {
   const blocked = s.isolation?.blockedCIDRs ?? [];
-  if (lanClosed(s)) return `Nodes reach their own API server, DNS and the internet, not this cluster or your local network (${engine} enforces it).`;
-  return `Nodes reach their own API server, DNS, the internet and your local network${blocked.length ? ` without ${listWords(blocked)}` : ''}, not this cluster (${engine} enforces it).`;
+  if (lanClosed(s)) return `${who} reach their own API server, DNS and the internet, not this cluster or your local network (${engine} enforces it).`;
+  return `${who} reach their own API server, DNS, the internet and your local network${blocked.length ? ` without ${listWords(blocked)}` : ''}, not this cluster (${engine} enforces it).`;
 }
 
 export interface IsolationVerdict {
@@ -423,15 +431,19 @@ export function isolationVerdict(d: ClusterDraft, providers: NodeProvider[], pla
   const used = providers.filter(p => d.pools.some(x => x.spec.provider === p.metadata.name));
   const level = weakest(used.map(p => p.spec.isolation.level));
   const i = d.cluster.spec.isolation;
-  const inside = level === null || level === 'VirtualMachine' || level === 'SharedKernel' || used.some(p => p.spec.driver === 'vm' || p.spec.driver === 'pod');
+  const outside = outsidePools(d.pools, providers);
+  const inside = !outside.all;
+  const { physical, elsewhere } = outsideWords(d.pools, providers);
   const gaps: string[] = [];
   if (level === 'SharedKernel') gaps.push(`${listWords(used.filter(p => p.spec.isolation.level === 'SharedKernel').map(p => p.spec.displayName))}: the nodes share this cluster's kernel. Use it only for people you trust.`);
   if (inside && i?.networkPolicies === false) gaps.push('Network isolation is off: nodes can reach the pods and Services of this cluster.');
   else if (inside && platform && !platform.networkPolicyEngine) gaps.push('This cluster has no engine that enforces network policies (Calico, Cilium): the nodes are not kept from its network.');
+  if (physical) gaps.push(physical);
   const good = [
     'Keys and etcd of its own, in a namespace apart from the nodes.',
     ...(level && level !== 'SharedKernel' ? [LEVEL_MEANING[level]] : []),
-    ...(inside && i?.networkPolicies !== false && platform?.networkPolicyEngine ? [reachWords(d.cluster.spec, platform.networkPolicyEngine)] : []),
+    ...(inside && i?.networkPolicies !== false && platform?.networkPolicyEngine ? [reachWords(d.cluster.spec, platform.networkPolicyEngine, outside.pools.length ? 'Nodes that run here' : 'Nodes')] : []),
+    ...(elsewhere ? [elsewhere] : []),
     ...(i?.quota && Object.keys(i.quota).length ? ['A quota caps what its nodes take here.'] : []),
   ];
   const tone = i?.networkPolicies === false && inside ? 'err' : gaps.length ? 'warn' : 'ok';

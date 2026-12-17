@@ -43,7 +43,7 @@ export function PlatformTab() {
       name: 'Network policies',
       tone: p.networkPolicyEngine ? 'ok' : 'err',
       word: p.networkPolicyEngine ? `Enforced by ${p.networkPolicyEngine}` : 'Not enforced',
-      text: p.networkPolicyEngine ? 'Nodes of hosted clusters are kept away from this cluster.' : 'Nodes of hosted clusters can reach the pods of this cluster. Use a network plugin that enforces policies, such as Calico or Cilium.',
+      text: p.networkPolicyEngine ? 'Hosted nodes that run here are kept away from this cluster. Physical machines are limited by the firewalls of their own network.' : 'Nodes of hosted clusters can reach the pods of this cluster. Use a network plugin that enforces policies, such as Calico or Cilium.',
     },
     {
       name: 'Load balancer',

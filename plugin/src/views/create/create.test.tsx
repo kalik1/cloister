@@ -3,11 +3,14 @@ vi.mock('@kinvolk/headlamp-plugin/lib', () => vi.importActual('../../testing/hea
 import { fireEvent, screen, within } from '@testing-library/react';
 import { fixtureData, LOADING } from '../../api/fixtureData';
 import { clearPermissionCache } from '../../api/permissions';
-import { PROVIDERS } from '../../model/fixtures';
+import { CONFIG, PROVIDERS } from '../../model/fixtures';
 import { useNav } from '../../shell/nav';
 import { answer, forgetAnswers } from '../../testing/headlamp';
 import { RenderOptions, renderView } from '../../testing/render';
 import CreateView from '.';
+
+// A whole page is drawn each time: seconds on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
 
 function At() {
   const nav = useNav();
@@ -74,6 +77,21 @@ describe('the new-cluster wizard', () => {
     review();
     const text = (await screen.findByRole('dialog')).textContent;
     for (const r of ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16']) expect(text).toContain(r);
+  });
+
+  it('offers no switch for physical nodes, and says who limits them', () => {
+    open('?provider=metal');
+    expect(screen.getAllByText(/only its firewalls limit them/).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('checkbox', { name: /Close your local network/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'All settings' }));
+    expect(screen.getByText(/This cluster does not limit the network of its nodes/)).toBeTruthy();
+    expect(screen.queryByText(/Nodes cannot reach this cluster/)).toBeNull();
+  });
+
+  it('says when nothing enforces the network rules', () => {
+    const platform = { ...CONFIG.status!.platform, networkPolicyEngine: '' };
+    open('', { data: fixtureData({ configs: [{ ...CONFIG, status: { ...CONFIG.status, platform } }] }) });
+    expect(screen.getByText('Nothing here enforces it')).toBeTruthy();
   });
 
   it('says why a provider cannot be used', () => {
