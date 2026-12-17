@@ -1,0 +1,9 @@
+apiVersion: v2
+name: cloister-engine
+description: "The engine of Cloister: Cluster API (core, kubeadm bootstrap) and Kamaji, pinned and unchanged"
+type: application
+version: 0.1.0
+appVersion: "cluster-api v1.14.5, kamaji 26.12.3-edge"
+kubeVersion: ">=1.33.0-0"
+home: https://github.com/kalik1/cloister
+sources: [https://github.com/kalik1/cloister, https://github.com/kubernetes-sigs/cluster-api, https://github.com/clastix/kamaji]

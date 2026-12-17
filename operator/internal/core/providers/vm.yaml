@@ -1,0 +1,103 @@
+apiVersion: cloister.magesgate.com/v1alpha1
+kind: NodeProvider
+metadata:
+  name: vm
+spec:
+  displayName: Virtual machines
+  description: Each node is a virtual machine of this cluster, with a kernel of its own.
+  icon: mdi:monitor
+  type: BuiltIn
+  driver: vm
+  isolation:
+    level: VirtualMachine
+    summary: Each node has its own kernel. To get out of a node, an attacker must break the virtual machine.
+  requirements:
+    - apiVersion: kubevirt.io/v1
+      kind: VirtualMachine
+      reason: KubeVirt runs the virtual machines. Install it, or on k4all turn the virtualization feature on.
+  parametersSchema:
+    type: object
+    additionalProperties: false
+    properties:
+      cores:
+        type: integer
+        title: Processors
+        description: Virtual processors of each node.
+        default: 2
+        minimum: 1
+        maximum: 256
+        x-cloister-order: 1
+      memory:
+        type: string
+        title: Memory
+        description: Memory of each node. The virtual machine itself takes a little more.
+        default: 4Gi
+        pattern: '^[0-9]+(Mi|Gi|Ti|M|G|T)$'
+        x-cloister-widget: quantity
+        x-cloister-order: 2
+      diskSize:
+        type: string
+        title: Disk
+        description: Size of the disk with the system, the images and the pods' data.
+        default: 20Gi
+        pattern: '^[0-9]+(Gi|Ti|G|T)$'
+        x-cloister-widget: quantity
+        x-cloister-order: 3
+      storageClassName:
+        type: string
+        title: Storage class
+        description: Where the disks are kept. Empty takes the default one.
+        default: ""
+        maxLength: 253
+        x-cloister-widget: storageClass
+        x-cloister-order: 4
+      image:
+        type: string
+        title: System image
+        description: A disk image in a registry. Ubuntu and Debian work, with cloud-init.
+        default: quay.io/containerdisks/ubuntu:24.04
+        minLength: 1
+        x-cloister-widget: image
+        x-cloister-order: 5
+      network:
+        type: string
+        title: Network
+        description: Empty puts the nodes on the pod network. Or name a network attachment, as namespace/name.
+        default: ""
+        pattern: '^([a-z0-9]([-a-z0-9]*[a-z0-9])?/[a-z0-9]([-.a-z0-9]*[a-z0-9])?)?$'
+        x-cloister-widget: network
+        x-cloister-order: 6
+      volumeMode:
+        type: string
+        title: Volume mode
+        description: How the disk is attached. Empty lets the storage class choose.
+        default: ""
+        enum: ["", Filesystem, Block]
+        x-cloister-enum-titles: {"": The storage class chooses, Filesystem: A file on a filesystem, Block: A raw block device}
+        x-cloister-advanced: true
+        x-cloister-order: 7
+      cpuModel:
+        type: string
+        title: Processor model
+        description: Empty uses KubeVirt's default. host-passthrough shows the real processor.
+        default: ""
+        maxLength: 64
+        x-cloister-placeholder: host-model
+        x-cloister-advanced: true
+        x-cloister-order: 8
+      dedicatedCPU:
+        type: boolean
+        title: Dedicated processors
+        description: Give each node processors that nothing else uses. Needs the CPU manager on this cluster's nodes.
+        default: false
+        x-cloister-advanced: true
+        x-cloister-order: 9
+      evictionStrategy:
+        type: string
+        title: When a machine of this cluster is drained
+        description: Stop the node, so that its pods move to others, or move the running virtual machine.
+        default: None
+        enum: [None, LiveMigrate]
+        x-cloister-enum-titles: {None: Stop the node, LiveMigrate: Move it while it runs}
+        x-cloister-advanced: true
+        x-cloister-order: 10

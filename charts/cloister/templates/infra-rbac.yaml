@@ -1,0 +1,93 @@
+{{- /* What internal/infra (the Cluster API provider and the vm and pod drivers) needs.
+
+Two roles for the controller. cloister-infra holds for the whole cluster: Cloister's own objects, and read access to
+what it watches; no Secret is in it. cloister-infra-namespace holds the rest, Secrets included, and is bound by a
+RoleBinding in the two namespaces of each hosted cluster, which the HostedCluster controller makes: so this code can
+never ask for a Secret of another namespace. */ -}}
+{{- $c := dict "root" . "component" "controller" }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cloister-infra
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+rules:
+  - apiGroups: [infrastructure.cloister.magesgate.com]
+    resources: [cloisterclusters, cloistercontrolplanes, cloistermachines]
+    verbs: [get, list, watch, patch, update]
+  - apiGroups: [infrastructure.cloister.magesgate.com]
+    resources: [cloisterclusters/status, cloistercontrolplanes/status, cloistermachines/status]
+    verbs: [get, patch, update]
+  - apiGroups: [infrastructure.cloister.magesgate.com]
+    resources: [cloisterclusters/finalizers, cloistercontrolplanes/finalizers, cloistermachines/finalizers]
+    verbs: [update]
+  - apiGroups: [cluster.x-k8s.io]
+    resources: [clusters, machines]
+    verbs: [get, list, watch]
+  - apiGroups: [kamaji.clastix.io]
+    resources: [tenantcontrolplanes]
+    verbs: [get, list, watch]
+  # The nodes it made, to follow their state. The cache only holds those with Cloister's label.
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+  - apiGroups: [kubevirt.io]
+    resources: [virtualmachines, virtualmachineinstances]
+    verbs: [get, list, watch]
+  # Is there a storage class for a node's disk?
+  - apiGroups: [storage.k8s.io]
+    resources: [storageclasses]
+    verbs: [get, list, watch]
+  - apiGroups: ["", events.k8s.io]
+    resources: [events]
+    verbs: [create, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: cloister-infra
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cloister-infra
+subjects:
+  - kind: ServiceAccount
+    name: cloister-controller
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cloister-infra-namespace
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+rules:
+  # Reads the bootstrap data in the control-plane namespace, writes a node's copy in the nodes namespace.
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get, create, patch, delete]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [create, patch, delete]
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims]
+    verbs: [get, create, patch, delete]
+  - apiGroups: [kubevirt.io]
+    resources: [virtualmachines]
+    verbs: [create, patch, delete]
+---
+# Cluster API's own controllers handle the infrastructure objects: they clone templates and set owners. Their
+# manager role collects every ClusterRole with this label.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cloister-infra-cluster-api
+  labels:
+    {{- include "cloister.labels" $c | nindent 4 }}
+    cluster.x-k8s.io/aggregate-to-manager: "true"
+rules:
+  - apiGroups: [infrastructure.cloister.magesgate.com]
+    resources: [cloisterclusters, cloistercontrolplanes, cloistermachines, cloistermachinetemplates]
+    verbs: [get, list, watch, create, patch, update, delete]
+  - apiGroups: [infrastructure.cloister.magesgate.com]
+    resources: [cloisterclusters/status, cloistercontrolplanes/status, cloistermachines/status]
+    verbs: [get]

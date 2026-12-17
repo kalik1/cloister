@@ -1,0 +1,245 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: (devel)
+  name: cloisterconfigs.cloister.magesgate.com
+spec:
+  group: cloister.magesgate.com
+  names:
+    categories:
+    - cloister
+    kind: CloisterConfig
+    listKind: CloisterConfigList
+    plural: cloisterconfigs
+    singular: cloisterconfig
+  scope: Cluster
+  versions:
+  - name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: CloisterConfig is the installation's settings and what it found.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: CloisterConfigSpec are the installation's settings. One object,
+              named cloister.
+            properties:
+              defaults:
+                description: DefaultsSpec fill what a new cluster leaves empty.
+                properties:
+                  endpoint:
+                    description: EndpointType is how the hosted API server is reached.
+                    enum:
+                    - NodePort
+                    - LoadBalancer
+                    - Passthrough
+                    type: string
+                  kubernetesVersion:
+                    type: string
+                  sshAuthorizedKeys:
+                    items:
+                      type: string
+                    type: array
+                  storageClassName:
+                    type: string
+                type: object
+              ingressDomain:
+                description: 'IngressDomain for Passthrough endpoints. Empty on k4all:
+                  k4all''s ingress domain.'
+                type: string
+              managementCIDRs:
+                description: |-
+                  ManagementCIDRs are more networks of this cluster no hosted node may reach. Pod, Service and node
+                  addresses are found without it; add what Cloister cannot see (a second network, storage).
+                items:
+                  type: string
+                type: array
+              metal:
+                description: MetalConfig is the bare-metal service.
+                properties:
+                  enabled:
+                    description: Enabled runs the boot server. It keeps Fedora CoreOS
+                      images (about 1 GB each) on its volume.
+                    type: boolean
+                  externalURL:
+                    description: |-
+                      ExternalURL machines reach the boot server at, as https://192.0.2.1:30443. Empty: the node address
+                      and the Service's node port.
+                    type: string
+                  mediaLifetimeHours:
+                    default: 168
+                    description: MediaLifetimeHours of a BootMedia without expiresAt.
+                    format: int32
+                    minimum: 1
+                    type: integer
+                  stream:
+                    default: stable
+                    description: Stream of Fedora CoreOS.
+                    enum:
+                    - stable
+                    - testing
+                    - next
+                    type: string
+                type: object
+              nodeAddress:
+                description: 'NodeAddress is the address hosted API servers are reached
+                  at with NodePort. Empty: a control-plane node''s.'
+                type: string
+            type: object
+          status:
+            description: CloisterConfigStatus is what Cloister found in this cluster.
+            properties:
+              bootURL:
+                description: BootURL is the boot server's address, when it runs.
+                type: string
+              conditions:
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              engine:
+                description: 'Engine components: cluster-api, kubeadm-bootstrap, kamaji,
+                  cert-manager.'
+                items:
+                  description: AddonStatus is one thing Cloister runs inside the hosted
+                    cluster.
+                  properties:
+                    message:
+                      type: string
+                    name:
+                      type: string
+                    ready:
+                      type: boolean
+                    version:
+                      type: string
+                  required:
+                  - name
+                  - ready
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+              kubernetesVersions:
+                description: KubernetesVersions offered for new clusters and upgrades,
+                  newest first.
+                items:
+                  type: string
+                type: array
+              platform:
+                description: PlatformStatus is what the management cluster offers.
+                properties:
+                  defaultStorageClass:
+                    type: string
+                  ingressDomain:
+                    type: string
+                  k4all:
+                    type: boolean
+                  k4allVersion:
+                    type: string
+                  kubeVirt:
+                    type: boolean
+                  loadBalancer:
+                    type: string
+                  managementCIDRs:
+                    description: ManagementCIDRs that hosted nodes are kept from.
+                    items:
+                      type: string
+                    type: array
+                  networkPolicyEngine:
+                    description: |-
+                      NetworkPolicyEngine that enforces policies (Calico, Cilium, ...). Empty: none was found, so network
+                      isolation cannot be promised.
+                    type: string
+                  nodeAddress:
+                    type: string
+                  traefik:
+                    type: boolean
+                  userNamespaces:
+                    description: 'UserNamespaces: the nodes can run pods in user namespaces.'
+                    type: boolean
+                type: object
+              version:
+                description: Version of Cloister.
+                type: string
+            type: object
+        type: object
+        x-kubernetes-validations:
+        - message: the one CloisterConfig is named cloister
+          rule: self.metadata.name == 'cloister'
+    served: true
+    storage: true
+    subresources:
+      status: {}

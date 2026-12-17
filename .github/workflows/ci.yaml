@@ -1,0 +1,163 @@
+name: CI
+
+# Every pull request and every push to main: the operator (generated files,
+# vet, tests, vulnerabilities), the plugin (lint, types, tests, build), the
+# Helm charts and bundles, and both images for amd64 and arm64 (not pushed).
+# The release workflow runs the same checks before a release.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  operator:
+    name: Operator (generated files, vet, tests, govulncheck)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: operator
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The toolchain line of operator/go.mod decides the Go version.
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: operator/go.mod
+          cache-dependency-path: operator/go.sum
+
+      - name: go.mod and go.sum are tidy
+        run: go mod tidy -diff
+
+      - name: Generated files are committed
+        run: |
+          ../hack/generate.sh
+          git diff --exit-code -- . ../charts
+
+      - name: Formatting
+        run: test -z "$(gofmt -l . | tee /dev/stderr)"
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Tests
+        run: go test -race ./...
+
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+
+      - name: The image builds with the toolchain of go.mod
+        run: |
+          want="$(sed -n 's/^toolchain go//p' go.mod)"
+          grep -q "^ARG GO_VERSION=${want}$" ../Containerfile
+
+  plugin:
+    name: Plugin (lint, types, tests, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: plugin
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: plugin/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Type check
+        run: npm run tsc
+
+      - name: Unit tests
+        run: npm test # CI=true on GitHub runners: vitest runs once
+
+      - name: Build
+        run: npm run build
+
+      - name: Generated files are committed
+        run: git diff --exit-code -- .
+
+      - name: Keep the built plugin
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cloister-headlamp-plugin
+          path: |
+            plugin/dist/main.js
+            plugin/package.json
+          if-no-files-found: error
+
+  charts:
+    name: Helm charts and bundles
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Lint
+        run: helm lint charts/cloister charts/cloister-engine
+
+      # The engine's manifests are upstream's, built by hack/engine.sh from pinned checksums.
+      - name: The engine is what hack/engine.sh makes
+        run: |
+          hack/engine.sh
+          git diff --exit-code -- charts/cloister-engine
+
+      # The files the release attaches for distributions (k4all).
+      - name: Build the bundles
+        run: .github/scripts/cluster-bundles.sh 0.0.0-ci "${{ runner.temp }}/bundles"
+
+  image:
+    name: Image builds (amd64, arm64)
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - {file: Containerfile, arg: VERSION, scope: cloister}
+          - {file: Containerfile.plugin, arg: PLUGIN_VERSION, scope: plugin}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The final stages only copy files (no RUN): no emulation is needed.
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ${{ matrix.file }}
+          platforms: linux/amd64,linux/arm64
+          build-args: |
+            ${{ matrix.arg }}=ci
+          push: false
+          provenance: false
+          cache-from: type=gha,scope=${{ matrix.scope }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.scope }}

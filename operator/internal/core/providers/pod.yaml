@@ -1,0 +1,66 @@
+apiVersion: cloister.magesgate.com/v1alpha1
+kind: NodeProvider
+metadata:
+  name: pod
+spec:
+  displayName: Pods
+  description: Each node is a pod in a user namespace. It starts in seconds and costs little, but shares this cluster's kernel.
+  icon: mdi:cube-outline
+  type: BuiltIn
+  driver: pod
+  isolation:
+    level: SharedKernel
+    summary: The nodes share this cluster's kernel. Root in a node is an ordinary user outside, but a fault in the kernel could let it out. Use it for tests and for people you trust.
+  parametersSchema:
+    type: object
+    additionalProperties: false
+    properties:
+      cpu:
+        type: string
+        title: Processors
+        description: Processors of each node.
+        default: "2"
+        pattern: '^([0-9]+m|[0-9]+(\.[0-9]+)?)$'
+        x-cloister-widget: quantity
+        x-cloister-order: 1
+      memory:
+        type: string
+        title: Memory
+        description: Memory of each node. A node that takes more is stopped.
+        default: 4Gi
+        pattern: '^[0-9]+(Mi|Gi|Ti|M|G|T)$'
+        x-cloister-widget: quantity
+        x-cloister-order: 2
+      diskSize:
+        type: string
+        title: Disk
+        description: Space for images and the pods' data.
+        default: 20Gi
+        pattern: '^[0-9]+(Gi|Ti|G|T)$'
+        x-cloister-widget: quantity
+        x-cloister-order: 3
+      storageClassName:
+        type: string
+        title: Storage class
+        description: Where the disks are kept. Empty uses the disk of the machine the node runs on.
+        default: ""
+        maxLength: 253
+        x-cloister-widget: storageClass
+        x-cloister-order: 4
+      image:
+        type: string
+        title: Node image
+        description: Empty uses kindest/node of the pool's Kubernetes version.
+        default: ""
+        x-cloister-widget: image
+        x-cloister-placeholder: docker.io/kindest/node:v1.36.4
+        x-cloister-advanced: true
+        x-cloister-order: 5
+      runtimeClassName:
+        type: string
+        title: Runtime class
+        description: Empty uses this cluster's default container runtime.
+        default: ""
+        maxLength: 253
+        x-cloister-advanced: true
+        x-cloister-order: 6

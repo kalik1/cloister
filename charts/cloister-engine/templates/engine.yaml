@@ -1,0 +1,13 @@
+{{- /* The files are upstream's manifests, taken as they are by hack/engine.sh. */ -}}
+{{- if .Values.clusterAPI.enabled }}
+{{ .Files.Get "files/cluster-api-crds.yaml" }}
+{{ .Files.Get "files/cluster-api.yaml" }}
+{{- end }}
+{{- if .Values.kubeadmBootstrap.enabled }}
+{{ .Files.Get "files/kubeadm-bootstrap-crds.yaml" }}
+{{ .Files.Get "files/kubeadm-bootstrap.yaml" }}
+{{- end }}
+{{- if .Values.kamaji.enabled }}
+{{ .Files.Get "files/kamaji-crds.yaml" }}
+{{ .Files.Get "files/kamaji.yaml" }}
+{{- end }}

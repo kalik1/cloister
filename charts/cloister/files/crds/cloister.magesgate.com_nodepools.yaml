@@ -1,0 +1,364 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: (devel)
+  name: nodepools.cloister.magesgate.com
+spec:
+  group: cloister.magesgate.com
+  names:
+    categories:
+    - cloister
+    kind: NodePool
+    listKind: NodePoolList
+    plural: nodepools
+    shortNames:
+    - npool
+    singular: nodepool
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.clusterName
+      name: Cluster
+      type: string
+    - jsonPath: .spec.provider
+      name: Provider
+      type: string
+    - jsonPath: .spec.replicas
+      name: Wanted
+      type: integer
+    - jsonPath: .status.readyReplicas
+      name: Ready
+      type: integer
+    - jsonPath: .status.version
+      name: Version
+      type: string
+    - jsonPath: .status.phase
+      name: Phase
+      type: string
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: NodePool is a group of equal nodes of a hosted cluster.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: NodePoolSpec is a group of equal nodes. NodePools live in
+              their cluster's control-plane namespace.
+            properties:
+              autoscaling:
+                description: AutoscalingSpec bounds the cluster autoscaler.
+                properties:
+                  max:
+                    format: int32
+                    minimum: 1
+                    type: integer
+                  min:
+                    format: int32
+                    minimum: 0
+                    type: integer
+                required:
+                - max
+                - min
+                type: object
+                x-kubernetes-validations:
+                - message: min is at most max
+                  rule: self.min <= self.max
+              clusterName:
+                type: string
+              healthCheck:
+                default: {}
+                description: HealthCheckSpec replaces nodes that stop answering.
+                properties:
+                  enabled:
+                    default: true
+                    type: boolean
+                  maxUnhealthy:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    default: 40%
+                    description: 'MaxUnhealthy: above it nothing is replaced, since
+                      the cause is likely not the nodes.'
+                    x-kubernetes-int-or-string: true
+                  startupTimeoutSeconds:
+                    default: 1200
+                    format: int32
+                    minimum: 60
+                    type: integer
+                  unhealthyAfterSeconds:
+                    default: 300
+                    format: int32
+                    minimum: 60
+                    type: integer
+                type: object
+              kubernetesVersion:
+                description: 'KubernetesVersion of the kubelets. Empty: follows the
+                  control plane. Never newer than it, at most three minors older.'
+                pattern: ^(v1\.[0-9]+\.[0-9]+)?$
+                type: string
+              labels:
+                additionalProperties:
+                  type: string
+                description: Labels the nodes register with.
+                type: object
+              parameters:
+                description: Parameters are the provider's own settings, checked against
+                  its NodeProvider's parametersSchema.
+                type: object
+                x-kubernetes-preserve-unknown-fields: true
+              paused:
+                type: boolean
+              postJoinCommands:
+                description: PostJoinCommands run after the join.
+                items:
+                  type: string
+                type: array
+              preJoinCommands:
+                description: PreJoinCommands run on each node, as root, before it
+                  joins.
+                items:
+                  type: string
+                type: array
+              provider:
+                description: 'Provider is a NodeProvider''s name: vm, pod, metal,
+                  or an external one.'
+                type: string
+              replicas:
+                default: 1
+                description: Replicas wanted. With Autoscaling set, the autoscaler
+                  writes it.
+                format: int32
+                maximum: 500
+                minimum: 0
+                type: integer
+              rollout:
+                default: {}
+                description: RolloutSpec is how nodes are replaced when the pool changes.
+                properties:
+                  drainTimeoutSeconds:
+                    default: 600
+                    description: 'DrainTimeoutSeconds gives up on draining a node
+                      after this long. 0: never.'
+                    format: int32
+                    minimum: 0
+                    type: integer
+                  maxSurge:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    default: 1
+                    x-kubernetes-int-or-string: true
+                  maxUnavailable:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    default: 0
+                    x-kubernetes-int-or-string: true
+                type: object
+              sshAuthorizedKeys:
+                description: 'SSHAuthorizedKeys of the node''s administrator account.
+                  Empty: nobody signs in to the nodes.'
+                items:
+                  type: string
+                type: array
+              taints:
+                description: Taints the nodes register with.
+                items:
+                  description: |-
+                    The node this Taint is attached to has the "effect" on
+                    any pod that does not tolerate the Taint.
+                  properties:
+                    effect:
+                      description: |-
+                        Required. The effect of the taint on pods
+                        that do not tolerate the taint.
+                        Valid effects are NoSchedule, PreferNoSchedule and NoExecute.
+                      type: string
+                    key:
+                      description: Required. The taint key to be applied to a node.
+                      type: string
+                    timeAdded:
+                      description: TimeAdded represents the time at which the taint
+                        was added.
+                      format: date-time
+                      type: string
+                    value:
+                      description: The taint value corresponding to the taint key.
+                      type: string
+                  required:
+                  - effect
+                  - key
+                  type: object
+                type: array
+            required:
+            - clusterName
+            - provider
+            type: object
+            x-kubernetes-validations:
+            - message: a pool cannot move to another cluster or provider
+              rule: self.clusterName == oldSelf.clusterName && self.provider == oldSelf.provider
+          status:
+            description: NodePoolStatus is what Cloister sees.
+            properties:
+              conditions:
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              machines:
+                description: Machines of the pool.
+                items:
+                  description: MachineStatus is one node of the pool, from its creation
+                    to its end.
+                  properties:
+                    addresses:
+                      items:
+                        type: string
+                      type: array
+                    createdAt:
+                      format: date-time
+                      type: string
+                    message:
+                      type: string
+                    name:
+                      type: string
+                    nodeName:
+                      type: string
+                    phase:
+                      description: 'Phase is Cluster API''s: Pending, Provisioning,
+                        Provisioned, Running, Deleting, Failed.'
+                      type: string
+                    ready:
+                      type: boolean
+                    upToDate:
+                      type: boolean
+                    version:
+                      type: string
+                    workload:
+                      description: 'Workload is what runs it here: VirtualMachine/<ns>/<name>,
+                        Pod/<ns>/<name>, Host/<ns>/<name>.'
+                      type: string
+                  required:
+                  - name
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+              message:
+                type: string
+              observedGeneration:
+                format: int64
+                type: integer
+              phase:
+                description: PoolPhase is the pool's state in one word.
+                enum:
+                - Pending
+                - Scaling
+                - Updating
+                - Ready
+                - Degraded
+                - Paused
+                - Blocked
+                - Deleting
+                type: string
+              readyReplicas:
+                format: int32
+                type: integer
+              replicas:
+                description: Replicas that exist; the scale subresource reads it.
+                format: int32
+                type: integer
+              selector:
+                description: Selector of the pool's Machines, for the scale subresource.
+                type: string
+              upToDateReplicas:
+                format: int32
+                type: integer
+              version:
+                description: Version of the newest nodes.
+                type: string
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      scale:
+        labelSelectorPath: .status.selector
+        specReplicasPath: .spec.replicas
+        statusReplicasPath: .status.replicas
+      status: {}

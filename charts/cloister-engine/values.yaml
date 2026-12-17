@@ -1,0 +1,8 @@
+# Turn a part off when the cluster has it already (a management cluster made with clusterctl, for example).
+# cert-manager must be installed first: the webhooks' certificates come from it.
+clusterAPI:
+  enabled: true
+kubeadmBootstrap:
+  enabled: true
+kamaji:
+  enabled: true

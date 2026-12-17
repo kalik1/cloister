@@ -1,0 +1,55 @@
+image:
+  repository: ghcr.io/kalik1/cloister
+  # Empty: the chart's appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# The controllers of hosted clusters, node pools, providers, hosts and boot media.
+controller:
+  # 2 for high availability: one works, the other waits.
+  replicas: 1
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 512Mi}
+  nodeSelector: {}
+  tolerations: []
+  extraArgs: []
+
+# The aggregated API the console uses to reach hosted clusters, kubeconfigs and ISO downloads.
+gateway:
+  enabled: true
+  replicas: 1
+  resources:
+    requests: {cpu: 20m, memory: 64Mi}
+    limits: {memory: 256Mi}
+  logLevel: info
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  extraArgs: []
+
+# The bare-metal boot server. Off by default: it keeps Fedora CoreOS images (about 1 GB each) on a volume and
+# answers machines outside the cluster.
+boot:
+  enabled: false
+  resources:
+    requests: {cpu: 20m, memory: 64Mi}
+    limits: {memory: 512Mi}
+  nodeSelector: {}
+  tolerations: []
+  extraArgs: []
+  storage:
+    size: 5Gi
+    storageClassName: ""
+  service:
+    # NodePort or LoadBalancer: physical machines must reach it.
+    type: NodePort
+    httpsNodePort: 30443
+    httpNodePort: 30080
+    loadBalancerIP: ""
+    annotations: {}
+
+# NetworkPolicies of cloister-system.
+networkPolicies:
+  enabled: true

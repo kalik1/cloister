@@ -1,0 +1,92 @@
+{{- if .Values.gateway.enabled }}
+{{- $c := dict "root" . "component" "gateway" }}
+{{- $subject := printf "{kind: ServiceAccount, name: cloister-gateway, namespace: %s}" .Release.Namespace }}
+{{- /* Cluster-wide the gateway reads no Secret. In the control-plane namespace of each hosted cluster the controller
+gives it two, by name (operator/internal/gateway/grants). */}}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cloister-gateway
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+rules:
+  - apiGroups: [cloister.magesgate.com]
+    resources: [hostedclusters]
+    verbs: [get]
+  - apiGroups: [cloister.magesgate.com]
+    resources: [cloisterconfigs]
+    resourceNames: [cloister]
+    verbs: [get]
+  # Its own caBundle.
+  - apiGroups: [apiregistration.k8s.io]
+    resources: [apiservices]
+    resourceNames: [v1alpha1.gateway.cloister.magesgate.com]
+    verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: cloister-gateway
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cloister-gateway}
+subjects: [{{ $subject }}]
+---
+# SubjectAccessReviews: may this person do this?
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: cloister-gateway:auth-delegator
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: 'system:auth-delegator'}
+subjects: [{{ $subject }}]
+---
+# The API server's front-proxy CA and header names: how the gateway knows that a call comes from the API server.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: cloister-gateway:extension-apiserver-authentication-reader
+  namespace: kube-system
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: extension-apiserver-authentication-reader}
+subjects: [{{ $subject }}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: cloister-gateway
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+rules:
+  - apiGroups: [cloister.magesgate.com]
+    resources: [bootmedia]
+    verbs: [get]
+  # The key that signs download links, made by the boot server.
+  - apiGroups: ['']
+    resources: [secrets]
+    resourceNames: [cloister-boot-signing]
+    verbs: [get]
+  # Its own CA and serving certificate, which the first pod makes. "create" cannot be limited to a name.
+  - apiGroups: ['']
+    resources: [secrets]
+    resourceNames: [cloister-gateway-tls]
+    verbs: [get, update]
+  - apiGroups: ['']
+    resources: [secrets]
+    verbs: [create]
+  # The Lease whose holder renews that certificate.
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    resourceNames: [cloister-gateway]
+    verbs: [get, update]
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: cloister-gateway
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: cloister-gateway}
+subjects: [{{ $subject }}]
+{{- end }}

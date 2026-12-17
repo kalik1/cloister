@@ -1,0 +1,27 @@
+# The smallest useful cluster: one pod node, ready in about a minute. The node shares this cluster's kernel:
+# for trying things out, not for people you do not trust.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: cloister-try-it
+---
+apiVersion: cloister.magesgate.com/v1alpha1
+kind: HostedCluster
+metadata:
+  name: try-it
+spec:
+  displayName: Try it
+  kubernetesVersion: v1.36.8
+  isolation:
+    allowSharedKernel: true
+---
+apiVersion: cloister.magesgate.com/v1alpha1
+kind: NodePool
+metadata:
+  name: pods
+  namespace: cloister-try-it
+spec:
+  clusterName: try-it
+  provider: pod
+  replicas: 1
+  parameters: {cpu: "2", memory: 3Gi}

@@ -1,0 +1,156 @@
+{{- if .Values.gateway.enabled }}
+{{- $c := dict "root" . "component" "gateway" }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: cloister-gateway
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cloister-gateway
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+spec:
+  replicas: {{ .Values.gateway.replicas }}
+  selector:
+    matchLabels: {{- include "cloister.selector" $c | nindent 6 }}
+  strategy:
+    # The API stays reachable while the gateway is updated, with one replica too.
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  template:
+    metadata:
+      labels: {{- include "cloister.labels" $c | nindent 8 }}
+    spec:
+      serviceAccountName: cloister-gateway
+      securityContext: {{- include "cloister.podSecurityContext" . | nindent 8 }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      priorityClassName: system-cluster-critical
+      # It serves 5 s more after SIGTERM, while the Service drops it, then finishes the calls in flight.
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: gateway
+          image: {{ include "cloister.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - gateway
+            - --log-level={{ .Values.gateway.logLevel }}
+            {{- with .Values.gateway.extraArgs }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          env:
+            - name: POD_NAME
+              valueFrom: {fieldRef: {fieldPath: metadata.name}}
+            - name: POD_NAMESPACE
+              valueFrom: {fieldRef: {fieldPath: metadata.namespace}}
+            {{- if dig "limits" "memory" "" .Values.gateway.resources }}
+            - name: GOMEMLIMIT
+              valueFrom: {resourceFieldRef: {resource: limits.memory}}
+            {{- end }}
+          ports:
+            - {name: https, containerPort: 8443}
+          startupProbe:
+            httpGet: {path: /livez, port: https, scheme: HTTPS}
+            periodSeconds: 2
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: {path: /livez, port: https, scheme: HTTPS}
+            periodSeconds: 10
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet: {path: /readyz, port: https, scheme: HTTPS}
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 2
+          resources: {{- toYaml .Values.gateway.resources | nindent 12 }}
+          securityContext: {{- include "cloister.containerSecurityContext" . | nindent 12 }}
+      {{- with .Values.gateway.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.gateway.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if .Values.gateway.affinity }}
+      affinity: {{- toYaml .Values.gateway.affinity | nindent 8 }}
+      {{- else }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: {{- include "cloister.selector" $c | nindent 14 }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cloister-gateway
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+spec:
+  selector: {{- include "cloister.selector" $c | nindent 4 }}
+  ports:
+    - {name: https, port: 443, targetPort: https}
+---
+{{- /* No caBundle here, and no insecureSkipTLSVerify: the gateway makes its own CA and sets the caBundle. Helm leaves
+a field that it never set alone, so an upgrade keeps it. */}}
+apiVersion: apiregistration.k8s.io/v1
+kind: APIService
+metadata:
+  name: v1alpha1.gateway.cloister.magesgate.com
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+spec:
+  group: gateway.cloister.magesgate.com
+  version: v1alpha1
+  groupPriorityMinimum: 1000
+  versionPriority: 15
+  service:
+    name: cloister-gateway
+    namespace: {{ .Release.Namespace }}
+    port: 443
+{{- if gt (int .Values.gateway.replicas) 1 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: cloister-gateway
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels: {{- include "cloister.selector" $c | nindent 6 }}
+{{- end }}
+{{- if .Values.networkPolicies.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: cloister-gateway
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "cloister.selector" $c | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    # The API server calls from a node's address, which a policy cannot name. The gateway itself accepts only calls
+    # with the API server's front-proxy certificate.
+    - ports: [{protocol: TCP, port: https}]
+  egress:
+    - to: [{namespaceSelector: {}}]
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}, {protocol: UDP, port: 5353}, {protocol: TCP, port: 5353}]
+    # This cluster's API server.
+    - ports: [{protocol: TCP, port: 443}, {protocol: TCP, port: 6443}]
+    # The hosted API servers, on the port each cluster has. Nothing else of their namespaces.
+    - to:
+        - namespaceSelector:
+            matchExpressions: [{key: cloister.magesgate.com/cluster, operator: Exists}]
+          podSelector:
+            matchExpressions: [{key: kamaji.clastix.io/name, operator: Exists}]
+{{- end }}
+{{- end }}

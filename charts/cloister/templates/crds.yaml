@@ -1,0 +1,8 @@
+{{- /* As templates, not in crds/: Helm upgrades them with the chart. They stay when it is uninstalled (the
+annotation below): deleting a CRD deletes every object of its kind, so every hosted cluster. */ -}}
+{{- range $path, $_ := .Files.Glob "files/crds/*.yaml" }}
+{{- $crd := $.Files.Get $path | fromYaml }}
+{{- $_ := set $crd.metadata.annotations "helm.sh/resource-policy" "keep" }}
+---
+{{ toYaml $crd }}
+{{- end }}

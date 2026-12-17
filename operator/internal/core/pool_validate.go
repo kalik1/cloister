@@ -1,0 +1,83 @@
+package core
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+
+	"k8s.io/apimachinery/pkg/util/validation"
+
+	v1 "github.com/kalik1/cloister/operator/api/v1alpha1"
+)
+
+// poolName leaves room for the suffixes of Machines, which become host names.
+var poolName = regexp.MustCompile(`^[a-z]([-a-z0-9]{0,38}[a-z0-9])?$`)
+
+// ValidatePool checks a pool against its cluster and provider, and returns its parameters with the defaults in.
+func ValidatePool(p *v1.NodePool, hc *v1.HostedCluster, provider *v1.NodeProvider) (map[string]any, error) {
+	bad := func(field, format string, args ...any) (map[string]any, error) {
+		return nil, &specError{Field: field, Text: fmt.Sprintf(format, args...)}
+	}
+	if !poolName.MatchString(p.Name) {
+		return bad("metadata.name", "use at most 40 small letters, digits and dashes, starting with a letter")
+	}
+	shared := provider.Spec.Isolation.Level == v1.IsolationSharedKernel
+	onPods := provider.Spec.Driver == v1.ProviderPod && provider.Spec.Type == v1.ProviderBuiltIn
+	if (shared || onPods) && !hc.Spec.Isolation.AllowSharedKernel {
+		return bad("provider", "the nodes of %s share this cluster's kernel, and the cluster does not allow it. Choose another provider, or set isolation.allowSharedKernel on the cluster", provider.Name)
+	}
+	if onPods && hc.Spec.Networking.CNI == v1.CNIFlannel {
+		return bad("provider", "Flannel needs a kernel module that a pod cannot load. Nodes in pods work with Calico")
+	}
+	elsewhere := provider.Spec.Type == v1.ProviderClusterAPI || provider.Spec.Driver == v1.ProviderMetal
+	if elsewhere && hc.Spec.Endpoint.Type == v1.EndpointPassthrough {
+		return bad("provider", "with the endpoint type Passthrough the nodes use an address inside this cluster, which %s nodes cannot reach. Make the cluster with NodePort or LoadBalancer", provider.Name)
+	}
+	if provider.Spec.Type == v1.ProviderClusterAPI && provider.Spec.ClusterTemplate != nil && hc.Spec.InfrastructureProvider != provider.Name {
+		return bad("provider", "%s needs a cluster made for it: set infrastructureProvider to %s when you create the cluster", provider.Name, provider.Name)
+	}
+	if v := p.Spec.KubernetesVersion; v != "" {
+		if err := ValidateSkew(hc.Spec.KubernetesVersion, v); err != nil {
+			return bad("kubernetesVersion", "%s", err)
+		}
+	}
+	if err := checkNodeLabels(p.Spec.Labels); err != nil {
+		return bad("labels", "%s", err)
+	}
+	for _, t := range p.Spec.Taints {
+		if errs := validation.IsQualifiedName(t.Key); len(errs) > 0 {
+			return bad("taints", "%q: %s", t.Key, errs[0])
+		}
+	}
+	params, err := CheckParameters(provider.Spec.ParametersSchema, p.Spec.Parameters)
+	if err != nil {
+		return bad("parameters", "%s", err)
+	}
+	if a := p.Spec.Autoscaling; a != nil && a.Min == 0 && provider.Spec.Driver == v1.ProviderMetal {
+		return bad("autoscaling.min", "the autoscaler cannot know how big the next physical machine will be: keep at least 1")
+	}
+	return params, nil
+}
+
+// checkNodeLabels refuses what the kubelet refuses: it would not start, and the node would never come.
+func checkNodeLabels(labels map[string]string) error {
+	for k, val := range labels {
+		if errs := validation.IsQualifiedName(k); len(errs) > 0 {
+			return fmt.Errorf("%q: %s", k, errs[0])
+		}
+		if errs := validation.IsValidLabelValue(val); len(errs) > 0 {
+			return fmt.Errorf("the value of %s: %s", k, errs[0])
+		}
+		prefix, _, found := strings.Cut(k, "/")
+		if !found {
+			continue
+		}
+		reserved := prefix == "kubernetes.io" || strings.HasSuffix(prefix, ".kubernetes.io") || prefix == "k8s.io" || strings.HasSuffix(prefix, ".k8s.io")
+		open := prefix == "kubelet.kubernetes.io" || strings.HasSuffix(prefix, ".kubelet.kubernetes.io") ||
+			prefix == "node.kubernetes.io" || strings.HasSuffix(prefix, ".node.kubernetes.io")
+		if reserved && !open {
+			return fmt.Errorf("a node may not give itself the label %s. Use a prefix of your own, or node.kubernetes.io", k)
+		}
+	}
+	return nil
+}

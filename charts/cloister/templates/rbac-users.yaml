@@ -1,0 +1,113 @@
+{{- /* Roles for people. Nobody has one until an administrator binds it (docs/access.md). They are not added to
+Kubernetes' own view, edit and admin: who may see a namespace should not see hosted clusters for that. None of them can
+read Secrets. */ -}}
+{{- $c := dict "root" . "component" "access" }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cloister-viewer
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+rules:
+  - apiGroups: [cloister.magesgate.com]
+    resources: [hostedclusters, nodepools, nodeproviders, hosts, bootmedia, cloisterconfigs]
+    verbs: [get, list, watch]
+  - apiGroups: [infrastructure.cloister.magesgate.com]
+    resources: [cloisterclusters, cloistercontrolplanes, cloistermachines, cloistermachinetemplates]
+    verbs: [get, list, watch]
+  - apiGroups: [cluster.x-k8s.io]
+    resources: [clusters, machines, machinesets, machinedeployments, machinehealthchecks]
+    verbs: [get, list, watch]
+  # What is inside the hosted clusters, without Secrets.
+  - apiGroups: [gateway.cloister.magesgate.com]
+    resources: [hostedclusters/proxy]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cloister-operator
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+rules:
+  - apiGroups: [cloister.magesgate.com]
+    resources: [hostedclusters, nodepools, nodeproviders, hosts, bootmedia, cloisterconfigs]
+    verbs: [get, list, watch]
+  - apiGroups: [infrastructure.cloister.magesgate.com]
+    resources: [cloisterclusters, cloistercontrolplanes, cloistermachines, cloistermachinetemplates]
+    verbs: [get, list, watch]
+  - apiGroups: [cluster.x-k8s.io]
+    resources: [clusters, machines, machinesets, machinedeployments, machinehealthchecks]
+    verbs: [get, list, watch]
+  - apiGroups: [cloister.magesgate.com]
+    resources: [nodepools]
+    verbs: [create, update, patch, delete]
+  - apiGroups: [cloister.magesgate.com]
+    resources: [nodepools/scale]
+    verbs: [get, update, patch]
+  # A snapshot is asked for with an annotation. The policy below keeps the spec out of reach.
+  - apiGroups: [cloister.magesgate.com]
+    resources: [hostedclusters]
+    verbs: [patch]
+  - apiGroups: [gateway.cloister.magesgate.com]
+    resources: [hostedclusters/proxy]
+    verbs: [get]
+  - apiGroups: [gateway.cloister.magesgate.com]
+    resources: [hostedclusters/kubeconfig, hostedclusters/viewerkubeconfig]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cloister-admin
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+rules:
+  - apiGroups: [cloister.magesgate.com]
+    resources: ['*']
+    verbs: ['*']
+  - apiGroups: [infrastructure.cloister.magesgate.com]
+    resources: [cloisterclusters, cloistercontrolplanes, cloistermachines, cloistermachinetemplates]
+    verbs: [get, list, watch]
+  - apiGroups: [cluster.x-k8s.io]
+    resources: [clusters, machines, machinesets, machinedeployments, machinehealthchecks]
+    verbs: [get, list, watch]
+  - apiGroups: [gateway.cloister.magesgate.com]
+    resources: [hostedclusters/proxy]
+    verbs: [get, create, update, patch, delete]
+  - apiGroups: [gateway.cloister.magesgate.com]
+    resources: [hostedclusters/kubeconfig, hostedclusters/viewerkubeconfig, hostedclusters/adminkubeconfig, hostedclusters/jointoken, bootmedia/download]
+    verbs: [create]
+---
+# RBAC gives a whole object or nothing. With "patch hostedclusters" alone, an operator could write himself into
+# spec.access, or add a manifest that the controller applies as administrator.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: cloister-hostedcluster-spec
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [cloister.magesgate.com]
+        apiVersions: ['*']
+        resources: [hostedclusters]
+        operations: [UPDATE]
+  validations:
+    - expression: >-
+        object.spec == oldObject.spec ||
+        authorizer.group('gateway.cloister.magesgate.com').resource('hostedclusters').subresource('adminkubeconfig').name(object.metadata.name).check('create').allowed()
+      message: Only an administrator of this hosted cluster can change its settings (create hostedclusters/adminkubeconfig).
+      reason: Forbidden
+    - expression: >-
+        (object.spec.?isolation == oldObject.spec.?isolation && object.spec.?controlPlane == oldObject.spec.?controlPlane) ||
+        authorizer.group('cloister.magesgate.com').resource('hostedclusters').check('create').allowed()
+      message: Isolation and the control plane protect the management cluster. Only those who can create hosted clusters can change them.
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: cloister-hostedcluster-spec
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+spec:
+  policyName: cloister-hostedcluster-spec
+  validationActions: [Deny]

@@ -1,0 +1,131 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: cloister
+    app.kubernetes.io/name: cloister-node
+    cloister.magesgate.com/cluster: demo
+    cloister.magesgate.com/machine: workers-abc12-xyz
+    cloister.magesgate.com/pool: workers
+    cloister.magesgate.com/role: node
+  name: workers-abc12-xyz
+  namespace: cloister-demo-nodes
+spec:
+  automountServiceAccountToken: false
+  containers:
+  - command:
+    - /cloister/sbin/init
+    env:
+    - name: CLOISTER_DISK_BYTES
+      value: "53687091200"
+    image: registry.example.org/node:1
+    name: node
+    resources:
+      limits:
+        cpu: "4"
+        memory: 8Gi
+      requests:
+        cpu: "4"
+        memory: 8Gi
+    securityContext:
+      capabilities:
+        add:
+        - SYS_ADMIN
+        - NET_ADMIN
+        - SYS_PTRACE
+        - AUDIT_WRITE
+        - CHOWN
+        - DAC_OVERRIDE
+        - FOWNER
+        - FSETID
+        - KILL
+        - MKNOD
+        - NET_BIND_SERVICE
+        - NET_RAW
+        - SETFCAP
+        - SETGID
+        - SETPCAP
+        - SETUID
+        - SYS_CHROOT
+        drop:
+        - ALL
+      procMount: Unmasked
+    tty: true
+    volumeMounts:
+    - mountPath: /var
+      name: state
+      subPath: var
+    - mountPath: /etc/kubernetes
+      name: state
+      subPath: etc-kubernetes
+    - mountPath: /cloister
+      name: bootstrap
+      readOnly: true
+  enableServiceLinks: false
+  hostUsers: false
+  hostname: workers-abc12-xyz
+  initContainers:
+  - command:
+    - /bin/bash
+    - -o
+    - pipefail
+    - -c
+    - |-
+      [ -e /state/var/lib ] && exit 0
+      mkdir -p /state/new /state/etc-kubernetes &&
+      tar -C /var --exclude=./lib/containerd --exclude=./cache -cf - . | tar -C /state/new -xpf - &&
+      rm -rf /state/var && mv /state/new /state/var
+    image: registry.example.org/node:1
+    name: seed
+    resources:
+      limits:
+        cpu: "4"
+        memory: 8Gi
+      requests:
+        cpu: "4"
+        memory: 8Gi
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        add:
+        - CHOWN
+        - DAC_OVERRIDE
+        - FOWNER
+        - FSETID
+        drop:
+        - ALL
+    volumeMounts:
+    - mountPath: /state
+      name: state
+  restartPolicy: Always
+  runtimeClassName: kata
+  securityContext:
+    seLinuxOptions:
+      type: container_engine_t
+    seccompProfile:
+      type: RuntimeDefault
+  terminationGracePeriodSeconds: 30
+  topologySpreadConstraints:
+  - labelSelector:
+      matchLabels:
+        cloister.magesgate.com/cluster: demo
+        cloister.magesgate.com/pool: workers
+    maxSkew: 1
+    topologyKey: kubernetes.io/hostname
+    whenUnsatisfiable: ScheduleAnyway
+  volumes:
+  - name: state
+    persistentVolumeClaim:
+      claimName: workers-abc12-xyz
+  - name: bootstrap
+    secret:
+      defaultMode: 320
+      items:
+      - key: init
+        path: sbin/init
+      - key: unit
+        path: cloister-bootstrap.service
+      - key: bootstrap.sh
+        path: bootstrap.sh
+      secretName: workers-abc12-xyz-bootstrap
+status: {}

@@ -1,0 +1,39 @@
+# A cluster for a team: three control-plane replicas and etcd members, virtual machine nodes that grow with the load,
+# snapshots, a quota, and the group "team-blue" as its administrators.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: cloister-team-blue
+---
+apiVersion: cloister.magesgate.com/v1alpha1
+kind: HostedCluster
+metadata:
+  name: team-blue
+spec:
+  displayName: Team Blue
+  kubernetesVersion: v1.36.8
+  deletionProtection: true
+  controlPlane: {replicas: 3}
+  etcd:
+    replicas: 3
+    size: 8Gi
+    snapshots: {enabled: true, schedule: "0 */6 * * *", keep: 12}
+  endpoint: {type: LoadBalancer}
+  addons: {localStorage: true}
+  isolation:
+    blockedCIDRs: [192.168.0.0/16]
+    quota: {cpu: "32", memory: 64Gi, storage: 500Gi}
+  access:
+    admins:
+      - {kind: Group, apiGroup: rbac.authorization.k8s.io, name: team-blue}
+---
+apiVersion: cloister.magesgate.com/v1alpha1
+kind: NodePool
+metadata:
+  name: workers
+  namespace: cloister-team-blue
+spec:
+  clusterName: team-blue
+  provider: vm
+  autoscaling: {min: 2, max: 6}
+  parameters: {cores: 4, memory: 8Gi, diskSize: 40Gi}

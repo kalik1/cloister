@@ -1,0 +1,10 @@
+apiVersion: v2
+name: cloister
+description: Hosted Kubernetes clusters inside Kubernetes, with nodes as virtual machines, pods or physical machines
+type: application
+version: 0.1.0
+appVersion: 0.1.0
+kubeVersion: ">=1.33.0-0"
+home: https://github.com/kalik1/cloister
+sources: [https://github.com/kalik1/cloister]
+keywords: [kubernetes, hosted-control-plane, cluster-api, kamaji, kubevirt, bare-metal]

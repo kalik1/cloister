@@ -1,0 +1,7 @@
+**
+!operator/**
+!plugin/package.json
+!plugin/package-lock.json
+!plugin/tsconfig.json
+!plugin/scripts/**
+!plugin/src/**

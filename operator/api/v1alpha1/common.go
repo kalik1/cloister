@@ -1,0 +1,61 @@
+package v1alpha1
+
+// Labels, annotations and names shared by every component.
+const (
+	// LabelCluster names the HostedCluster an object belongs to. On every object Cloister makes.
+	LabelCluster = "cloister.magesgate.com/cluster"
+	// LabelPool names the NodePool an object belongs to.
+	LabelPool = "cloister.magesgate.com/pool"
+	// LabelMachine names the CloisterMachine a pod, VM or host runs.
+	LabelMachine = "cloister.magesgate.com/machine"
+	// LabelRole is the part an object plays: control-plane, etcd, node, node-vm, autoscaler, ...
+	LabelRole = "cloister.magesgate.com/role"
+	// LabelManaged marks what Cloister creates.
+	LabelManaged = "app.kubernetes.io/managed-by"
+	// ManagedBy is LabelManaged's value.
+	ManagedBy = "cloister"
+	// FieldOwner is the server-side apply field owner.
+	FieldOwner = "cloister"
+	// Finalizer guards every Cloister object with something to clean up.
+	Finalizer = "cloister.magesgate.com/finalizer"
+	// AnnotationSnapshotNow on a HostedCluster asks for an etcd snapshot now; its value is any new string.
+	AnnotationSnapshotNow = "cloister.magesgate.com/snapshot-now"
+	// AnnotationRotateNow on a NodePool replaces every node once; its value is any new string.
+	AnnotationRotateNow = "cloister.magesgate.com/rotate-now"
+
+	// SystemNamespace is where Cloister runs, and where Hosts and BootMedia live.
+	SystemNamespace = "cloister-system"
+	// ConfigName is the name of the one CloisterConfig.
+	ConfigName = "cloister"
+
+	// ProviderVM runs nodes as KubeVirt virtual machines.
+	ProviderVM = "vm"
+	// ProviderPod runs nodes as pods in a user namespace.
+	ProviderPod = "pod"
+	// ProviderMetal runs nodes on machines of the Host inventory.
+	ProviderMetal = "metal"
+)
+
+// ControlPlaneNamespace is the namespace of a cluster's control plane, etcd, keys, NodePools and Cluster API objects.
+func ControlPlaneNamespace(cluster string) string { return "cloister-" + cluster }
+
+// NodesNamespace is the namespace of a cluster's node workloads (VMs, node pods). Never any control-plane key.
+func NodesNamespace(cluster string) string { return "cloister-" + cluster + "-nodes" }
+
+// Condition types.
+const (
+	ConditionReady             = "Ready"
+	ConditionEngineReady       = "EngineReady"
+	ConditionNamespaceReady    = "NamespaceReady"
+	ConditionEtcdReady         = "EtcdReady"
+	ConditionControlPlaneReady = "ControlPlaneReady"
+	ConditionEndpointReady     = "EndpointReady"
+	ConditionAddonsReady       = "AddonsReady"
+	ConditionNodesReady        = "NodesReady"
+	ConditionIsolated          = "Isolated"
+	ConditionVersionSupported  = "VersionSupported"
+	ConditionBackupReady       = "BackupReady"
+	ConditionProviderReady     = "ProviderReady"
+	ConditionUpToDate          = "UpToDate"
+	ConditionAutoscalerReady   = "AutoscalerReady"
+)

@@ -1,0 +1,30 @@
+{{- define "cloister.image" -}}
+{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}
+{{- end }}
+
+{{- /* cloister.labels (dict "root" $ "component" "gateway") */ -}}
+{{- define "cloister.labels" -}}
+{{ include "cloister.selector" . }}
+app.kubernetes.io/version: {{ .root.Chart.AppVersion | quote }}
+app.kubernetes.io/part-of: cloister
+app.kubernetes.io/managed-by: {{ .root.Release.Service }}
+{{- end }}
+
+{{- define "cloister.selector" -}}
+app.kubernetes.io/name: cloister
+app.kubernetes.io/component: {{ .component }}
+{{- end }}
+
+{{- /* What every Cloister container runs with: nothing it does not need. */ -}}
+{{- define "cloister.containerSecurityContext" -}}
+allowPrivilegeEscalation: false
+readOnlyRootFilesystem: true
+capabilities: {drop: [ALL]}
+{{- end }}
+{{- define "cloister.podSecurityContext" -}}
+runAsNonRoot: true
+runAsUser: 65532
+runAsGroup: 65532
+fsGroup: 65532
+seccompProfile: {type: RuntimeDefault}
+{{- end }}

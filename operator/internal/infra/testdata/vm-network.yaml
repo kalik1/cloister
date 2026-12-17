@@ -1,0 +1,94 @@
+apiVersion: kubevirt.io/v1
+kind: VirtualMachine
+metadata:
+  annotations:
+    description: Node of the hosted cluster demo, pool workers. Cloister makes, replaces
+      and deletes it.
+  labels:
+    app.kubernetes.io/managed-by: cloister
+    app.kubernetes.io/name: cloister-node
+    cloister.magesgate.com/cluster: demo
+    cloister.magesgate.com/machine: workers-abc12-xyz
+    cloister.magesgate.com/pool: workers
+    cloister.magesgate.com/role: node-vm
+  name: workers-abc12-xyz
+  namespace: cloister-demo-nodes
+spec:
+  dataVolumeTemplates:
+  - metadata:
+      labels:
+        app.kubernetes.io/managed-by: cloister
+        app.kubernetes.io/name: cloister-node
+        cloister.magesgate.com/cluster: demo
+        cloister.magesgate.com/machine: workers-abc12-xyz
+        cloister.magesgate.com/pool: workers
+        cloister.magesgate.com/role: node-vm
+      name: workers-abc12-xyz
+    spec:
+      source:
+        registry:
+          pullMethod: node
+          url: docker://quay.io/containerdisks/ubuntu:24.04
+      storage:
+        accessModes:
+        - ReadWriteMany
+        resources:
+          requests:
+            storage: 20Gi
+  runStrategy: Always
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/managed-by: cloister
+        app.kubernetes.io/name: cloister-node
+        cloister.magesgate.com/cluster: demo
+        cloister.magesgate.com/machine: workers-abc12-xyz
+        cloister.magesgate.com/pool: workers
+        cloister.magesgate.com/role: node-vm
+    spec:
+      domain:
+        cpu:
+          cores: 2
+          dedicatedCpuPlacement: true
+          model: host-passthrough
+          sockets: 1
+          threads: 1
+        devices:
+          disks:
+          - bootOrder: 1
+            disk:
+              bus: virtio
+            name: root
+          - disk:
+              bus: virtio
+            name: cloudinit
+          interfaces:
+          - bridge: {}
+            model: virtio
+            name: default
+          rng: {}
+        memory:
+          guest: 4Gi
+      evictionStrategy: LiveMigrate
+      hostname: workers-abc12-xyz
+      networks:
+      - multus:
+          networkName: lan/br0
+        name: default
+      terminationGracePeriodSeconds: 60
+      topologySpreadConstraints:
+      - labelSelector:
+          matchLabels:
+            cloister.magesgate.com/cluster: demo
+            cloister.magesgate.com/pool: workers
+        maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: ScheduleAnyway
+      volumes:
+      - dataVolume:
+          name: workers-abc12-xyz
+        name: root
+      - cloudInitNoCloud:
+          secretRef:
+            name: workers-abc12-xyz-bootstrap
+        name: cloudinit

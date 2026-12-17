@@ -1,0 +1,952 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: (devel)
+  name: hostedclusters.cloister.magesgate.com
+spec:
+  group: cloister.magesgate.com
+  names:
+    categories:
+    - cloister
+    kind: HostedCluster
+    listKind: HostedClusterList
+    plural: hostedclusters
+    shortNames:
+    - hc
+    singular: hostedcluster
+  scope: Cluster
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .status.version
+      name: Version
+      type: string
+    - jsonPath: .status.phase
+      name: Phase
+      type: string
+    - jsonPath: .status.nodes.ready
+      name: Nodes
+      type: integer
+    - jsonPath: .status.endpoint
+      name: Endpoint
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: HostedCluster is a Kubernetes cluster whose control plane runs
+          as pods of this cluster.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: HostedClusterSpec is the wanted state of a hosted cluster.
+            properties:
+              access:
+                description: Access gives people of this (management) cluster rights
+                  on this hosted cluster only.
+                properties:
+                  admins:
+                    description: Admins manage pools and get administrator kubeconfigs
+                      of the hosted cluster.
+                    items:
+                      description: |-
+                        Subject contains a reference to the object or user identities a role binding applies to.  This can either hold a direct API object reference,
+                        or a value for non-objects such as user and group names.
+                      properties:
+                        apiGroup:
+                          description: |-
+                            APIGroup holds the API group of the referenced subject.
+                            Defaults to "" for ServiceAccount subjects.
+                            Defaults to "rbac.authorization.k8s.io" for User and Group subjects.
+                          type: string
+                        kind:
+                          description: |-
+                            Kind of object being referenced. Values defined by this API group are "User", "Group", and "ServiceAccount".
+                            If the Authorizer does not recognized the kind value, the Authorizer should report an error.
+                          type: string
+                        name:
+                          description: Name of the object being referenced.
+                          type: string
+                        namespace:
+                          description: |-
+                            Namespace of the referenced object.  If the object kind is non-namespace, such as "User" or "Group", and this value is not empty
+                            the Authorizer should report an error.
+                          type: string
+                      required:
+                      - kind
+                      - name
+                      type: object
+                      x-kubernetes-map-type: atomic
+                    type: array
+                  viewers:
+                    description: Viewers see the cluster and get read-only kubeconfigs.
+                    items:
+                      description: |-
+                        Subject contains a reference to the object or user identities a role binding applies to.  This can either hold a direct API object reference,
+                        or a value for non-objects such as user and group names.
+                      properties:
+                        apiGroup:
+                          description: |-
+                            APIGroup holds the API group of the referenced subject.
+                            Defaults to "" for ServiceAccount subjects.
+                            Defaults to "rbac.authorization.k8s.io" for User and Group subjects.
+                          type: string
+                        kind:
+                          description: |-
+                            Kind of object being referenced. Values defined by this API group are "User", "Group", and "ServiceAccount".
+                            If the Authorizer does not recognized the kind value, the Authorizer should report an error.
+                          type: string
+                        name:
+                          description: Name of the object being referenced.
+                          type: string
+                        namespace:
+                          description: |-
+                            Namespace of the referenced object.  If the object kind is non-namespace, such as "User" or "Group", and this value is not empty
+                            the Authorizer should report an error.
+                          type: string
+                      required:
+                      - kind
+                      - name
+                      type: object
+                      x-kubernetes-map-type: atomic
+                    type: array
+                type: object
+              addons:
+                default: {}
+                description: AddonsSpec are what Cloister installs inside the hosted
+                  cluster.
+                properties:
+                  loadBalancer:
+                    description: LoadBalancer publishes the hosted cluster's LoadBalancer
+                      Services through this cluster (vm pools).
+                    type: boolean
+                  localStorage:
+                    description: LocalStorage installs a StorageClass on the nodes'
+                      own disks.
+                    type: boolean
+                  manifests:
+                    description: Manifests are more YAML documents to keep applied
+                      in the hosted cluster.
+                    items:
+                      description: ManifestRef is a ConfigMap of the control-plane
+                        namespace whose every key is YAML for the hosted cluster.
+                      properties:
+                        configMapName:
+                          type: string
+                      required:
+                      - configMapName
+                      type: object
+                    type: array
+                  metricsServer:
+                    default: true
+                    type: boolean
+                type: object
+              controlPlane:
+                default: {}
+                description: ControlPlaneSpec sizes the API server, controller manager
+                  and scheduler.
+                properties:
+                  apiServer:
+                    description: ComponentSpec is one control-plane component.
+                    properties:
+                      extraArgs:
+                        description: ExtraArgs are more command line flags, as --name=value.
+                        items:
+                          type: string
+                        type: array
+                      resources:
+                        description: ResourceRequirements describes the compute resource
+                          requirements.
+                        properties:
+                          claims:
+                            description: |-
+                              Claims lists the names of resources, defined in spec.resourceClaims,
+                              that are used by this container.
+
+                              This field depends on the
+                              DynamicResourceAllocation feature gate.
+
+                              This field is immutable. It can only be set for containers.
+                            items:
+                              description: ResourceClaim references one entry in PodSpec.ResourceClaims.
+                              properties:
+                                name:
+                                  description: |-
+                                    Name must match the name of one entry in pod.spec.resourceClaims of
+                                    the Pod where this field is used. It makes that resource available
+                                    inside a container.
+                                  type: string
+                                request:
+                                  description: |-
+                                    Request is the name chosen for a request in the referenced claim.
+                                    If empty, everything from the claim is made available, otherwise
+                                    only the result of this request.
+                                  type: string
+                              required:
+                              - name
+                              type: object
+                            type: array
+                            x-kubernetes-list-map-keys:
+                            - name
+                            x-kubernetes-list-type: map
+                          limits:
+                            additionalProperties:
+                              anyOf:
+                              - type: integer
+                              - type: string
+                              pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                              x-kubernetes-int-or-string: true
+                            description: |-
+                              Limits describes the maximum amount of compute resources allowed.
+                              More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+                            type: object
+                          requests:
+                            additionalProperties:
+                              anyOf:
+                              - type: integer
+                              - type: string
+                              pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                              x-kubernetes-int-or-string: true
+                            description: |-
+                              Requests describes the minimum amount of compute resources required.
+                              If Requests is omitted for a container, it defaults to Limits if that is explicitly specified,
+                              otherwise to an implementation-defined value. Requests cannot exceed Limits.
+                              More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+                            type: object
+                        type: object
+                    type: object
+                  controllerManager:
+                    description: ComponentSpec is one control-plane component.
+                    properties:
+                      extraArgs:
+                        description: ExtraArgs are more command line flags, as --name=value.
+                        items:
+                          type: string
+                        type: array
+                      resources:
+                        description: ResourceRequirements describes the compute resource
+                          requirements.
+                        properties:
+                          claims:
+                            description: |-
+                              Claims lists the names of resources, defined in spec.resourceClaims,
+                              that are used by this container.
+
+                              This field depends on the
+                              DynamicResourceAllocation feature gate.
+
+                              This field is immutable. It can only be set for containers.
+                            items:
+                              description: ResourceClaim references one entry in PodSpec.ResourceClaims.
+                              properties:
+                                name:
+                                  description: |-
+                                    Name must match the name of one entry in pod.spec.resourceClaims of
+                                    the Pod where this field is used. It makes that resource available
+                                    inside a container.
+                                  type: string
+                                request:
+                                  description: |-
+                                    Request is the name chosen for a request in the referenced claim.
+                                    If empty, everything from the claim is made available, otherwise
+                                    only the result of this request.
+                                  type: string
+                              required:
+                              - name
+                              type: object
+                            type: array
+                            x-kubernetes-list-map-keys:
+                            - name
+                            x-kubernetes-list-type: map
+                          limits:
+                            additionalProperties:
+                              anyOf:
+                              - type: integer
+                              - type: string
+                              pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                              x-kubernetes-int-or-string: true
+                            description: |-
+                              Limits describes the maximum amount of compute resources allowed.
+                              More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+                            type: object
+                          requests:
+                            additionalProperties:
+                              anyOf:
+                              - type: integer
+                              - type: string
+                              pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                              x-kubernetes-int-or-string: true
+                            description: |-
+                              Requests describes the minimum amount of compute resources required.
+                              If Requests is omitted for a container, it defaults to Limits if that is explicitly specified,
+                              otherwise to an implementation-defined value. Requests cannot exceed Limits.
+                              More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+                            type: object
+                        type: object
+                    type: object
+                  extraCertSANs:
+                    description: ExtraCertSANs are more names or addresses the API
+                      server's certificate is valid for.
+                    items:
+                      type: string
+                    type: array
+                  nodeSelector:
+                    additionalProperties:
+                      type: string
+                    type: object
+                  oidc:
+                    description: OIDC lets people sign in to the hosted cluster with
+                      an identity provider.
+                    properties:
+                      clientID:
+                        type: string
+                      groupsClaim:
+                        default: groups
+                        type: string
+                      groupsPrefix:
+                        type: string
+                      issuerURL:
+                        pattern: ^https://
+                        type: string
+                      usernameClaim:
+                        default: email
+                        type: string
+                      usernamePrefix:
+                        type: string
+                    required:
+                    - clientID
+                    - issuerURL
+                    type: object
+                  replicas:
+                    default: 1
+                    format: int32
+                    maximum: 5
+                    minimum: 1
+                    type: integer
+                  scheduler:
+                    description: ComponentSpec is one control-plane component.
+                    properties:
+                      extraArgs:
+                        description: ExtraArgs are more command line flags, as --name=value.
+                        items:
+                          type: string
+                        type: array
+                      resources:
+                        description: ResourceRequirements describes the compute resource
+                          requirements.
+                        properties:
+                          claims:
+                            description: |-
+                              Claims lists the names of resources, defined in spec.resourceClaims,
+                              that are used by this container.
+
+                              This field depends on the
+                              DynamicResourceAllocation feature gate.
+
+                              This field is immutable. It can only be set for containers.
+                            items:
+                              description: ResourceClaim references one entry in PodSpec.ResourceClaims.
+                              properties:
+                                name:
+                                  description: |-
+                                    Name must match the name of one entry in pod.spec.resourceClaims of
+                                    the Pod where this field is used. It makes that resource available
+                                    inside a container.
+                                  type: string
+                                request:
+                                  description: |-
+                                    Request is the name chosen for a request in the referenced claim.
+                                    If empty, everything from the claim is made available, otherwise
+                                    only the result of this request.
+                                  type: string
+                              required:
+                              - name
+                              type: object
+                            type: array
+                            x-kubernetes-list-map-keys:
+                            - name
+                            x-kubernetes-list-type: map
+                          limits:
+                            additionalProperties:
+                              anyOf:
+                              - type: integer
+                              - type: string
+                              pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                              x-kubernetes-int-or-string: true
+                            description: |-
+                              Limits describes the maximum amount of compute resources allowed.
+                              More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+                            type: object
+                          requests:
+                            additionalProperties:
+                              anyOf:
+                              - type: integer
+                              - type: string
+                              pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                              x-kubernetes-int-or-string: true
+                            description: |-
+                              Requests describes the minimum amount of compute resources required.
+                              If Requests is omitted for a container, it defaults to Limits if that is explicitly specified,
+                              otherwise to an implementation-defined value. Requests cannot exceed Limits.
+                              More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+                            type: object
+                        type: object
+                    type: object
+                  tolerations:
+                    items:
+                      description: |-
+                        The pod this Toleration is attached to tolerates any taint that matches
+                        the triple <key,value,effect> using the matching operator <operator>.
+                      properties:
+                        effect:
+                          description: |-
+                            Effect indicates the taint effect to match. Empty means match all taint effects.
+                            When specified, allowed values are NoSchedule, PreferNoSchedule and NoExecute.
+                          type: string
+                        key:
+                          description: |-
+                            Key is the taint key that the toleration applies to. Empty means match all taint keys.
+                            If the key is empty, operator must be Exists; this combination means to match all values and all keys.
+                          type: string
+                        operator:
+                          description: |-
+                            Operator represents a key's relationship to the value.
+                            Valid operators are Exists, Equal, Lt, and Gt. Defaults to Equal.
+                            Exists is equivalent to wildcard for value, so that a pod can
+                            tolerate all taints of a particular category.
+                            Lt and Gt perform numeric comparisons (requires feature gate TaintTolerationComparisonOperators).
+                          type: string
+                        tolerationSeconds:
+                          description: |-
+                            TolerationSeconds represents the period of time the toleration (which must be
+                            of effect NoExecute, otherwise this field is ignored) tolerates the taint. By default,
+                            it is not set, which means tolerate the taint forever (do not evict). Zero and
+                            negative values will be treated as 0 (evict immediately) by the system.
+                          format: int64
+                          type: integer
+                        value:
+                          description: |-
+                            Value is the taint value the toleration matches to.
+                            If the operator is Exists, the value should be empty, otherwise just a regular string.
+                          type: string
+                      type: object
+                    type: array
+                type: object
+              deletionProtection:
+                description: DeletionProtection refuses the deletion of the HostedCluster
+                  until it is turned off.
+                type: boolean
+              description:
+                maxLength: 500
+                type: string
+              displayName:
+                description: DisplayName is the name people read.
+                maxLength: 80
+                type: string
+              endpoint:
+                default: {}
+                description: EndpointSpec is where the hosted API server answers.
+                properties:
+                  address:
+                    description: |-
+                      Address is the IP nodes and people use. NodePort: empty means a management node's. LoadBalancer: empty
+                      means the one the load balancer gives.
+                    type: string
+                  allowedCIDRs:
+                    description: 'AllowedCIDRs, for LoadBalancer: the sources that
+                      may reach the API. Empty: any.'
+                    items:
+                      type: string
+                    type: array
+                  hostname:
+                    description: 'Hostname of a Passthrough endpoint. Empty: api.<cluster>.<ingress
+                      domain>.'
+                    type: string
+                  loadBalancerClass:
+                    type: string
+                  port:
+                    description: 'Port, for NodePort. 0: Cloister picks a free one.'
+                    format: int32
+                    maximum: 65535
+                    minimum: 0
+                    type: integer
+                  type:
+                    default: NodePort
+                    description: EndpointType is how the hosted API server is reached.
+                    enum:
+                    - NodePort
+                    - LoadBalancer
+                    - Passthrough
+                    type: string
+                type: object
+              etcd:
+                default: {}
+                description: EtcdSpec is the cluster's own etcd. It is never shared
+                  with another cluster.
+                properties:
+                  replicas:
+                    default: 1
+                    enum:
+                    - 1
+                    - 3
+                    - 5
+                    format: int32
+                    type: integer
+                  resources:
+                    description: ResourceRequirements describes the compute resource
+                      requirements.
+                    properties:
+                      claims:
+                        description: |-
+                          Claims lists the names of resources, defined in spec.resourceClaims,
+                          that are used by this container.
+
+                          This field depends on the
+                          DynamicResourceAllocation feature gate.
+
+                          This field is immutable. It can only be set for containers.
+                        items:
+                          description: ResourceClaim references one entry in PodSpec.ResourceClaims.
+                          properties:
+                            name:
+                              description: |-
+                                Name must match the name of one entry in pod.spec.resourceClaims of
+                                the Pod where this field is used. It makes that resource available
+                                inside a container.
+                              type: string
+                            request:
+                              description: |-
+                                Request is the name chosen for a request in the referenced claim.
+                                If empty, everything from the claim is made available, otherwise
+                                only the result of this request.
+                              type: string
+                          required:
+                          - name
+                          type: object
+                        type: array
+                        x-kubernetes-list-map-keys:
+                        - name
+                        x-kubernetes-list-type: map
+                      limits:
+                        additionalProperties:
+                          anyOf:
+                          - type: integer
+                          - type: string
+                          pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                          x-kubernetes-int-or-string: true
+                        description: |-
+                          Limits describes the maximum amount of compute resources allowed.
+                          More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+                        type: object
+                      requests:
+                        additionalProperties:
+                          anyOf:
+                          - type: integer
+                          - type: string
+                          pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                          x-kubernetes-int-or-string: true
+                        description: |-
+                          Requests describes the minimum amount of compute resources required.
+                          If Requests is omitted for a container, it defaults to Limits if that is explicitly specified,
+                          otherwise to an implementation-defined value. Requests cannot exceed Limits.
+                          More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+                        type: object
+                    type: object
+                  size:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    default: 4Gi
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                  snapshots:
+                    description: SnapshotSpec keeps etcd snapshots on a volume of
+                      the control-plane namespace.
+                    properties:
+                      enabled:
+                        type: boolean
+                      keep:
+                        default: 8
+                        format: int32
+                        maximum: 100
+                        minimum: 1
+                        type: integer
+                      schedule:
+                        default: 0 */6 * * *
+                        type: string
+                      size:
+                        anyOf:
+                        - type: integer
+                        - type: string
+                        default: 5Gi
+                        pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                        x-kubernetes-int-or-string: true
+                      storageClassName:
+                        type: string
+                    type: object
+                  storageClassName:
+                    description: 'StorageClassName of the members'' volumes. Empty:
+                      CloisterConfig''s, else the cluster''s default class.'
+                    type: string
+                type: object
+              infrastructureProvider:
+                description: |-
+                  InfrastructureProvider is the NodeProvider that owns the cluster-wide infrastructure. Empty: Cloister's
+                  own, which runs vm, pod and metal pools side by side. An external one (a Cluster API infrastructure
+                  provider) must be the provider of every pool of the cluster.
+                type: string
+                x-kubernetes-validations:
+                - message: the infrastructure provider cannot change
+                  rule: self == oldSelf
+              isolation:
+                default: {}
+                description: IsolationSpec separates the hosted cluster from this
+                  one and from the other hosted clusters.
+                properties:
+                  allowSharedKernel:
+                    description: AllowSharedKernel accepts pools whose nodes share
+                      this cluster's kernel (the pod provider).
+                    type: boolean
+                  allowedCIDRs:
+                    description: AllowedCIDRs are exceptions to BlockedCIDRs.
+                    items:
+                      type: string
+                    type: array
+                  blockedCIDRs:
+                    description: |-
+                      BlockedCIDRs are more networks the nodes may not reach (the LAN, storage). The management cluster's
+                      own pod, service and node addresses are always blocked.
+                    items:
+                      type: string
+                    type: array
+                  networkPolicies:
+                    default: true
+                    description: 'NetworkPolicies: nodes reach their own API server,
+                      DNS and the internet; nothing else of this cluster.'
+                    type: boolean
+                  quota:
+                    description: Quota caps what the cluster's nodes may take here,
+                      whatever its pools ask for.
+                    properties:
+                      cpu:
+                        anyOf:
+                        - type: integer
+                        - type: string
+                        pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                        x-kubernetes-int-or-string: true
+                      memory:
+                        anyOf:
+                        - type: integer
+                        - type: string
+                        pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                        x-kubernetes-int-or-string: true
+                      nodes:
+                        format: int32
+                        type: integer
+                      storage:
+                        anyOf:
+                        - type: integer
+                        - type: string
+                        pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                        x-kubernetes-int-or-string: true
+                    type: object
+                type: object
+              kubernetesVersion:
+                description: KubernetesVersion of the control plane, as vX.Y.Z. It
+                  moves up one minor at a time and never down.
+                pattern: ^v1\.[0-9]+\.[0-9]+$
+                type: string
+              networking:
+                default:
+                  cni: Calico
+                  dnsDomain: cluster.local
+                  podCIDR: 10.244.0.0/16
+                  serviceCIDR: 10.112.0.0/16
+                description: The CEL rule of NetworkingSpec reads these fields, so
+                  the default spells them out.
+                properties:
+                  cni:
+                    default: Calico
+                    description: CNIType is the pod network of the hosted cluster.
+                    enum:
+                    - Calico
+                    - Flannel
+                    - None
+                    type: string
+                  dnsDomain:
+                    default: cluster.local
+                    type: string
+                  podCIDR:
+                    default: 10.244.0.0/16
+                    type: string
+                  serviceCIDR:
+                    default: 10.112.0.0/16
+                    type: string
+                type: object
+                x-kubernetes-validations:
+                - message: the cluster networks cannot change
+                  rule: self.podCIDR == oldSelf.podCIDR && self.serviceCIDR == oldSelf.serviceCIDR
+                    && self.dnsDomain == oldSelf.dnsDomain
+              paused:
+                description: Paused stops every change to this cluster. What runs
+                  keeps running.
+                type: boolean
+            required:
+            - kubernetesVersion
+            type: object
+          status:
+            description: HostedClusterStatus is what Cloister sees.
+            properties:
+              addons:
+                description: Addons and their state.
+                items:
+                  description: AddonStatus is one thing Cloister runs inside the hosted
+                    cluster.
+                  properties:
+                    message:
+                      type: string
+                    name:
+                      type: string
+                    ready:
+                      type: boolean
+                    version:
+                      type: string
+                  required:
+                  - name
+                  - ready
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+              capacity:
+                additionalProperties:
+                  anyOf:
+                  - type: integer
+                  - type: string
+                  pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                  x-kubernetes-int-or-string: true
+                description: Capacity of the hosted cluster's nodes.
+                type: object
+              certificates:
+                description: 'Certificates of the control plane and etcd: when they
+                  end, never what they hold.'
+                items:
+                  description: CertificateStatus is the lifetime of one certificate.
+                  properties:
+                    message:
+                      type: string
+                    name:
+                      description: Name, as cluster-ca, etcd-ca, etcd-server, apiserver,
+                        front-proxy-client.
+                      type: string
+                    notAfter:
+                      format: date-time
+                      type: string
+                    renewsAt:
+                      description: 'RenewsAt is when it is renewed on its own. Absent:
+                        nobody renews it.'
+                      format: date-time
+                      type: string
+                  required:
+                  - name
+                  - notAfter
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+              conditions:
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              controlPlane:
+                description: ReplicaStatus counts wanted and ready replicas.
+                properties:
+                  desired:
+                    format: int32
+                    type: integer
+                  ready:
+                    format: int32
+                    type: integer
+                type: object
+              controlPlaneNamespace:
+                type: string
+              endpoint:
+                description: Endpoint as https://host:port.
+                type: string
+              etcd:
+                description: EtcdStatus is the datastore's health.
+                properties:
+                  desired:
+                    format: int32
+                    type: integer
+                  lastSnapshot:
+                    description: SnapshotRecord is the last etcd snapshot run.
+                    properties:
+                      message:
+                        type: string
+                      result:
+                        enum:
+                        - Succeeded
+                        - Failed
+                        - Running
+                        type: string
+                      time:
+                        format: date-time
+                        type: string
+                    required:
+                    - result
+                    type: object
+                  ready:
+                    format: int32
+                    type: integer
+                type: object
+              isolation:
+                description: Isolation is the weakest level among the pools.
+                enum:
+                - Machine
+                - VirtualMachine
+                - SharedKernel
+                - External
+                type: string
+              message:
+                description: Message explains the phase in one sentence.
+                type: string
+              nodes:
+                description: Nodes over every pool.
+                properties:
+                  desired:
+                    format: int32
+                    type: integer
+                  ready:
+                    format: int32
+                    type: integer
+                type: object
+              nodesNamespace:
+                type: string
+              observedGeneration:
+                format: int64
+                type: integer
+              phase:
+                description: ClusterPhase is the cluster's state in one word.
+                enum:
+                - Pending
+                - Provisioning
+                - Ready
+                - Upgrading
+                - Degraded
+                - Paused
+                - Deleting
+                - Failed
+                type: string
+              pools:
+                format: int32
+                type: integer
+              version:
+                description: Version the control plane runs now.
+                type: string
+              versionHistory:
+                description: VersionHistory, newest first, at most 10.
+                items:
+                  description: VersionRecord is a version the control plane reached.
+                  properties:
+                    completedAt:
+                      format: date-time
+                      type: string
+                    startedAt:
+                      format: date-time
+                      type: string
+                    version:
+                      type: string
+                  required:
+                  - version
+                  type: object
+                type: array
+            type: object
+        required:
+        - spec
+        type: object
+        x-kubernetes-validations:
+        - message: the name is at most 40 characters
+          rule: size(self.metadata.name) <= 40
+        - message: this name is reserved
+          rule: '!(self.metadata.name in [''system'']) && !self.metadata.name.endsWith(''-nodes'')'
+    served: true
+    storage: true
+    subresources:
+      status: {}

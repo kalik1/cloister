@@ -1,0 +1,195 @@
+package infra
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/utils/ptr"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+)
+
+// podDriver runs nodes as pods in a user namespace of their own.
+type podDriver struct {
+	client client.Client
+	live   client.Reader
+}
+
+// NewPodDriver is the "pod" driver. live reads without a cache (mgr.GetAPIReader()).
+func NewPodDriver(c client.Client, live client.Reader) Driver {
+	return &podDriver{client: c, live: live}
+}
+
+func podWorkload(m Machine) string { return "Pod/" + m.NodesNamespace + "/" + m.Name }
+
+// Ensure makes the pod once and then only looks at it. A pod that was deleted comes back if its disk is a volume;
+// with an emptyDir the node's identity is gone with it, and Cluster API has to replace the machine.
+func (d *podDriver) Ensure(ctx context.Context, m Machine) (State, error) {
+	p, err := parsePodParameters(m.Parameters)
+	if err != nil {
+		return State{}, err
+	}
+	if err := checkName(m); err != nil {
+		return State{}, err
+	}
+	pod := &corev1.Pod{}
+	err = d.live.Get(ctx, client.ObjectKey{Namespace: m.NodesNamespace, Name: m.Name}, pod)
+	if err == nil {
+		st := podState(pod, p.StorageClassName != "")
+		st.Workload = podWorkload(m)
+		if st.Reason != evicted || p.StorageClassName == "" {
+			return st, nil
+		}
+		// The disk is still there: a new pod goes on with it.
+		_, err := remove(ctx, d.client, pod)
+		return st, err
+	}
+	if !apierrors.IsNotFound(err) {
+		return State{}, fmt.Errorf("read the node pod: %w", err)
+	}
+	if ptr.Deref(m.Object.Status.Initialization.Provisioned, false) && p.StorageClassName == "" {
+		return State{Failed: true, Reason: "WorkloadGone", Message: "The node pod was deleted, and its disk with it: the node must be replaced"}, nil
+	}
+	return d.create(ctx, m, p)
+}
+
+func (d *podDriver) create(ctx context.Context, m Machine, p podParameters) (State, error) {
+	if m.Bootstrap == nil {
+		return State{}, invalidf("the machine has no bootstrap data to start a node pod with")
+	}
+	pod, err := buildPod(m, p)
+	if err != nil {
+		return State{}, err
+	}
+	data, err := podBootstrap(m)
+	if err != nil {
+		return State{}, err
+	}
+	secret, err := bootstrapSecret(m, roleNodePod, data)
+	if err != nil {
+		return State{}, err
+	}
+	if _, err := apply(ctx, d.client, secret); err != nil {
+		return State{}, err
+	}
+	if p.StorageClassName != "" {
+		if _, err := apply(ctx, d.client, buildClaim(m, p)); err != nil {
+			return State{}, err
+		}
+	}
+	// Ask first, without making it: an API server that does not know hostUsers drops it in silence, and the pod would
+	// run as root of the host.
+	answer, err := apply(ctx, d.client, pod, client.DryRunAll)
+	if err != nil {
+		return refused(err)
+	}
+	if kept, found := answer.Object["spec"].(map[string]any)["hostUsers"]; !found || kept != false {
+		return State{Failed: true, Reason: "NoUserNamespaces", Message: "This cluster does not support user namespaces (hostUsers: false), and node pods do not run without them. Use virtual machines"}, nil
+	}
+	if _, err := apply(ctx, d.client, pod); err != nil {
+		return refused(err)
+	}
+	return State{Workload: podWorkload(m), Reason: "Creating", Message: "The node pod was made"}, nil
+}
+
+// refused turns an admission answer (Pod Security, a quota) into a state: the namespace may change, so it is tried
+// again, but the person has to read why.
+func refused(err error) (State, error) {
+	if apierrors.IsForbidden(err) || apierrors.IsInvalid(err) {
+		return State{Reason: "Refused", Message: "This cluster refuses the node pod: " + err.Error(), RequeueAfter: 30 * time.Second}, nil
+	}
+	return State{}, err
+}
+
+// Delete removes the pod, its bootstrap data and its volume.
+func (d *podDriver) Delete(ctx context.Context, m Machine) (bool, error) {
+	meta := metav1.ObjectMeta{Namespace: m.NodesNamespace, Name: m.Name}
+	done := true
+	for _, obj := range []client.Object{
+		&corev1.Pod{ObjectMeta: meta},
+		&corev1.PersistentVolumeClaim{ObjectMeta: meta},
+		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: m.NodesNamespace, Name: secretName(m)}},
+	} {
+		gone, err := remove(ctx, d.client, obj)
+		if err != nil {
+			return false, err
+		}
+		done = done && gone
+	}
+	return done, nil
+}
+
+const evicted = "Ended"
+
+// podState reads a node pod. keeps says whether the node's disk outlives the pod.
+func podState(pod *corev1.Pod, keeps bool) State {
+	switch pod.Status.Phase {
+	case corev1.PodFailed, corev1.PodSucceeded:
+		st := State{Reason: evicted, Message: "The node pod ended: " + orUnknown(firstOf(pod.Status.Message, pod.Status.Reason))}
+		if keeps {
+			st.Message += ". A new one takes over its disk"
+		} else {
+			st.Failed = true
+			st.Message += ". Its disk is gone: the node must be replaced"
+		}
+		return st
+	case corev1.PodRunning:
+		if why := containerTrouble(pod.Status.ContainerStatuses); why != "" {
+			return State{Reason: "NotRunning", Message: why}
+		}
+		var ips []string
+		for _, ip := range pod.Status.PodIPs {
+			ips = append(ips, ip.IP)
+		}
+		st := State{Provisioned: true, Addresses: addresses(pod.Name, ips), Message: "The node pod runs on " + pod.Spec.NodeName}
+		if len(st.Addresses) == 0 {
+			return State{Reason: "WaitingForAddress", Message: "The node pod runs and has no address yet"}
+		}
+		return st
+	}
+	why := containerTrouble(pod.Status.InitContainerStatuses)
+	if why == "" {
+		why = containerTrouble(pod.Status.ContainerStatuses)
+	}
+	for _, c := range pod.Status.Conditions {
+		if why == "" && c.Type == corev1.PodScheduled && c.Status == corev1.ConditionFalse {
+			why = "No host takes the node pod: " + c.Message
+		}
+	}
+	if why == "" {
+		why = "The node pod is starting"
+	}
+	return State{Reason: "Starting", Message: why}
+}
+
+// containerTrouble says what keeps a container from running. The init script leaves its reason as the termination
+// message.
+func containerTrouble(all []corev1.ContainerStatus) string {
+	for _, c := range all {
+		if t := c.State.Terminated; t != nil && t.ExitCode != 0 {
+			return fmt.Sprintf("The container %s stopped with status %d: %s", c.Name, t.ExitCode, orUnknown(firstOf(t.Message, t.Reason)))
+		}
+		w := c.State.Waiting
+		if w == nil || w.Reason == "PodInitializing" || w.Reason == "ContainerCreating" {
+			continue
+		}
+		text := firstOf(w.Message, w.Reason)
+		if last := c.LastTerminationState.Terminated; last != nil && last.Message != "" {
+			text = last.Message
+		}
+		return fmt.Sprintf("The container %s does not start (%s): %s", c.Name, w.Reason, text)
+	}
+	return ""
+}
+
+func firstOf(all ...string) string {
+	for _, s := range all {
+		if s != "" {
+			return s
+		}
+	}
+	return ""
+}

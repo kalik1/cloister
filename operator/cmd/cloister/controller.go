@@ -1,0 +1,104 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"os"
+
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/config"
+	"sigs.k8s.io/controller-runtime/pkg/healthz"
+	"sigs.k8s.io/controller-runtime/pkg/log/zap"
+	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
+
+	infrav1 "github.com/kalik1/cloister/operator/api/infrastructure/v1alpha1"
+	v1 "github.com/kalik1/cloister/operator/api/v1alpha1"
+	"github.com/kalik1/cloister/operator/internal/core"
+	"github.com/kalik1/cloister/operator/internal/infra"
+	"github.com/kalik1/cloister/operator/internal/metal"
+)
+
+func init() {
+	commands["controller"] = command{short: "Run the controllers: clusters, node pools, providers and machines", run: runController}
+}
+
+func envOr(name, def string) string {
+	if v := os.Getenv(name); v != "" {
+		return v
+	}
+	return def
+}
+
+func runController(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("cloister controller", flag.ContinueOnError)
+	o := core.Options{Version: version}
+	var metricsAddr, healthAddr, hostedAPI string
+	var leaderElect bool
+	fs.StringVar(&metricsAddr, "metrics-bind-address", ":8080", "address of the metrics; 0 turns them off")
+	fs.StringVar(&healthAddr, "health-probe-bind-address", ":8081", "address of /healthz and /readyz")
+	fs.BoolVar(&leaderElect, "leader-elect", false, "let one of several replicas work at a time")
+	fs.StringVar(&o.SystemNamespace, "namespace", envOr("POD_NAMESPACE", v1.SystemNamespace), "the namespace Cloister runs in")
+	fs.StringVar(&o.ServiceAccount, "service-account", "cloister-controller", "the controller's ServiceAccount, which gets its rights in each cluster's namespaces")
+	fs.StringVar(&hostedAPI, "hosted-api", string(core.HostedAPIService), "way to the hosted API servers: service, or endpoint when the controller runs outside the cluster")
+	fs.IntVar(&o.Concurrency, "concurrency", 4, "clusters and pools worked on at the same time")
+	logs := zap.Options{}
+	logs.BindFlags(fs)
+	config.RegisterFlags(fs) // --kubeconfig
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	o.HostedAPI = core.HostedAPIPath(hostedAPI)
+	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&logs)))
+
+	cfg, err := ctrl.GetConfig()
+	if err != nil {
+		return fmt.Errorf("find the cluster: %w", err)
+	}
+	cfg.QPS, cfg.Burst = 50, 100
+	mgr, err := ctrl.NewManager(cfg, ctrl.Options{
+		Scheme:  controllerScheme(),
+		Metrics: metricsserver.Options{BindAddress: metricsAddr}, HealthProbeBindAddress: healthAddr,
+		LeaderElection: leaderElect, LeaderElectionID: "cloister-controller", LeaderElectionNamespace: o.SystemNamespace,
+		LeaderElectionReleaseOnCancel: true,
+		// Secrets and ConfigMaps are read one by one when needed: a cache would ask for the right to list all of them.
+		Client: client.Options{Cache: &client.CacheOptions{DisableFor: []client.Object{&corev1.Secret{}, &corev1.ConfigMap{}}, Unstructured: true}},
+	})
+	if err != nil {
+		return fmt.Errorf("prepare the controllers: %w", err)
+	}
+	if err := core.SetupWithManager(mgr, o); err != nil {
+		return err
+	}
+	metalOptions := metal.Options{Namespace: o.SystemNamespace}
+	if err := metal.SetupWithManager(mgr, metalOptions); err != nil {
+		return err
+	}
+	if err := infra.SetupWithManager(mgr, infra.Options{Drivers: map[string]infra.Driver{
+		v1.ProviderVM:    infra.NewVMDriver(mgr.GetClient(), mgr.GetAPIReader()),
+		v1.ProviderPod:   infra.NewPodDriver(mgr.GetClient(), mgr.GetAPIReader()),
+		v1.ProviderMetal: metal.NewDriver(mgr.GetClient(), mgr.GetAPIReader(), metalOptions),
+	}}); err != nil {
+		return err
+	}
+	if err := mgr.AddHealthzCheck("ping", healthz.Ping); err != nil {
+		return err
+	}
+	if err := mgr.AddReadyzCheck("ping", healthz.Ping); err != nil {
+		return err
+	}
+	return mgr.Start(ctx)
+}
+
+func controllerScheme() *runtime.Scheme {
+	s := runtime.NewScheme()
+	utilruntime.Must(clientgoscheme.AddToScheme(s))
+	utilruntime.Must(v1.AddToScheme(s))
+	utilruntime.Must(infrav1.AddToScheme(s))
+	return s
+}

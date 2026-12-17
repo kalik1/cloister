@@ -1,0 +1,59 @@
+apiVersion: cloister.magesgate.com/v1alpha1
+kind: NodeProvider
+metadata:
+  name: metal
+spec:
+  displayName: Physical machines
+  description: Each node is a machine of the inventory, started from a USB stick or over the network.
+  icon: mdi:server
+  type: BuiltIn
+  driver: metal
+  isolation:
+    level: Machine
+    summary: Each node is a machine of its own. It shares nothing with this cluster but the network.
+  parametersSchema:
+    type: object
+    additionalProperties: false
+    properties:
+      hostSelector:
+        type: object
+        title: Which machines
+        description: Labels that a machine of the inventory must have. Empty takes any free one.
+        default: {}
+        additionalProperties:
+          type: string
+        x-cloister-widget: hostSelector
+        x-cloister-order: 1
+      minCPUs:
+        type: integer
+        title: At least this many processors
+        description: Machines with fewer are not taken. 0 does not look.
+        default: 0
+        minimum: 0
+        maximum: 4096
+        x-cloister-order: 2
+      minMemory:
+        type: string
+        title: At least this much memory
+        description: Machines with less are not taken. Empty does not look.
+        default: ""
+        pattern: '^([0-9]+(Mi|Gi|Ti|M|G|T))?$'
+        x-cloister-widget: quantity
+        x-cloister-order: 3
+      installDisk:
+        type: string
+        title: Disk to install on
+        description: As /dev/disk/by-id/... Everything on it is erased. Empty takes the machine's own choice.
+        default: ""
+        pattern: '^(/dev/.+)?$'
+        x-cloister-placeholder: /dev/sda
+        x-cloister-advanced: true
+        x-cloister-order: 4
+      sshUser:
+        type: string
+        title: Account for SSH
+        description: The account that gets the pool's SSH keys.
+        default: core
+        pattern: '^[a-z_][-a-z0-9_]{0,31}$'
+        x-cloister-advanced: true
+        x-cloister-order: 5

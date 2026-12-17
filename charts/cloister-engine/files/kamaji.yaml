@@ -1,0 +1,585 @@
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kamaji-system
+  labels:
+    app.kubernetes.io/part-of: cloister-engine
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kamaji-controller-manager
+  labels:
+    helm.sh/chart: kamaji-0.0.0_latest
+    app.kubernetes.io/name: kamaji
+    app.kubernetes.io/instance: kamaji
+    app.kubernetes.io/component: controller-manager
+    app.kubernetes.io/version: 26.12.3-edge
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: cloister-engine
+  namespace: kamaji-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  creationTimestamp: null
+  name: kamaji-manager-role
+  labels:
+    app.kubernetes.io/part-of: cloister-engine
+rules:
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  - secrets
+  - services
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - ''
+  resources:
+  - namespaces
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - batch
+  resources:
+  - jobs
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - watch
+- apiGroups:
+  - gateway.networking.k8s.io
+  resources:
+  - gateways
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - gateway.networking.k8s.io
+  resources:
+  - tlsroutes
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - kamaji.clastix.io
+  resources:
+  - datastores
+  - tenantcontrolplanes
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - kamaji.clastix.io
+  resources:
+  - datastores/finalizers
+  - kubeconfiggenerators/finalizers
+  - tenantcontrolplanes/finalizers
+  verbs:
+  - update
+- apiGroups:
+  - kamaji.clastix.io
+  resources:
+  - datastores/status
+  - kubeconfiggenerators/status
+  - tenantcontrolplanes/status
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - kamaji.clastix.io
+  resources:
+  - kubeconfiggenerators
+  verbs:
+  - create
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - networking.k8s.io
+  resources:
+  - ingresses
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kamaji-metrics-reader
+  labels:
+    app.kubernetes.io/part-of: cloister-engine
+rules:
+- nonResourceURLs:
+  - /metrics
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kamaji-proxy-role
+  labels:
+    app.kubernetes.io/part-of: cloister-engine
+rules:
+- apiGroups:
+  - authentication.k8s.io
+  resources:
+  - tokenreviews
+  verbs:
+  - create
+- apiGroups:
+  - authorization.k8s.io
+  resources:
+  - subjectaccessreviews
+  verbs:
+  - create
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kamaji-manager-rolebinding
+  labels:
+    app.kubernetes.io/part-of: cloister-engine
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: kamaji-manager-role
+subjects:
+- kind: ServiceAccount
+  name: kamaji-controller-manager
+  namespace: kamaji-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kamaji-proxy-rolebinding
+  labels:
+    app.kubernetes.io/part-of: cloister-engine
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: kamaji-proxy-role
+subjects:
+- kind: ServiceAccount
+  name: kamaji-controller-manager
+  namespace: kamaji-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: kamaji-leader-election-role
+  namespace: kamaji-system
+  labels:
+    app.kubernetes.io/part-of: cloister-engine
+rules:
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  verbs:
+  - get
+  - list
+  - watch
+  - create
+  - update
+  - patch
+  - delete
+- apiGroups:
+  - coordination.k8s.io
+  resources:
+  - leases
+  verbs:
+  - get
+  - list
+  - watch
+  - create
+  - update
+  - patch
+  - delete
+- apiGroups:
+  - ''
+  resources:
+  - events
+  verbs:
+  - create
+  - patch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: kamaji-manager-role
+  namespace: kamaji-system
+  labels:
+    app.kubernetes.io/part-of: cloister-engine
+rules:
+- apiGroups:
+  - ''
+  resources:
+  - pods
+  verbs:
+  - list
+- apiGroups:
+  - batch
+  resources:
+  - cronjobs
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: kamaji-manager-rolebinding
+  namespace: kamaji-system
+  labels:
+    app.kubernetes.io/part-of: cloister-engine
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: kamaji-manager-role
+subjects:
+- kind: ServiceAccount
+  name: kamaji-controller-manager
+  namespace: kamaji-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: kamaji-leader-election-rolebinding
+  namespace: kamaji-system
+  labels:
+    app.kubernetes.io/part-of: cloister-engine
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: kamaji-leader-election-role
+subjects:
+- kind: ServiceAccount
+  name: kamaji-controller-manager
+  namespace: kamaji-system
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    helm.sh/chart: kamaji-0.0.0_latest
+    app.kubernetes.io/name: kamaji
+    app.kubernetes.io/instance: kamaji
+    app.kubernetes.io/component: metrics
+    app.kubernetes.io/version: 26.12.3-edge
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: cloister-engine
+  name: kamaji-metrics-service
+  namespace: kamaji-system
+spec:
+  ports:
+  - port: 8080
+    name: metrics
+    protocol: TCP
+    targetPort: metrics
+  selector:
+    app.kubernetes.io/name: kamaji
+    app.kubernetes.io/instance: kamaji
+    app.kubernetes.io/component: controller-manager
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    helm.sh/chart: kamaji-0.0.0_latest
+    app.kubernetes.io/name: kamaji
+    app.kubernetes.io/instance: webhook-service
+    app.kubernetes.io/component: webhook
+    app.kubernetes.io/version: 26.12.3-edge
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: cloister-engine
+  name: kamaji-webhook-service
+  namespace: kamaji-system
+spec:
+  ports:
+  - port: 443
+    protocol: TCP
+    name: webhook-server
+    targetPort: webhook-server
+  selector:
+    app.kubernetes.io/name: kamaji
+    app.kubernetes.io/instance: kamaji
+    app.kubernetes.io/component: controller-manager
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kamaji
+  labels:
+    helm.sh/chart: kamaji-0.0.0_latest
+    app.kubernetes.io/name: kamaji
+    app.kubernetes.io/instance: kamaji
+    app.kubernetes.io/component: controller-manager
+    app.kubernetes.io/version: 26.12.3-edge
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: cloister-engine
+  namespace: kamaji-system
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kamaji
+      app.kubernetes.io/instance: kamaji
+      app.kubernetes.io/component: controller-manager
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kamaji
+        app.kubernetes.io/instance: kamaji
+        app.kubernetes.io/component: controller-manager
+    spec:
+      securityContext:
+        runAsNonRoot: true
+      serviceAccountName: kamaji-controller-manager
+      containers:
+      - args:
+        - manager
+        - --health-probe-bind-address=:8081
+        - --leader-elect
+        - --metrics-bind-address=:8080
+        - --tmp-directory=/tmp/kamaji
+        env:
+        - name: POD_NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
+        - name: SERVICE_ACCOUNT
+          valueFrom:
+            fieldRef:
+              fieldPath: spec.serviceAccountName
+        image: docker.io/clastix/kamaji:26.12.3-edge
+        imagePullPolicy: IfNotPresent
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: healthcheck
+          initialDelaySeconds: 15
+          periodSeconds: 20
+        name: manager
+        ports:
+        - containerPort: 9443
+          name: webhook-server
+          protocol: TCP
+        - containerPort: 8080
+          name: metrics
+          protocol: TCP
+        - containerPort: 8081
+          name: healthcheck
+          protocol: TCP
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: healthcheck
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        resources:
+          limits:
+            cpu: 1
+            memory: 512Mi
+          requests:
+            cpu: 100m
+            memory: 96Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+        volumeMounts:
+        - mountPath: /tmp
+          name: tmp
+        - mountPath: /tmp/k8s-webhook-server/serving-certs
+          name: cert
+          readOnly: true
+      terminationGracePeriodSeconds: 10
+      volumes:
+      - name: tmp
+        emptyDir:
+          medium: Memory
+      - name: cert
+        secret:
+          defaultMode: 420
+          secretName: kamaji-webhook-server-cert
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  labels:
+    helm.sh/chart: kamaji-0.0.0_latest
+    app.kubernetes.io/name: kamaji
+    app.kubernetes.io/instance: kamaji
+    app.kubernetes.io/component: certificate
+    app.kubernetes.io/version: 26.12.3-edge
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: cloister-engine
+  name: kamaji-serving-cert
+  namespace: kamaji-system
+spec:
+  dnsNames:
+  - kamaji-webhook-service.kamaji-system.svc
+  - kamaji-webhook-service.kamaji-system.svc.cluster.local
+  issuerRef:
+    kind: Issuer
+    name: kamaji-selfsigned-issuer
+    group: cert-manager.io
+  secretName: kamaji-webhook-server-cert
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  labels:
+    helm.sh/chart: kamaji-0.0.0_latest
+    app.kubernetes.io/name: kamaji
+    app.kubernetes.io/instance: kamaji
+    app.kubernetes.io/component: issuer
+    app.kubernetes.io/version: 26.12.3-edge
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: cloister-engine
+  name: kamaji-selfsigned-issuer
+  namespace: kamaji-system
+spec:
+  selfSigned: {}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingWebhookConfiguration
+metadata:
+  annotations:
+    cert-manager.io/inject-ca-from: kamaji-system/kamaji-serving-cert
+  labels:
+    helm.sh/chart: kamaji-0.0.0_latest
+    app.kubernetes.io/name: kamaji
+    app.kubernetes.io/instance: mutating-webhook-configuration
+    app.kubernetes.io/component: controller-manager
+    app.kubernetes.io/version: 26.12.3-edge
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: cloister-engine
+  name: kamaji-mutating-webhook-configuration
+webhooks:
+- admissionReviewVersions:
+  - v1
+  clientConfig:
+    service:
+      name: kamaji-webhook-service
+      namespace: kamaji-system
+      path: /mutate-kamaji-clastix-io-v1alpha1-tenantcontrolplane
+  failurePolicy: Fail
+  name: mtenantcontrolplane.kb.io
+  rules:
+  - apiGroups:
+    - kamaji.clastix.io
+    apiVersions:
+    - v1alpha1
+    operations:
+    - CREATE
+    - UPDATE
+    resources:
+    - tenantcontrolplanes
+  sideEffects: None
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  annotations:
+    cert-manager.io/inject-ca-from: kamaji-system/kamaji-serving-cert
+  labels:
+    helm.sh/chart: kamaji-0.0.0_latest
+    app.kubernetes.io/name: kamaji
+    app.kubernetes.io/instance: validating-webhook-configuration
+    app.kubernetes.io/component: controller-manager
+    app.kubernetes.io/version: 26.12.3-edge
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: cloister-engine
+  name: kamaji-validating-webhook-configuration
+webhooks:
+- admissionReviewVersions:
+  - v1
+  clientConfig:
+    service:
+      name: kamaji-webhook-service
+      namespace: kamaji-system
+      path: /telemetry
+  failurePolicy: Ignore
+  name: telemetry.kamaji.clastix.io
+  rules:
+  - apiGroups:
+    - kamaji.clastix.io
+    apiVersions:
+    - v1alpha1
+    operations:
+    - CREATE
+    - UPDATE
+    - DELETE
+    resources:
+    - tenantcontrolplanes
+  sideEffects: None
+- admissionReviewVersions:
+  - v1
+  clientConfig:
+    service:
+      name: kamaji-webhook-service
+      namespace: kamaji-system
+      path: /validate-kamaji-clastix-io-v1alpha1-tenantcontrolplane
+  failurePolicy: Fail
+  name: vtenantcontrolplane.kb.io
+  rules:
+  - apiGroups:
+    - kamaji.clastix.io
+    apiVersions:
+    - v1alpha1
+    operations:
+    - CREATE
+    - UPDATE
+    resources:
+    - tenantcontrolplanes
+  sideEffects: None

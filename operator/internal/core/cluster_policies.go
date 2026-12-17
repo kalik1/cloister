@@ -1,0 +1,251 @@
+package core
+
+import (
+	"context"
+	"slices"
+
+	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/intstr"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	v1 "github.com/kalik1/cloister/operator/api/v1alpha1"
+)
+
+// linkLocal holds the cloud metadata services, and k4all's own.
+const linkLocal = "169.254.0.0/16"
+
+// nsNameLabel is on every namespace, set by the API server.
+const nsNameLabel = "kubernetes.io/metadata.name"
+
+// policyInput is what the network policies are made from.
+type policyInput struct {
+	Cluster    string
+	Spec       v1.HostedClusterSpec
+	Management []string
+	// Endpoint is nil until it is known.
+	Endpoint *endpoint
+	// SystemNamespace is Cloister's.
+	SystemNamespace string
+	// KubernetesAPI are the addresses of this cluster's own API server, for the autoscaler.
+	KubernetesAPI []string
+	// NodePorts the hosted cluster publishes through this cluster.
+	NodePorts []int32
+}
+
+// networkPolicies are every policy of the two namespaces. Everything is closed both ways, then opened one by one.
+func networkPolicies(in policyInput) []*networkingv1.NetworkPolicy {
+	cp, nodes := v1.ControlPlaneNamespace(in.Cluster), v1.NodesNamespace(in.Cluster)
+	out := []*networkingv1.NetworkPolicy{
+		policy(in.Cluster, cp, "default-deny", metav1.LabelSelector{}, []networkingv1.NetworkPolicyIngressRule{}, []networkingv1.NetworkPolicyEgressRule{}),
+		policy(in.Cluster, nodes, "default-deny", metav1.LabelSelector{}, []networkingv1.NetworkPolicyIngressRule{}, []networkingv1.NetworkPolicyEgressRule{}),
+		policy(in.Cluster, cp, "dns", metav1.LabelSelector{}, nil, []networkingv1.NetworkPolicyEgressRule{dnsEgress()}),
+		etcdPolicy(in, cp),
+		policy(in.Cluster, cp, "etcd-snapshot", roleSelector(in.Cluster, roleSnapshot), nil, []networkingv1.NetworkPolicyEgressRule{{
+			To: []networkingv1.NetworkPolicyPeer{podPeer(roleSelector(in.Cluster, roleEtcd))}, Ports: tcpPorts(2379),
+		}}),
+		nodesPolicy(in, nodes),
+	}
+	if in.Endpoint != nil {
+		out = append(out, controlPlanePolicy(in, cp), autoscalerPolicy(in, cp))
+	}
+	return out
+}
+
+func etcdPolicy(in policyInput, ns string) *networkingv1.NetworkPolicy {
+	self := podPeer(roleSelector(in.Cluster, roleEtcd))
+	return policy(in.Cluster, ns, "etcd", roleSelector(in.Cluster, roleEtcd),
+		[]networkingv1.NetworkPolicyIngressRule{
+			{From: []networkingv1.NetworkPolicyPeer{self}, Ports: tcpPorts(2379, 2380)},
+			{From: []networkingv1.NetworkPolicyPeer{
+				podPeer(controlPlaneSelector(in.Cluster)), podPeer(roleSelector(in.Cluster, roleSnapshot)), namespacePeer("kamaji-system"),
+			}, Ports: tcpPorts(2379)},
+		},
+		[]networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{self}, Ports: tcpPorts(2379, 2380)}})
+}
+
+// controlPlanePolicy opens the API server and konnectivity. With NodePort and LoadBalancer their callers come from
+// anywhere, and the API server asks for credentials. With Passthrough everybody comes through Traefik.
+func controlPlanePolicy(in policyInput, ns string) *networkingv1.NetworkPolicy {
+	e := in.Endpoint
+	ports := tcpPorts(e.Port, e.KonnectivityPort)
+	ingress := []networkingv1.NetworkPolicyIngressRule{{Ports: ports}}
+	if e.Type == v1.EndpointPassthrough {
+		ingress = []networkingv1.NetworkPolicyIngressRule{
+			{From: []networkingv1.NetworkPolicyPeer{namespacePeer(v1.NodesNamespace(in.Cluster))}, Ports: ports},
+			{From: []networkingv1.NetworkPolicyPeer{
+				namespacePeer(in.SystemNamespace), namespacePeer("capi-system"), namespacePeer("capi-kubeadm-bootstrap-system"),
+				namespacePeer("kamaji-system"), podPeer(roleSelector(in.Cluster, roleAutoscaler)),
+				{NamespaceSelector: &metav1.LabelSelector{}, PodSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"app.kubernetes.io/name": "traefik"}}},
+			}, Ports: tcpPorts(e.Port)},
+		}
+	}
+	etcd := networkingv1.NetworkPolicyEgressRule{To: []networkingv1.NetworkPolicyPeer{podPeer(roleSelector(in.Cluster, roleEtcd))}, Ports: tcpPorts(2379)}
+	egress := []networkingv1.NetworkPolicyEgressRule{etcd}
+	if in.Spec.ControlPlane.OIDC != nil {
+		// The API server fetches the identity provider's keys. It may be anywhere, also in this cluster.
+		egress = append(egress, networkingv1.NetworkPolicyEgressRule{
+			To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "0.0.0.0/0", Except: []string{linkLocal}}}}, Ports: tcpPorts(oidcPort(in.Spec.ControlPlane.OIDC.IssuerURL)),
+		})
+	}
+	return policy(in.Cluster, ns, "control-plane", controlPlaneSelector(in.Cluster), ingress, egress)
+}
+
+// autoscalerPolicy lets the cluster autoscaler reach the two API servers it works between.
+func autoscalerPolicy(in policyInput, ns string) *networkingv1.NetworkPolicy {
+	var mgmt []networkingv1.NetworkPolicyPeer
+	for _, a := range in.KubernetesAPI {
+		mgmt = append(mgmt, networkingv1.NetworkPolicyPeer{IPBlock: &networkingv1.IPBlock{CIDR: hostCIDR(a)}})
+	}
+	egress := []networkingv1.NetworkPolicyEgressRule{{
+		To: []networkingv1.NetworkPolicyPeer{podPeer(controlPlaneSelector(in.Cluster))}, Ports: tcpPorts(in.Endpoint.Port),
+	}}
+	if len(mgmt) > 0 {
+		egress = append(egress, networkingv1.NetworkPolicyEgressRule{To: mgmt, Ports: tcpPorts(443, 6443)})
+	}
+	return policy(in.Cluster, ns, "autoscaler", roleSelector(in.Cluster, roleAutoscaler), nil, egress)
+}
+
+// nodesPolicy is for every pod of the nodes namespace: there is nothing but nodes, and what prepares their disks.
+func nodesPolicy(in policyInput, ns string) *networkingv1.NetworkPolicy {
+	everyone := podPeer(metav1.LabelSelector{})
+	ingress := []networkingv1.NetworkPolicyIngressRule{{From: []networkingv1.NetworkPolicyPeer{everyone}}}
+	if len(in.NodePorts) > 0 {
+		var ports []networkingv1.NetworkPolicyPort
+		for _, p := range in.NodePorts {
+			for _, proto := range []corev1.Protocol{corev1.ProtocolTCP, corev1.ProtocolUDP} {
+				ports = append(ports, port(proto, p))
+			}
+		}
+		ingress = append(ingress, networkingv1.NetworkPolicyIngressRule{Ports: ports})
+	}
+	egress := []networkingv1.NetworkPolicyEgressRule{
+		{To: []networkingv1.NetworkPolicyPeer{everyone}},
+		dnsEgress(),
+	}
+	if e := in.Endpoint; e != nil {
+		own := []networkingv1.NetworkPolicyPeer{{
+			NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{nsNameLabel: v1.ControlPlaneNamespace(in.Cluster)}},
+			PodSelector:       ptrTo(controlPlaneSelector(in.Cluster)),
+		}}
+		if e.Address != "" {
+			// The published address, for a packet whose destination was not yet rewritten to the pod's.
+			own = append(own, networkingv1.NetworkPolicyPeer{IPBlock: &networkingv1.IPBlock{CIDR: hostCIDR(e.Address)}})
+		}
+		egress = append(egress, networkingv1.NetworkPolicyEgressRule{To: own, Ports: tcpPorts(e.Port, e.KonnectivityPort)})
+	}
+	if in.Spec.Isolation.NetworkPolicies == nil || *in.Spec.Isolation.NetworkPolicies {
+		egress = append(egress, networkingv1.NetworkPolicyEgressRule{To: outside(in)})
+	} else {
+		egress = append(egress, networkingv1.NetworkPolicyEgressRule{})
+	}
+	return policy(in.Cluster, ns, "nodes", metav1.LabelSelector{}, ingress, egress)
+}
+
+// outside is the world without this cluster, link-local addresses and the blocked networks; then the exceptions to
+// the blocked networks, themselves without this cluster. There is no rule for IPv6, so it stays closed.
+func outside(in policyInput) []networkingv1.NetworkPolicyPeer {
+	always, _ := normalizeCIDRs(append(slices.Clone(in.Management), linkLocal))
+	blocked, _ := normalizeCIDRs(append(slices.Clone(always), in.Spec.Isolation.BlockedCIDRs...))
+	const world = "0.0.0.0/0"
+	peers := []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: world, Except: holesIn(world, blocked)}}}
+	allowed, _ := normalizeCIDRs(in.Spec.Isolation.AllowedCIDRs)
+	for _, a := range allowed {
+		peers = append(peers, networkingv1.NetworkPolicyPeer{IPBlock: &networkingv1.IPBlock{CIDR: a, Except: holesIn(a, always)}})
+	}
+	return peers
+}
+
+func dnsEgress() networkingv1.NetworkPolicyEgressRule {
+	return networkingv1.NetworkPolicyEgressRule{
+		To: []networkingv1.NetworkPolicyPeer{{
+			NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{nsNameLabel: "kube-system"}},
+			PodSelector:       &metav1.LabelSelector{MatchLabels: map[string]string{"k8s-app": "kube-dns"}},
+		}},
+		Ports: []networkingv1.NetworkPolicyPort{port(corev1.ProtocolUDP, 53), port(corev1.ProtocolTCP, 53)},
+	}
+}
+
+// policy builds a NetworkPolicy. A nil rule list leaves that direction to the other policies.
+func policy(cluster, ns, name string, sel metav1.LabelSelector, in []networkingv1.NetworkPolicyIngressRule, out []networkingv1.NetworkPolicyEgressRule) *networkingv1.NetworkPolicy {
+	p := &networkingv1.NetworkPolicy{
+		ObjectMeta: metav1.ObjectMeta{Name: "cloister-" + name, Namespace: ns, Labels: clusterLabels(cluster, "")},
+		Spec:       networkingv1.NetworkPolicySpec{PodSelector: sel, Ingress: in, Egress: out},
+	}
+	if in != nil {
+		p.Spec.PolicyTypes = append(p.Spec.PolicyTypes, networkingv1.PolicyTypeIngress)
+	}
+	if out != nil {
+		p.Spec.PolicyTypes = append(p.Spec.PolicyTypes, networkingv1.PolicyTypeEgress)
+	}
+	return p
+}
+
+func roleSelector(cluster, role string) metav1.LabelSelector {
+	return metav1.LabelSelector{MatchLabels: map[string]string{v1.LabelCluster: cluster, v1.LabelRole: role}}
+}
+
+// controlPlaneSelector finds Kamaji's pods by Kamaji's own label.
+func controlPlaneSelector(cluster string) metav1.LabelSelector {
+	return metav1.LabelSelector{MatchLabels: map[string]string{"kamaji.clastix.io/name": tcpName(cluster)}}
+}
+
+func podPeer(s metav1.LabelSelector) networkingv1.NetworkPolicyPeer {
+	return networkingv1.NetworkPolicyPeer{PodSelector: &s}
+}
+
+func namespacePeer(ns string) networkingv1.NetworkPolicyPeer {
+	return networkingv1.NetworkPolicyPeer{NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{nsNameLabel: ns}}}
+}
+
+func port(proto corev1.Protocol, n int32) networkingv1.NetworkPolicyPort {
+	return networkingv1.NetworkPolicyPort{Protocol: &proto, Port: ptrTo(intstr.FromInt32(n))}
+}
+
+func tcpPorts(ns ...int32) []networkingv1.NetworkPolicyPort {
+	var out []networkingv1.NetworkPolicyPort
+	for _, n := range ns {
+		out = append(out, port(corev1.ProtocolTCP, n))
+	}
+	return out
+}
+
+func hostCIDR(addr string) string {
+	p, err := parseCIDR(addr)
+	if err != nil {
+		return addr
+	}
+	return p.String()
+}
+
+func ptrTo[T any](v T) *T { return &v }
+
+// applyPolicies applies them. They exist also with isolation.networkPolicies off: then the nodes may go anywhere,
+// but the control plane stays closed.
+func (r *clusterRun) applyPolicies(ctx context.Context) error {
+	in := policyInput{
+		Cluster: r.hc.Name, Spec: r.hc.Spec, Management: r.platform().ManagementCIDRs, Endpoint: r.endpoint,
+		SystemNamespace: r.Options.SystemNamespace, NodePorts: r.publishedPorts,
+	}
+	var err error
+	if in.KubernetesAPI, err = kubernetesAddresses(ctx, r.Client); err != nil {
+		return err
+	}
+	var objs []client.Object
+	for _, p := range networkPolicies(in) {
+		objs = append(objs, p)
+	}
+	return apply(ctx, r.Client, objs...)
+}
+
+// kubernetesAddresses are the Service and the endpoints of this cluster's own API server.
+func kubernetesAddresses(ctx context.Context, c client.Client) ([]string, error) {
+	svc := &corev1.Service{}
+	if err := c.Get(ctx, client.ObjectKey{Namespace: "default", Name: "kubernetes"}, svc); err != nil {
+		return nil, client.IgnoreNotFound(err)
+	}
+	out := slices.Clone(svc.Spec.ClusterIPs)
+	endpoints, err := endpointAddresses(ctx, c, "default", "kubernetes")
+	return append(out, endpoints...), err
+}

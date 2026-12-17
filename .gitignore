@@ -1,0 +1,12 @@
+# Dependencies and build output
+plugin/node_modules/
+plugin/dist/
+plugin/.eslintcache
+plugin/*.tar.gz
+plugin/*.tar.gz.sha256
+operator/bin/
+operator/cover.out
+# Local agent and editor state
+.claude/
+# Never: credentials of a lab
+*.kubeconfig
