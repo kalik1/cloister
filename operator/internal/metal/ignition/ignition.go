@@ -96,9 +96,6 @@ func (c *Config) AddUnit(name, contents string) {
 	c.unit(Unit{Name: name, Enabled: &on, Contents: contents})
 }
 
-// MaskUnit keeps a unit of the system from ever running.
-func (c *Config) MaskUnit(name string) { c.unit(Unit{Name: name, Mask: true}) }
-
 func (c *Config) unit(u Unit) {
 	if c.Systemd == nil {
 		c.Systemd = &Systemd{}

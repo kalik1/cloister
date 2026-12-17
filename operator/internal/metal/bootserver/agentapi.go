@@ -148,7 +148,7 @@ func (s *server) install(ctx context.Context, h *v1alpha1.Host, _ hostrecord.Rec
 		}
 		return none, err
 	}
-	if err := waiting.Take(ctx, s.Client, h); err != nil {
+	if err := hostrecord.TakeInstall(ctx, s.Client, h, waiting.Task); err != nil {
 		_ = s.changeStatus(ctx, h, func(h *v1alpha1.Host) {
 			hoststate.Failed(h, "Cloister could not hand over the node's bootstrap data.")
 		})

@@ -1,0 +1,139 @@
+{{- if .Values.boot.enabled }}
+{{- $c := dict "root" . "component" "boot" }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: cloister-boot
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+---
+# The Fedora CoreOS images. They can be downloaded again at any time: no backup needed.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: cloister-boot
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with .Values.boot.storage.storageClassName }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.boot.storage.size }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cloister-boot
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+spec:
+  # One: its volume is for one pod, and machines that wait for an answer simply ask again.
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {{- include "cloister.selector" $c | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "cloister.labels" $c | nindent 8 }}
+    spec:
+      serviceAccountName: cloister-boot
+      securityContext: {{- include "cloister.podSecurityContext" . | nindent 8 }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: boot
+          image: {{ include "cloister.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - boot
+            {{- with .Values.boot.extraArgs }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          env:
+            - name: POD_NAMESPACE
+              valueFrom: {fieldRef: {fieldPath: metadata.namespace}}
+            {{- if dig "limits" "memory" "" .Values.boot.resources }}
+            - name: GOMEMLIMIT
+              valueFrom: {resourceFieldRef: {resource: limits.memory}}
+            {{- end }}
+          ports:
+            - {name: https, containerPort: 8443}
+            - {name: http, containerPort: 8080}
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            initialDelaySeconds: 10
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 5
+          resources: {{- toYaml .Values.boot.resources | nindent 12 }}
+          securityContext: {{- include "cloister.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: cloister-boot}
+      {{- with .Values.boot.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.boot.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+# The names of the Service and of its ports are fixed: Cloister builds the address for the machines from them.
+apiVersion: v1
+kind: Service
+metadata:
+  name: cloister-boot
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+  {{- with .Values.boot.service.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.boot.service.type }}
+  {{- with .Values.boot.service.loadBalancerIP }}
+  loadBalancerIP: {{ . }}
+  {{- end }}
+  selector: {{- include "cloister.selector" $c | nindent 4 }}
+  ports:
+    - name: https
+      port: 443
+      targetPort: https
+      {{- with .Values.boot.service.httpsNodePort }}
+      nodePort: {{ . }}
+      {{- end }}
+    # Only for network starts: firmware and iPXE cannot check Cloister's certificate.
+    - name: http
+      port: 80
+      targetPort: http
+      {{- with .Values.boot.service.httpNodePort }}
+      nodePort: {{ . }}
+      {{- end }}
+{{- if .Values.networkPolicies.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: cloister-boot
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "cloister.selector" $c | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    # Physical machines come from any address.
+    - ports: [{protocol: TCP, port: https}, {protocol: TCP, port: http}]
+  egress:
+    - to: [{namespaceSelector: {}}]
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}, {protocol: UDP, port: 5353}, {protocol: TCP, port: 5353}]
+    # This cluster's API server, and Fedora's download servers.
+    - ports: [{protocol: TCP, port: 443}, {protocol: TCP, port: 6443}]
+{{- end }}
+{{- end }}

@@ -71,6 +71,8 @@ def write(src, crds, rest, namespace=None):
             a.append(d)
         else:
             b.append(d)
+    # Sorted: helm 3 and 4 print the same objects in another order. Helm applies them by kind anyway.
+    b.sort(key=lambda d: (d["kind"] != "Namespace", d["kind"], d["metadata"].get("namespace", ""), d["metadata"]["name"]))
     for name, part in ((crds, a), (rest, b)):
         with open(f"{out}/{name}", "w") as f:
             yaml.dump_all(part, f, Dumper=Dumper, explicit_start=True, width=4096, sort_keys=False)

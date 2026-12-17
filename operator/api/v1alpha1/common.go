@@ -22,6 +22,11 @@ const (
 	AnnotationSnapshotNow = "cloister.magesgate.com/snapshot-now"
 	// AnnotationRotateNow on a NodePool replaces every node once; its value is any new string.
 	AnnotationRotateNow = "cloister.magesgate.com/rotate-now"
+	// AnnotationReplaceMachine on a NodePool replaces one node; its value is the Machine's name. The controller checks
+	// that the Machine is the pool's, acts, and removes the annotation: people need no right on Cluster API's Machines.
+	AnnotationReplaceMachine = "cloister.magesgate.com/replace-machine"
+	// AnnotationRemoveMachine on a NodePool removes one node and makes the pool one smaller, in the same way.
+	AnnotationRemoveMachine = "cloister.magesgate.com/remove-machine"
 
 	// SystemNamespace is where Cloister runs, and where Hosts and BootMedia live.
 	SystemNamespace = "cloister-system"

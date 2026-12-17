@@ -14,6 +14,7 @@ import (
 	storagev1 "k8s.io/api/storage/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	utiljson "k8s.io/apimachinery/pkg/util/json"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -126,7 +127,7 @@ func TestVMParameters(t *testing.T) {
 
 func object(gvkObj *unstructured.Unstructured, content string) *unstructured.Unstructured {
 	extra := map[string]any{}
-	if err := json.Unmarshal([]byte(content), &extra); err != nil {
+	if err := utiljson.Unmarshal([]byte(content), &extra); err != nil {
 		panic(err)
 	}
 	for k, v := range extra {

@@ -11,7 +11,7 @@ version=${1:?version} out=${2:?output directory}
 root=$(cd "$(dirname "$0")/../.." && pwd)
 mkdir -p "$out"
 for chart in cloister-engine cloister; do
-  helm package "$root/charts/$chart" --version "$version" --destination "$out" >/dev/null
+  helm package "$root/charts/$chart" --version "$version" --app-version "$version" --destination "$out" >/dev/null
 done
 namespace='---
 apiVersion: v1
@@ -28,6 +28,6 @@ metadata:
 {
   echo "# Cloister ${version} (https://github.com/kalik1/cloister). Apply cloister-engine.yaml first, both with --server-side."
   echo "$namespace"
-  helm template cloister "$out/cloister-${version}.tgz" --namespace cloister-system --kube-version 1.36.0 --set image.tag="$version"
+  helm template cloister "$out/cloister-${version}.tgz" --namespace cloister-system --kube-version 1.36.0
 } > "$out/cloister-cluster.yaml"
 for f in cloister-engine.yaml cloister-cluster.yaml; do echo "$f: $(grep -c '^kind:' "$out/$f") objects"; done

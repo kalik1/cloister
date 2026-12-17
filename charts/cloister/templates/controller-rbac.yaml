@@ -1,0 +1,281 @@
+{{- /* What the controllers of internal/core need.
+
+cloister-controller holds for the whole cluster: Cloister's own objects, read access to what it watches, and what has
+no namespace. No Secret is in it. cloister-controller-namespace holds the rest, Secrets included. The controller binds
+it to itself in the two namespaces of each hosted cluster, and nowhere else: the policy at the end sees to that. */ -}}
+{{- $c := dict "root" . "component" "controller" }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cloister-controller
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+rules:
+  - apiGroups: [cloister.magesgate.com]
+    resources: [cloisterconfigs, hostedclusters, nodepools, nodeproviders]
+    verbs: [get, list, watch, patch, update]
+  # The settings and the built-in providers are made by the controller itself.
+  - apiGroups: [cloister.magesgate.com]
+    resources: [cloisterconfigs, nodeproviders]
+    verbs: [create]
+  - apiGroups: [cloister.magesgate.com]
+    resources: [cloisterconfigs/status, hostedclusters/status, nodepools/status, nodeproviders/status]
+    verbs: [get, patch, update]
+  - apiGroups: [cloister.magesgate.com]
+    resources: [hostedclusters/finalizers, nodepools/finalizers]
+    verbs: [update]
+  # What it watches. The cluster's nodes and Services also tell the platform, and which node ports are free.
+  - apiGroups: [""]
+    resources: [namespaces, nodes, services]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [statefulsets]
+    verbs: [get, list, watch]
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [get, list, watch]
+  - apiGroups: [cluster.x-k8s.io]
+    resources: [clusters, machinedeployments, machines]
+    verbs: [get, list, watch]
+  - apiGroups: [infrastructure.cloister.magesgate.com]
+    resources: [cloistermachines]
+    verbs: [get, list, watch]
+  - apiGroups: [kamaji.clastix.io]
+    resources: [tenantcontrolplanes]
+    verbs: [get, list, watch]
+  # The platform: is the engine there, and what can be offered?
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames: [capi-controller-manager, capi-kubeadm-bootstrap-controller-manager, kamaji, cert-manager]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [kubeadm-config]
+    verbs: [get]
+  # Which network plugin runs here? Its DaemonSet tells.
+  - apiGroups: [apps]
+    resources: [daemonsets]
+    verbs: [list]
+  - apiGroups: [storage.k8s.io]
+    resources: [storageclasses]
+    verbs: [list]
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
+    verbs: [list]
+  - apiGroups: [metallb.io]
+    resources: [ipaddresspools]
+    verbs: [list]
+  - apiGroups: [crd.projectcalico.org]
+    resources: [ippools]
+    verbs: [list]
+  - apiGroups: [k4all.magesgate.com]
+    resources: [clusterconfigs]
+    verbs: [list]
+  # What has no namespace, per hosted cluster. The policy below limits the names.
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [create, patch, delete]
+  - apiGroups: [kamaji.clastix.io]
+    resources: [datastores]
+    verbs: [get, create, patch, delete]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [clusterroles, clusterrolebindings]
+    verbs: [get, create, patch, delete]
+  # It gives itself the two namespaced roles in the namespaces it makes.
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [rolebindings]
+    verbs: [get, create, patch]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [clusterroles]
+    resourceNames: [cloister-controller-namespace, cloister-infra-namespace]
+    verbs: [bind]
+  # Kubernetes lets nobody grant what they do not have: spec.access hands these out, for one cluster each.
+  - apiGroups: [gateway.cloister.magesgate.com]
+    resources: [clusters/proxy]
+    verbs: [get, create, update, patch, delete]
+  - apiGroups: [gateway.cloister.magesgate.com]
+    resources: [clusters/kubeconfig, clusters/viewerkubeconfig, clusters/adminkubeconfig, clusters/jointoken]
+    verbs: [create]
+  - apiGroups: ["", events.k8s.io]
+    resources: [events]
+    verbs: [create, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: cloister-controller
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cloister-controller
+subjects:
+  - kind: ServiceAccount
+    name: cloister-controller
+    namespace: {{ .Release.Namespace }}
+---
+# Kubernetes fills the rules in from every ClusterRole with this label: the one below, and those that an external
+# NodeProvider brings for its own kinds (see examples/providers).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cloister-controller-namespace
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+aggregationRule:
+  clusterRoleSelectors:
+    - matchLabels:
+        cloister.magesgate.com/aggregate-to-controller: "true"
+rules: []
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cloister-controller-namespace-core
+  labels:
+    {{- include "cloister.labels" $c | nindent 4 }}
+    cloister.magesgate.com/aggregate-to-controller: "true"
+rules:
+  # etcd's certificates, the hosted cluster's kubeconfig and CA.
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get, create, patch, delete]
+  # Manifests that the user wants in the hosted cluster.
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [services, persistentvolumeclaims, resourcequotas, limitranges, serviceaccounts]
+    verbs: [get, create, patch, delete]
+  - apiGroups: [apps]
+    resources: [statefulsets, deployments]
+    verbs: [get, create, patch, delete]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: [get, create, patch, delete]
+  - apiGroups: [policy]
+    resources: [poddisruptionbudgets]
+    verbs: [get, create, patch, delete]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [get, create, patch, delete]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [roles, rolebindings]
+    verbs: [get, create, patch, delete]
+  - apiGroups: [kamaji.clastix.io]
+    resources: [tenantcontrolplanes]
+    verbs: [create, patch, delete]
+  - apiGroups: [traefik.io]
+    resources: [ingressroutetcps]
+    verbs: [get, create, patch, delete]
+  - apiGroups: [cluster.x-k8s.io]
+    resources: [clusters, machinedeployments, machinehealthchecks]
+    verbs: [get, create, patch, delete]
+  - apiGroups: [cluster.x-k8s.io]
+    resources: [machinesets]
+    verbs: [get, list]
+  - apiGroups: [bootstrap.cluster.x-k8s.io]
+    resources: [kubeadmconfigtemplates]
+    verbs: [get, list, create, patch, delete]
+  - apiGroups: [infrastructure.cloister.magesgate.com]
+    resources: [cloisterclusters, cloistercontrolplanes]
+    verbs: [get, create, patch]
+  - apiGroups: [infrastructure.cloister.magesgate.com]
+    resources: [cloistermachinetemplates]
+    verbs: [get, list, create, patch, delete]
+  # Only to hand it out: to the people of spec.access, and to the cluster autoscaler.
+  - apiGroups: [cloister.magesgate.com]
+    resources: [nodepools, nodepools/scale]
+    verbs: [create, update, patch, delete]
+  - apiGroups: [cluster.x-k8s.io]
+    resources: [machines]
+    verbs: [update, patch, delete]
+  - apiGroups: [cluster.x-k8s.io]
+    resources: [machinesets, machinepools]
+    verbs: [get, list, watch]
+  - apiGroups: [cluster.x-k8s.io]
+    resources: [machinedeployments/scale]
+    verbs: [get, update, patch]
+  - apiGroups: [infrastructure.cloister.magesgate.com]
+    resources: [cloistermachinetemplates]
+    verbs: [watch]
+  - apiGroups: ["", events.k8s.io]
+    resources: [events]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods, resourcequotas]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+---
+# One of several replicas works at a time.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: cloister-controller
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+rules:
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [create]
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    resourceNames: [cloister-controller]
+    verbs: [get, update, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: cloister-controller
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: cloister-controller
+subjects:
+  - kind: ServiceAccount
+    name: cloister-controller
+    namespace: {{ .Release.Namespace }}
+---
+# RBAC cannot limit names when something is created, nor choose namespaces by prefix. This can: whatever goes wrong
+# in the controller, it touches no namespace, role or datastore but Cloister's.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: cloister-controller-scope
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE, DELETE]
+        resources: [namespaces]
+      - apiGroups: [rbac.authorization.k8s.io]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE, DELETE]
+        resources: [clusterroles, clusterrolebindings, roles, rolebindings]
+      - apiGroups: [kamaji.clastix.io]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE, DELETE]
+        resources: [datastores]
+  matchConditions:
+    - name: the-controller
+      expression: request.userInfo.username == 'system:serviceaccount:{{ .Release.Namespace }}:cloister-controller'
+  variables:
+    - name: place
+      expression: "request.namespace != '' && request.kind.kind != 'Namespace' ? request.namespace : request.name"
+  validations:
+    - expression: variables.place.startsWith('cloister-') && variables.place != '{{ .Release.Namespace }}'
+      messageExpression: "'The Cloister controller may not change ' + request.kind.kind + ' ' + request.name + ': it is not one of a hosted cluster'"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: cloister-controller-scope
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+spec:
+  policyName: cloister-controller-scope
+  validationActions: [Deny]

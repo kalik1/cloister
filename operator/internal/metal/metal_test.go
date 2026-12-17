@@ -17,7 +17,6 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
-	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	infrav1 "github.com/kalik1/cloister/operator/api/infrastructure/v1alpha1"
 	v1alpha1 "github.com/kalik1/cloister/operator/api/v1alpha1"
@@ -182,7 +181,7 @@ func TestDriver(t *testing.T) {
 	if err := c.Status().Update(ctx, h); err != nil {
 		t.Fatal(err)
 	}
-	if err := in.Take(ctx, c, h); err != nil {
+	if err := hostrecord.TakeInstall(ctx, c, h, in.Task); err != nil {
 		t.Fatal(err)
 	}
 	if s, _ = d.Ensure(ctx, node(t, "m1", `{}`)); s.Reason != "Installing" {
@@ -240,21 +239,8 @@ func TestDriverReplacesStaleData(t *testing.T) {
 	if first.Task == second.Task || string(first.Ignition) == string(second.Ignition) {
 		t.Error("the new hostname did not reach the node")
 	}
-	// The API server refuses to delete another version than the one that was read; the fake one here does not look.
-	var asked client.DeleteOptions
-	watched := interceptor.NewClient(c.(client.WithWatch), interceptor.Funcs{Delete: func(_ context.Context, _ client.WithWatch, _ client.Object, o ...client.DeleteOption) error {
-		asked.ApplyOptions(o)
-		return nil
-	}})
-	stored := &corev1.Secret{}
-	if err := c.Get(ctx, client.ObjectKey{Namespace: ns, Name: hostrecord.InstallSecretName("one")}, stored); err != nil {
-		t.Fatal(err)
-	}
-	if err := second.Take(ctx, watched, h); err != nil {
-		t.Fatal(err)
-	}
-	if p := asked.Preconditions; p == nil || p.UID == nil || p.ResourceVersion == nil || *p.ResourceVersion != stored.ResourceVersion {
-		t.Errorf("the data is taken without naming its version: %+v", p)
+	if err := hostrecord.TakeInstall(ctx, c, h, first.Task); !errors.Is(err, hostrecord.ErrTaken) {
+		t.Errorf("data that was replaced must not be taken: %v", err)
 	}
 }
 

@@ -49,7 +49,9 @@ func (r *hostReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 		return ctrl.Result{}, nil
 	}
 	if !h.DeletionTimestamp.IsZero() && h.Status.ClaimedBy == nil {
-		// Its Secrets go with it: they name the Host as their owner.
+		if err := hostrecord.Forget(ctx, r.client, h); err != nil {
+			return ctrl.Result{}, err
+		}
 		return ctrl.Result{}, r.finalizer(ctx, h, controllerutil.RemoveFinalizer)
 	}
 	if h.DeletionTimestamp.IsZero() {

@@ -1,0 +1,129 @@
+{{- /* Bare metal: the rights of the controller, which has them without a boot server too, and those of the boot
+server. Strangers can reach the boot server, so it may read only its own Secrets, each by name: not the passwords of
+baseboard controllers, which are in the same namespace. */ -}}
+{{- $c := dict "root" . "component" "controller" }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cloister-metal
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+rules:
+  # Its watches are for the whole cluster. It changes them in Cloister's own namespace only, with the Role below.
+  - apiGroups: [cloister.magesgate.com]
+    resources: [hosts, bootmedia, cloisterconfigs]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: cloister-metal
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cloister-metal}
+subjects: [{kind: ServiceAccount, name: cloister-controller, namespace: {{ .Release.Namespace }}}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: cloister-metal
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+rules:
+  - apiGroups: [cloister.magesgate.com]
+    resources: [hosts]
+    verbs: [patch, update]
+  - apiGroups: [cloister.magesgate.com]
+    resources: [hosts/status, bootmedia/status]
+    verbs: [patch, update]
+  # The passwords of baseboard controllers (a person chooses the name) and the key that signs download links.
+  - apiGroups: ['']
+    resources: [secrets]
+    verbs: [get, create]
+  # The bootstrap data of nodes that wait for their machine.
+  - apiGroups: ['']
+    resources: [secrets]
+    resourceNames: [cloister-boot-hosts, cloister-boot-installs]
+    verbs: [update]
+  # Where machines reach the boot server.
+  - apiGroups: ['']
+    resources: [services]
+    resourceNames: [cloister-boot]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: cloister-metal
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: cloister-metal}
+subjects: [{kind: ServiceAccount, name: cloister-controller, namespace: {{ .Release.Namespace }}}]
+{{- if .Values.boot.enabled }}
+{{- $b := dict "root" . "component" "boot" }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cloister-boot
+  labels: {{- include "cloister.labels" $b | nindent 4 }}
+rules:
+  - apiGroups: [cloister.magesgate.com]
+    resources: [cloisterconfigs]
+    resourceNames: [cloister]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: cloister-boot
+  labels: {{- include "cloister.labels" $b | nindent 4 }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cloister-boot}
+subjects: [{kind: ServiceAccount, name: cloister-boot, namespace: {{ .Release.Namespace }}}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: cloister-boot
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "cloister.labels" $b | nindent 4 }}
+rules:
+  - apiGroups: [cloister.magesgate.com]
+    resources: [bootmedia]
+    verbs: [get, list]
+  - apiGroups: [cloister.magesgate.com]
+    resources: [bootmedia/status]
+    verbs: [patch]
+  # A machine that enrols becomes a Host.
+  - apiGroups: [cloister.magesgate.com]
+    resources: [hosts]
+    verbs: [get, list, create, patch]
+  - apiGroups: [cloister.magesgate.com]
+    resources: [hosts/status]
+    verbs: [update]
+  - apiGroups: ['']
+    resources: [secrets]
+    resourceNames:
+      - cloister-boot-ca
+      - cloister-boot-serving
+      - cloister-boot-enrolment
+      - cloister-boot-signing
+      - cloister-boot-hosts
+      - cloister-boot-installs
+    verbs: [get, update]
+  # "create" cannot be limited to a name.
+  - apiGroups: ['']
+    resources: [secrets]
+    verbs: [create]
+  - apiGroups: ['']
+    resources: [services]
+    resourceNames: [cloister-boot]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: cloister-boot
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "cloister.labels" $b | nindent 4 }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: cloister-boot}
+subjects: [{kind: ServiceAccount, name: cloister-boot, namespace: {{ .Release.Namespace }}}]
+{{- end }}

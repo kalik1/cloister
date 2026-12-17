@@ -4,27 +4,18 @@
 package hostrecord
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 
-	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	v1alpha1 "github.com/kalik1/cloister/operator/api/v1alpha1"
 	"github.com/kalik1/cloister/operator/internal/metal/protocol"
-)
-
-const (
-	// LabelHost names the Host a Secret belongs to.
-	LabelHost = "cloister.magesgate.com/host"
-
-	recordData   = "record"
-	installData  = "install"
-	ignitionData = "ignition"
 )
 
 // Record is the server's memory of a machine.
@@ -44,110 +35,111 @@ type Install struct {
 	// Disk the pool wants, "" for the host's choice.
 	Disk string `json:"disk,omitempty"`
 	// Ignition of the node, with its join token.
-	Ignition []byte `json:"-"`
-
-	read metav1.Preconditions // the Secret it was read from
+	Ignition []byte `json:"ignition"`
 }
 
-func recordName(host string) string { return "cloister-host-" + host + "-record" }
-
-// InstallSecretName is the Secret with a host's bootstrap data.
-func InstallSecretName(host string) string { return "cloister-host-" + host + "-install" }
+// ErrTaken means that somebody else took or replaced the bootstrap data.
+var ErrTaken = errors.New("the node's bootstrap data was taken or replaced")
 
 // Load reads a host's record. A host without one has an empty record.
 func Load(ctx context.Context, c client.Reader, h *v1alpha1.Host) (Record, error) {
-	r, _, err := load(ctx, c, h)
-	return r, err
+	b, err := records.read(ctx, c, h)
+	if err != nil {
+		return Record{}, err
+	}
+	return parseRecord(h, b)
 }
 
-func load(ctx context.Context, c client.Reader, h *v1alpha1.Host) (Record, *corev1.Secret, error) {
-	s := &corev1.Secret{}
-	err := c.Get(ctx, client.ObjectKey{Namespace: h.Namespace, Name: recordName(h.Name)}, s)
-	if apierrors.IsNotFound(err) {
-		return Record{}, nil, nil
-	}
-	if err != nil {
-		return Record{}, nil, fmt.Errorf("the record of the host %s: %w", h.Name, err)
-	}
+func parseRecord(h *v1alpha1.Host, b []byte) (Record, error) {
 	r := Record{}
-	if err := json.Unmarshal(s.Data[recordData], &r); err != nil {
-		return Record{}, nil, fmt.Errorf("the record of the host %s is damaged: %w", h.Name, err)
+	if b == nil {
+		return r, nil
 	}
-	return r, s, nil
+	if err := json.Unmarshal(b, &r); err != nil {
+		return r, fmt.Errorf("the record of the host %s in the Secret %s is damaged: %w", h.Name, RecordsSecret, err)
+	}
+	return r, nil
 }
 
 // Change reads, changes and writes a host's record.
 func Change(ctx context.Context, c client.Client, h *v1alpha1.Host, change func(*Record)) error {
-	return retry.OnError(retry.DefaultBackoff, func(err error) bool {
-		return apierrors.IsConflict(err) || apierrors.IsAlreadyExists(err)
-	}, func() error {
-		r, s, err := load(ctx, c, h)
+	return records.change(ctx, c, h, func(old []byte) ([]byte, error) {
+		r, err := parseRecord(h, old)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		change(&r)
-		b, err := json.Marshal(r)
-		if err != nil {
-			return err
-		}
-		if s == nil {
-			return c.Create(ctx, secret(h, recordName(h.Name), map[string][]byte{recordData: b}))
-		}
-		s.Data = map[string][]byte{recordData: b}
-		return c.Update(ctx, s)
+		return json.Marshal(r)
 	})
 }
 
 // LoadInstall reads the bootstrap data that waits for a host; nil when there is none.
 func LoadInstall(ctx context.Context, c client.Reader, h *v1alpha1.Host) (*Install, error) {
-	s := &corev1.Secret{}
-	err := c.Get(ctx, client.ObjectKey{Namespace: h.Namespace, Name: InstallSecretName(h.Name)}, s)
-	if apierrors.IsNotFound(err) {
-		return nil, nil
+	b, err := installs.read(ctx, c, h)
+	if err != nil || b == nil {
+		return nil, err
+	}
+	return parseInstall(h, b)
+}
+
+func parseInstall(h *v1alpha1.Host, b []byte) (*Install, error) {
+	in := &Install{}
+	z, err := gzip.NewReader(bytes.NewReader(b))
+	if err == nil {
+		if b, err = io.ReadAll(z); err == nil {
+			err = json.Unmarshal(b, in)
+		}
 	}
 	if err != nil {
-		return nil, fmt.Errorf("the installation of the host %s: %w", h.Name, err)
+		return nil, fmt.Errorf("the installation of the host %s in the Secret %s is damaged: %w", h.Name, InstallsSecret, err)
 	}
-	in := &Install{read: metav1.Preconditions{UID: &s.UID, ResourceVersion: &s.ResourceVersion}}
-	if err := json.Unmarshal(s.Data[installData], in); err != nil {
-		return nil, fmt.Errorf("the installation of the host %s is damaged: %w", h.Name, err)
-	}
-	in.Ignition = s.Data[ignitionData]
 	return in, nil
 }
 
-// SaveInstall leaves bootstrap data for a host.
+// SaveInstall leaves bootstrap data for a host, in place of what waited before.
 func SaveInstall(ctx context.Context, c client.Client, h *v1alpha1.Host, in Install) error {
 	b, err := json.Marshal(in)
 	if err != nil {
 		return err
 	}
-	return c.Create(ctx, secret(h, InstallSecretName(h.Name), map[string][]byte{installData: b, ignitionData: in.Ignition}))
+	// Compressed, a hundred waiting nodes fit in the one Secret.
+	var packed bytes.Buffer
+	z := gzip.NewWriter(&packed)
+	if _, err := z.Write(b); err != nil {
+		return err
+	}
+	if err := z.Close(); err != nil {
+		return err
+	}
+	return installs.change(ctx, c, h, func([]byte) ([]byte, error) { return packed.Bytes(), nil })
+}
+
+// TakeInstall removes the bootstrap data of one task. Of two that try, one gets ErrTaken.
+func TakeInstall(ctx context.Context, c client.Client, h *v1alpha1.Host, task string) error {
+	return installs.change(ctx, c, h, func(old []byte) ([]byte, error) {
+		if old == nil {
+			return nil, ErrTaken
+		}
+		in, err := parseInstall(h, old)
+		if err != nil {
+			return nil, err
+		}
+		if in.Task != task {
+			return nil, ErrTaken
+		}
+		return nil, nil
+	})
 }
 
 // DeleteInstall removes bootstrap data nobody may have any more. It is fine when there is none.
 func DeleteInstall(ctx context.Context, c client.Client, h *v1alpha1.Host) error {
-	return client.IgnoreNotFound(c.Delete(ctx, &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Namespace: h.Namespace, Name: InstallSecretName(h.Name)},
-	}))
+	return installs.change(ctx, c, h, func([]byte) ([]byte, error) { return nil, nil })
 }
 
-// Take removes exactly the data that was read: an error means somebody else took or changed it.
-func (in *Install) Take(ctx context.Context, c client.Client, h *v1alpha1.Host) error {
-	s := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: h.Namespace, Name: InstallSecretName(h.Name)}}
-	return c.Delete(ctx, s, client.Preconditions(in.read))
-}
-
-func secret(h *v1alpha1.Host, name string, data map[string][]byte) *corev1.Secret {
-	return &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{
-			Namespace: h.Namespace, Name: name,
-			Labels: map[string]string{v1alpha1.LabelManaged: v1alpha1.ManagedBy, v1alpha1.LabelRole: "host", LabelHost: h.Name},
-			// The Secrets go with the host.
-			OwnerReferences: []metav1.OwnerReference{{
-				APIVersion: v1alpha1.GroupVersion.String(), Kind: "Host", Name: h.Name, UID: h.UID,
-			}},
-		},
-		Type: corev1.SecretTypeOpaque, Data: data,
+// Forget removes everything about a host that is deleted.
+func Forget(ctx context.Context, c client.Client, h *v1alpha1.Host) error {
+	if err := DeleteInstall(ctx, c, h); err != nil {
+		return err
 	}
+	return records.change(ctx, c, h, func([]byte) ([]byte, error) { return nil, nil })
 }

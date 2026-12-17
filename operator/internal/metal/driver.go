@@ -119,13 +119,8 @@ func (d *driver) prepare(ctx context.Context, m infra.Machine, p parameters, h *
 	if err != nil {
 		return err
 	}
-	if have != nil {
-		if have.Claim == claim && have.Disk == p.InstallDisk && bytes.Equal(have.Ignition, config) {
-			return nil
-		}
-		if err := hostrecord.DeleteInstall(ctx, d.client, h); err != nil {
-			return err
-		}
+	if have != nil && have.Claim == claim && have.Disk == p.InstallDisk && bytes.Equal(have.Ignition, config) {
+		return nil
 	}
 	err = hostrecord.SaveInstall(ctx, d.client, h, hostrecord.Install{Task: rand.Text(), Claim: claim, Disk: p.InstallDisk, Ignition: config})
 	if err != nil {

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 
-	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
@@ -66,8 +65,7 @@ func runController(ctx context.Context, args []string) error {
 		Metrics: metricsserver.Options{BindAddress: metricsAddr}, HealthProbeBindAddress: healthAddr,
 		LeaderElection: leaderElect, LeaderElectionID: "cloister-controller", LeaderElectionNamespace: o.SystemNamespace,
 		LeaderElectionReleaseOnCancel: true,
-		// Secrets and ConfigMaps are read one by one when needed: a cache would ask for the right to list all of them.
-		Client: client.Options{Cache: &client.CacheOptions{DisableFor: []client.Object{&corev1.Secret{}, &corev1.ConfigMap{}}, Unstructured: true}},
+		Client:                        client.Options{Cache: &client.CacheOptions{DisableFor: core.Uncached(), Unstructured: true}},
 	})
 	if err != nil {
 		return fmt.Errorf("prepare the controllers: %w", err)
