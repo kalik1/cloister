@@ -94,8 +94,8 @@ func machine(n int) v1alpha1.HostInventory {
 		SystemUUID: fmt.Sprintf("uuid-%d", n), SerialNumber: "To be filled by O.E.M.", Architecture: "amd64", CPUs: 8,
 		Memory: resource.MustParse("32Gi"), Firmware: "UEFI",
 		Disks: []v1alpha1.HostDisk{
-			{Name: "sda", ByID: "/dev/disk/by-id/ata-A", Size: resource.MustParse("500G"), HasData: true},
-			{Name: "sdb", ByID: "/dev/disk/by-id/ata-B", Size: resource.MustParse("900G")},
+			{Name: "sda", ByID: "/dev/disk/by-id/ata-A", Size: resource.MustParse("500G")},
+			{Name: "sdb", ByID: "/dev/disk/by-id/ata-B", Size: resource.MustParse("900G"), HasData: true},
 		},
 		NICs: []v1alpha1.HostNIC{{Name: "eno1", MAC: fmt.Sprintf("52:54:00:00:00:%02x", n), Addresses: []string{"192.0.2.20"}}},
 	}
