@@ -5,6 +5,7 @@ plugin/.eslintcache
 plugin/*.tar.gz
 plugin/*.tar.gz.sha256
 operator/bin/
+/operator/cloister
 operator/cover.out
 # Local agent and editor state
 .claude/
