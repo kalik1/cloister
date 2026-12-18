@@ -154,3 +154,9 @@ Found by the API group `k4all.magesgate.com`. Cloister then takes: the ingress d
 Cairn does), Traefik for Passthrough, MetalLB for LoadBalancer, TopoLVM/Rook classes for etcd, the KubeVirt feature
 (with a link to turn it on), and links node VMs to Hangar. k4all installs it like its siblings: cluster objects from
 the GitHub Release and the plugin in Headlamp.
+
+MetalLB in layer 2 does not announce from a node that carries `node.kubernetes.io/exclude-from-external-load-balancers`,
+which kubeadm puts on every control-plane node. On a cluster of one node an address is then given but answers only on
+that node and from its pods, not from the network: this holds for the published Services of hosted clusters and for an
+endpoint of type LoadBalancer, as for any other Service. Seen on a k4all of one node (v2.7.5); NodePort and
+Passthrough endpoints are not concerned.

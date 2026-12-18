@@ -922,6 +922,9 @@ spec:
                         format: date-time
                         type: string
                       step:
+                        description: |-
+                          Step is where the restore is, and where it ended when it failed: after Stopping, the cluster stays stopped
+                          until another restore succeeds. It is empty only after a success.
                         enum:
                         - Saving
                         - Checking

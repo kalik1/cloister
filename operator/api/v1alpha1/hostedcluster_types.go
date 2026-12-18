@@ -407,6 +407,8 @@ type RestoreRecord struct {
 	CompletedAt *metav1.Time `json:"completedAt,omitempty"`
 	// +kubebuilder:validation:Enum=Running;Succeeded;Failed
 	Result string `json:"result"`
+	// Step is where the restore is, and where it ended when it failed: after Stopping, the cluster stays stopped
+	// until another restore succeeds. It is empty only after a success.
 	// +optional
 	// +kubebuilder:validation:Enum=Saving;Checking;Stopping;Writing;Starting
 	Step string `json:"step,omitempty"`
