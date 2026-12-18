@@ -39,7 +39,8 @@ type HostSpec struct {
 
 // HostNetwork is a static address. Without it the host uses DHCP.
 type HostNetwork struct {
-	// Interface name or MAC address. Empty: the one that reached Cloister.
+	// Interface name or MAC address. Empty on a Host: the card the machine reached Cloister with (the uplink in
+	// its inventory), or any card when Cloister does not know it. Empty on a BootMedia: any card.
 	// +optional
 	Interface string `json:"interface,omitempty"`
 	// Address with its prefix, as 192.0.2.10/24.
@@ -155,8 +156,12 @@ type HostInventory struct {
 type HostDisk struct {
 	Name string `json:"name"`
 	// +optional
-	ByID string            `json:"byID,omitempty"`
-	Size resource.Quantity `json:"size"`
+	ByID string `json:"byID,omitempty"`
+	// Aliases are the other names of the same disk under /dev/disk/by-id and /dev/disk/by-path. installDisk may
+	// be any of them.
+	// +optional
+	Aliases []string          `json:"aliases,omitempty"`
+	Size    resource.Quantity `json:"size"`
 	// +optional
 	Model string `json:"model,omitempty"`
 	// Kind is NVMe, SSD, HDD or Virtual.
@@ -179,6 +184,9 @@ type HostNIC struct {
 	SpeedMbps int32 `json:"speedMbps,omitempty"`
 	// +optional
 	LinkUp bool `json:"linkUp,omitempty"`
+	// Uplink: the machine reached Cloister through this card.
+	// +optional
+	Uplink bool `json:"uplink,omitempty"`
 }
 
 // Host is a physical machine Cloister can install as a node.

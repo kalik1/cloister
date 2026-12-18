@@ -64,10 +64,17 @@ func ChooseDisk(inventory *v1alpha1.HostInventory, wanted ...string) (v1alpha1.H
 	return v1alpha1.HostDisk{}, fmt.Errorf("the machine has no fixed disk of 20 GB or more")
 }
 
+// findDisk finds the disk people named: by its name of this start, or by any of its lasting names, which
+// "ls -l /dev/disk/by-id" shows several of for one disk.
 func findDisk(disks []v1alpha1.HostDisk, wanted string) (*v1alpha1.HostDisk, error) {
 	for i, d := range disks {
-		if wanted == d.Name || wanted == "/dev/"+d.Name || (d.ByID != "" && strings.TrimPrefix(wanted, "/dev/disk/by-id/") == strings.TrimPrefix(d.ByID, "/dev/disk/by-id/")) {
+		if wanted == d.Name || wanted == "/dev/"+d.Name {
 			return &disks[i], nil
+		}
+		for _, link := range append([]string{d.ByID}, d.Aliases...) {
+			if link != "" && (wanted == link || "/dev/disk/by-id/"+wanted == link) {
+				return &disks[i], nil
+			}
 		}
 	}
 	return nil, fmt.Errorf("the machine has no disk %s", wanted)

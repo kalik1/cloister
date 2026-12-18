@@ -160,6 +160,12 @@ kubectl -n cloister-system patch host host-3b877dbab6 --type=merge -p '{"spec":{
 
 Set before you approve, if you need it: `hostname`, `installDisk`, a fixed address in `network`, and `reservedFor`.
 
+- `installDisk` takes a name from the inventory (`sda`) or any name the disk has under `/dev/disk/by-id` or
+  `/dev/disk/by-path`. Those names stay the same from one start to the next; `sda` may not.
+- A fixed address goes to the network card in `network.interface` (a name or a MAC address). Without it, the address
+  goes to the card the machine reached Cloister with: the inventory marks it as the uplink. On a machine with several
+  cards, name the card if the node must use another one.
+
 ## 4. Put it in a pool
 
 ```yaml

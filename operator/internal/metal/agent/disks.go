@@ -19,7 +19,8 @@ var notDisks = []string{"loop", "ram", "zram", "sr", "dm-", "md", "fd", "nbd", "
 const probeSize = 128 << 10
 
 func (h hardware) disks() []v1alpha1.HostDisk {
-	ids, live := h.diskIDs(), h.liveDisk()
+	ids, aliases := h.diskIDs()
+	live := h.liveDisk()
 	var out []v1alpha1.HostDisk
 	for _, name := range h.list("sys/block") {
 		if name == live || slices.ContainsFunc(notDisks, func(p string) bool { return strings.HasPrefix(name, p) }) {
@@ -35,7 +36,7 @@ func (h hardware) disks() []v1alpha1.HostDisk {
 		}
 		device, _ := filepath.EvalSymlinks(h.path("sys/block", name))
 		out = append(out, v1alpha1.HostDisk{
-			Name: name, ByID: ids[name], Size: *resource.NewQuantity(size, resource.DecimalSI),
+			Name: name, ByID: ids[name], Aliases: aliases[name], Size: *resource.NewQuantity(size, resource.DecimalSI),
 			Model: h.diskModel(name),
 			Kind:  h.diskKind(name),
 			// A stick that calls itself a fixed disk is still on USB.
@@ -93,11 +94,15 @@ func (h hardware) written(disk string) bool {
 	return slices.ContainsFunc(b[:n], func(c byte) bool { return c != 0 })
 }
 
-// diskIDs finds a name for each disk that stays the same when the machine counts its disks in another order.
-func (h hardware) diskIDs() map[string]string {
+// maxAliases is more than any disk has; a machine with thousands of paths to one disk must not fill its Host.
+const maxAliases = 16
+
+// diskIDs finds a name for each disk that stays the same when the machine counts its disks in another order, and
+// the other such names the disk has: people copy any of them from /dev/disk/by-id.
+func (h hardware) diskIDs() (best map[string]string, aliases map[string][]string) {
 	// Names with the model and the serial number first: people know them from the label.
 	order := []string{"nvme-", "ata-", "scsi-", "virtio-", "mmc-", "usb-", "wwn-"}
-	best, out := map[string]int{}, map[string]string{}
+	ranks, out, all := map[string]int{}, map[string]string{}, map[string][]string{}
 	take := func(dir, id string, rank int) {
 		if strings.Contains(id, "-part") {
 			return
@@ -106,9 +111,10 @@ func (h hardware) diskIDs() map[string]string {
 		if err != nil {
 			return
 		}
-		name := filepath.Base(target)
-		if old, ok := best[name]; !ok || rank < old {
-			best[name], out[name] = rank, "/"+dir+"/"+id
+		name, link := filepath.Base(target), "/"+dir+"/"+id
+		all[name] = append(all[name], link)
+		if old, ok := ranks[name]; !ok || rank < old {
+			ranks[name], out[name] = rank, link
 		}
 	}
 	for _, id := range h.list("dev/disk/by-id") {
@@ -121,7 +127,11 @@ func (h hardware) diskIDs() map[string]string {
 	for _, id := range h.list("dev/disk/by-path") {
 		take("dev/disk/by-path", id, len(order)+1)
 	}
-	return out
+	for name, links := range all {
+		links = slices.DeleteFunc(links, func(l string) bool { return l == out[name] })
+		all[name] = links[:min(len(links), maxAliases)]
+	}
+	return out, all
 }
 
 // liveDisk is the disk the live system was started from, empty for a start over the network.

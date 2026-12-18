@@ -9,7 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -51,6 +53,28 @@ func newServerClient(c protocol.AgentConfig) (*serverClient, error) {
 		// The credential goes to the boot server and nowhere else.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}, nil
+}
+
+// localAddress is the address this machine reaches the boot server from, nil when nobody knows. A UDP "connection"
+// sends nothing: the system only chooses the route, and with it the network card.
+func (c *serverClient) localAddress() net.IP {
+	u, err := url.Parse(c.url)
+	if err != nil {
+		return nil
+	}
+	port := u.Port()
+	if port == "" {
+		port = "443"
+	}
+	conn, err := net.DialTimeout("udp", net.JoinHostPort(u.Hostname(), port), 5*time.Second)
+	if err != nil {
+		return nil
+	}
+	defer conn.Close()
+	if a, ok := conn.LocalAddr().(*net.UDPAddr); ok {
+		return a.IP
+	}
+	return nil
 }
 
 func (c *serverClient) post(ctx context.Context, path, bearer string, in, out any) error {

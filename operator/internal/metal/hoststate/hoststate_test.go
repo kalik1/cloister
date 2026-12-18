@@ -123,8 +123,9 @@ func TestChooseDisk(t *testing.T) {
 	gb := func(n int64) resource.Quantity { return *resource.NewQuantity(n*1_000_000_000, resource.DecimalSI) }
 	inventory := &v1alpha1.HostInventory{Disks: []v1alpha1.HostDisk{
 		{Name: "sdb", Size: gb(32), Removable: true},
-		{Name: "sda", ByID: "/dev/disk/by-id/ata-BIG", Size: gb(4000)},
-		{Name: "nvme0n1", ByID: "/dev/disk/by-id/nvme-X", Size: gb(500), HasData: true},
+		{Name: "sda", ByID: "/dev/disk/by-id/ata-BIG", Size: gb(4000),
+			Aliases: []string{"/dev/disk/by-id/wwn-0x5000c500a1b2c3d4", "/dev/disk/by-path/pci-0000:00:1f.2-ata-1"}},
+		{Name: "nvme0n1", ByID: "/dev/disk/by-id/nvme-X", Size: gb(500), HasData: true, Aliases: []string{"/dev/disk/by-id/nvme-eui.0011"}},
 		{Name: "mmcblk0", Size: gb(8)},
 	}}
 	for name, c := range map[string]struct {
@@ -136,6 +137,12 @@ func TestChooseDisk(t *testing.T) {
 		"with data on purpose":           {[]string{"nvme0n1"}, "nvme0n1", ""},
 		"by ID":                          {[]string{"/dev/disk/by-id/ata-BIG"}, "sda", ""},
 		"by path":                        {[]string{"/dev/sda", ""}, "sda", ""},
+		"by another of its IDs":          {[]string{"/dev/disk/by-id/wwn-0x5000c500a1b2c3d4"}, "sda", ""},
+		"by an ID without its directory": {[]string{"wwn-0x5000c500a1b2c3d4"}, "sda", ""},
+		"by where it is plugged in":      {[]string{"/dev/disk/by-path/pci-0000:00:1f.2-ata-1"}, "sda", ""},
+		"two names of one disk":          {[]string{"/dev/disk/by-id/ata-BIG", "/dev/disk/by-id/wwn-0x5000c500a1b2c3d4"}, "sda", ""},
+		"two names of two disks":         {[]string{"/dev/disk/by-id/nvme-eui.0011", "/dev/disk/by-id/wwn-0x5000c500a1b2c3d4"}, "", "different disks"},
+		"an ID no disk has":              {[]string{"/dev/disk/by-id/wwn-0x1"}, "", "no disk"},
 		"by name, removable on purpose":  {[]string{"sdb"}, "sdb", ""},
 		"the same disk twice":            {[]string{"sda", "/dev/disk/by-id/ata-BIG"}, "sda", ""},
 		"host and pool disagree":         {[]string{"sda", "nvme0n1"}, "", "different disks"},

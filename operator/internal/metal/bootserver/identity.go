@@ -15,6 +15,8 @@ import (
 const (
 	maxText  = 128
 	maxItems = 64
+	// maxAliases is more names than one disk has.
+	maxAliases = 16
 )
 
 var (
@@ -61,15 +63,25 @@ func clean(in v1alpha1.HostInventory) v1alpha1.HostInventory {
 		if !diskID.MatchString(d.ByID) {
 			d.ByID = ""
 		}
+		aliases := d.Aliases[:min(len(d.Aliases), maxAliases)]
+		d.Aliases = nil
+		for _, a := range aliases {
+			if diskID.MatchString(a) {
+				d.Aliases = append(d.Aliases, a)
+			}
+		}
 		d.Model, d.Kind = text(d.Model), text(d.Kind)
 		out.Disks = append(out.Disks, d)
 	}
+	uplink := false
 	for _, n := range in.NICs[:min(len(in.NICs), maxItems)] {
 		mac, err := net.ParseMAC(n.MAC)
 		if !deviceName.MatchString(n.Name) || err != nil {
 			continue
 		}
 		n.MAC, n.SpeedMbps = mac.String(), max(n.SpeedMbps, 0)
+		// A machine reaches Cloister through one card.
+		n.Uplink, uplink = n.Uplink && !uplink, uplink || n.Uplink
 		addresses := n.Addresses[:min(len(n.Addresses), 16)]
 		n.Addresses = nil
 		for _, a := range addresses {

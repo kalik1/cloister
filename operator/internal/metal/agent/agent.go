@@ -69,7 +69,7 @@ func Run(ctx context.Context, o Options) error {
 		return err
 	}
 	a := &agent{
-		log: o.Log, server: server, token: config.Token, hw: hardware{root: "/"}, run: execRunner{log: o.Log},
+		log: o.Log, server: server, token: config.Token, hw: hardware{root: "/", local: server.localAddress}, run: execRunner{log: o.Log},
 		screen: screen{path: "/etc/issue.d/30-cloister.issue"}, credentialPath: credentialPath,
 	}
 	a.restore()

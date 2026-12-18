@@ -3,10 +3,12 @@ package agent
 import (
 	"encoding/pem"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,6 +16,46 @@ import (
 )
 
 func newOfflineClient() *http.Client { return &http.Client{Timeout: time.Second} }
+
+// The card that reaches the boot server is the one with the address the system would send from.
+func TestUplink(t *testing.T) {
+	srv := httptest.NewTLSServer(http.NotFoundHandler())
+	defer srv.Close()
+	local := (&serverClient{url: srv.URL}).localAddress()
+	if local == nil || !local.IsLoopback() {
+		t.Fatalf("the address towards a server on this machine: %v", local)
+	}
+	if got := (&serverClient{url: "https://no host/"}).localAddress(); got != nil {
+		t.Errorf("an address that is none gave %v", got)
+	}
+	card := func(addresses ...string) []net.Addr {
+		var out []net.Addr
+		for _, a := range addresses {
+			_, n, err := net.ParseCIDR(a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			n.IP = net.ParseIP(strings.Split(a, "/")[0])
+			out = append(out, n)
+		}
+		return out
+	}
+	for name, c := range map[string]struct {
+		addresses []net.Addr
+		local     net.IP
+		want      bool
+	}{
+		"the card with the address":    {card("192.0.2.7/24", "fe80::1/64"), net.ParseIP("192.0.2.7"), true},
+		"another card of that network": {card("192.0.2.8/24"), net.ParseIP("192.0.2.7"), false},
+		"a card without addresses":     {nil, net.ParseIP("192.0.2.7"), false},
+		"nobody knows the address":     {card("192.0.2.7/24"), nil, false},
+		"IPv6":                         {card("2001:db8::7/64"), net.ParseIP("2001:db8::7"), true},
+	} {
+		if got := holds(c.addresses, c.local); got != c.want {
+			t.Errorf("%s: got %v", name, got)
+		}
+	}
+}
 
 func TestClientBelievesOnlyItsCA(t *testing.T) {
 	asked := 0

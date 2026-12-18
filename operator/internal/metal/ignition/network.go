@@ -10,7 +10,7 @@ import (
 )
 
 // AddNetwork gives the machine a static address, as a NetworkManager profile. An empty interface matches any
-// network card.
+// network card: the caller fills it in when it knows the machine's cards.
 func (c *Config) AddNetwork(n *v1alpha1.HostNetwork) error {
 	if n == nil {
 		return nil

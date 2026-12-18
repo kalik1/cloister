@@ -3,6 +3,7 @@ package bootserver
 import (
 	"encoding/base64"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -407,7 +408,18 @@ func TestClean(t *testing.T) {
 	in.Disks = append(in.Disks, v1alpha1.HostDisk{Name: "../../etc/passwd", Size: resource.MustParse("1T")},
 		v1alpha1.HostDisk{Name: "sdc", ByID: "/dev/disk/by-id/../../sda", Size: resource.MustParse("1T")})
 	in.NICs = append(in.NICs, v1alpha1.HostNIC{Name: "eno2", MAC: "nonsense"})
+	in.Disks[0].Aliases = append([]string{"/dev/disk/by-id/wwn-0x5000", "/dev/disk/by-id/../../etc", "/dev/disk/by-path/pci-0000:00:1f.2-ata-1"},
+		slices.Repeat([]string{"/dev/disk/by-id/more"}, 40)...)
 	out := clean(in)
+	if a := out.Disks[0].Aliases; len(a) != maxAliases-1 || a[0] != "/dev/disk/by-id/wwn-0x5000" || a[1] != "/dev/disk/by-path/pci-0000:00:1f.2-ata-1" {
+		t.Errorf("other names of a disk: %d, %v", len(a), a)
+	}
+	two := machine(1)
+	two.NICs = append(two.NICs, two.NICs[0], two.NICs[0])
+	two.NICs[1].Name, two.NICs[1].Uplink, two.NICs[2].Name, two.NICs[2].Uplink = "eno2", true, "eno3", true
+	if n := clean(two).NICs; len(n) != 3 || n[0].Uplink || !n[1].Uplink || n[2].Uplink {
+		t.Errorf("a machine reaches Cloister through one card: %+v", n)
+	}
 	if strings.ContainsAny(out.Product, "\x1b\x00") || len(out.Product) > maxText || out.Firmware != "" {
 		t.Errorf("text %q, firmware %q", out.Product, out.Firmware)
 	}

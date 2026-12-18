@@ -78,7 +78,7 @@ func unfit(h *v1alpha1.Host, claim v1alpha1.HostClaim, p parameters, now time.Ti
 	if len(validation.IsDNS1123Subdomain(nodeName(h))) > 0 {
 		return "with a hostname that is not valid"
 	}
-	if err := ignition.New().AddNetwork(h.Spec.Network); err != nil {
+	if err := ignition.New().AddNetwork(nodeNetwork(h)); err != nil {
 		return "with network settings that are not valid (" + err.Error() + ")"
 	}
 	return ""

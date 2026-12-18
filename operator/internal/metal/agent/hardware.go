@@ -16,7 +16,11 @@ import (
 )
 
 // hardware reads the machine from /sys and /proc under root.
-type hardware struct{ root string }
+type hardware struct {
+	root string
+	// local is the address this machine reaches the boot server from; nil func or nil address when nobody knows.
+	local func() net.IP
+}
 
 func (h hardware) path(parts ...string) string {
 	return filepath.Join(append([]string{h.root}, parts...)...)
@@ -120,6 +124,10 @@ func (h hardware) memory() int64 {
 
 func (h hardware) nics() []v1alpha1.HostNIC {
 	var out []v1alpha1.HostNIC
+	var local net.IP
+	if h.local != nil {
+		local = h.local()
+	}
 	for _, name := range h.list("sys/class/net") {
 		// Only cards have a device: bridges, loopback and tunnels do not.
 		if _, err := os.Stat(h.path("sys/class/net", name, "device")); err != nil {
@@ -135,6 +143,8 @@ func (h hardware) nics() []v1alpha1.HostNIC {
 		}
 		if i, err := net.InterfaceByName(name); err == nil && i.HardwareAddr.String() == mac {
 			addresses, _ := i.Addrs()
+			// The node's fixed address goes to this card when nobody names another one.
+			n.Uplink = holds(addresses, local)
 			for _, a := range addresses {
 				if ip, ok := a.(*net.IPNet); ok && ip.IP.IsGlobalUnicast() {
 					n.Addresses = append(n.Addresses, ip.IP.String())
@@ -144,6 +154,14 @@ func (h hardware) nics() []v1alpha1.HostNIC {
 		out = append(out, n)
 	}
 	return out
+}
+
+// holds tells whether one of a card's addresses is the given one.
+func holds(addresses []net.Addr, local net.IP) bool {
+	return local != nil && slices.ContainsFunc(addresses, func(a net.Addr) bool {
+		ip, ok := a.(*net.IPNet)
+		return ok && ip.IP.Equal(local)
+	})
 }
 
 // plainDisplays are makers of chips that only show a screen: those of baseboard controllers and of virtual machines.

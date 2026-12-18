@@ -109,8 +109,9 @@ spec:
                   gateway:
                     type: string
                   interface:
-                    description: 'Interface name or MAC address. Empty: the one that
-                      reached Cloister.'
+                    description: |-
+                      Interface name or MAC address. Empty on a Host: the card the machine reached Cloister with (the uplink in
+                      its inventory), or any card when Cloister does not know it. Empty on a BootMedia: any card.
                     type: string
                   vlan:
                     format: int32
@@ -227,6 +228,13 @@ spec:
                     items:
                       description: HostDisk is a disk.
                       properties:
+                        aliases:
+                          description: |-
+                            Aliases are the other names of the same disk under /dev/disk/by-id and /dev/disk/by-path. installDisk may
+                            be any of them.
+                          items:
+                            type: string
+                          type: array
                         byID:
                           type: string
                         hasData:
@@ -285,6 +293,10 @@ spec:
                         speedMbps:
                           format: int32
                           type: integer
+                        uplink:
+                          description: 'Uplink: the machine reached Cloister through
+                            this card.'
+                          type: boolean
                       required:
                       - mac
                       - name

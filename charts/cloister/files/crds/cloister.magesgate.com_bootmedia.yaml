@@ -94,8 +94,9 @@ spec:
                   gateway:
                     type: string
                   interface:
-                    description: 'Interface name or MAC address. Empty: the one that
-                      reached Cloister.'
+                    description: |-
+                      Interface name or MAC address. Empty on a Host: the card the machine reached Cloister with (the uplink in
+                      its inventory), or any card when Cloister does not know it. Empty on a BootMedia: any card.
                     type: string
                   vlan:
                     format: int32

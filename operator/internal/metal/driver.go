@@ -135,7 +135,7 @@ func render(m infra.Machine, p parameters, h *v1alpha1.Host) ([]byte, error) {
 	}
 	name := nodeName(h)
 	return nodeconfig.Render(m.Bootstrap.Replace(m.ProviderID(), name), nodeconfig.Options{
-		KubernetesVersion: m.KubernetesVersion, Hostname: name, Network: h.Spec.Network,
+		KubernetesVersion: m.KubernetesVersion, Hostname: name, Network: nodeNetwork(h),
 		SSHUser: p.SSHUser, SSHAuthorizedKeys: m.SSHAuthorizedKeys,
 	})
 }

@@ -150,6 +150,10 @@ func TestInventory(t *testing.T) {
 	if nvme.ByID != "/dev/disk/by-id/nvme-FAST_123" || !nvme.HasData || nvme.Kind != "NVMe" || nvme.Size.Value() != 500107862016 {
 		t.Errorf("NVMe: %+v", nvme)
 	}
+	// People copy any name of a disk from /dev/disk/by-id: the others are reported too, never a partition's.
+	if !slices.Equal(nvme.Aliases, []string{"/dev/disk/by-id/nvme-eui.0011"}) || len(i.Disks[1].Aliases) != 0 {
+		t.Errorf("other names: %v and %v", nvme.Aliases, i.Disks[1].Aliases)
+	}
 	if !usb.Removable || usb.HasData || usb.ByID != "/dev/disk/by-path/pci-0000:00:1-usb-0" {
 		t.Errorf("USB disk: %+v", usb)
 	}
