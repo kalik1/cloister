@@ -48,6 +48,12 @@ func runController(ctx context.Context, args []string) error {
 	fs.StringVar(&o.ServiceAccount, "service-account", "cloister-controller", "the controller's ServiceAccount, which gets its rights in each cluster's namespaces")
 	fs.StringVar(&hostedAPI, "hosted-api", string(core.HostedAPIService), "way to the hosted API servers: service, or endpoint when the controller runs outside the cluster")
 	fs.IntVar(&o.Concurrency, "concurrency", 4, "clusters and pools worked on at the same time")
+	fs.StringVar(&o.Image, "image", "", "Cloister's own image, which the Jobs of a restore run; without it no snapshot can be restored")
+	fs.StringVar((*string)(&o.ImagePullPolicy), "image-pull-policy", "", "pull policy of --image: Always, IfNotPresent or Never")
+	fs.Func("image-pull-secret", "a pull secret of --image in --namespace; may be given several times", func(name string) error {
+		o.ImagePullSecrets = append(o.ImagePullSecrets, name)
+		return nil
+	})
 	logs := zap.Options{}
 	logs.BindFlags(fs)
 	config.RegisterFlags(fs) // --kubeconfig

@@ -39,8 +39,12 @@ const (
 // withoutSaving, after the file's name, gives up the present state when etcd cannot be asked for it.
 const withoutSaving = "without-saving"
 
-// prepareTimeout ends a restore that cannot even begin. The cluster still runs then.
-const prepareTimeout = 30 * time.Minute
+// prepareTimeout ends a restore that cannot even begin. The cluster still runs then. writeTimeout ends one that
+// stopped the cluster and does not come further: it is long, because the way out is another restore.
+const (
+	prepareTimeout = 30 * time.Minute
+	writeTimeout   = 2 * time.Hour
+)
 
 // annotationMembers, on etcd's StatefulSet, is how many members it was made with: during a restore it has none.
 const annotationMembers = "cloister.magesgate.com/members"
@@ -79,8 +83,12 @@ func (r *clusterRun) restore(ctx context.Context) (held bool, err error) {
 	switch {
 	case rec == nil:
 		return false, nil
-	case rec.Result == resultFailed && scaledDown(etcd):
+	case stoppedByRestore(rec):
+		// Nothing starts it but another restore: a member may be half written, or the members may differ.
 		r.waiting = true
+		if err := r.scaleEtcd(ctx, etcd, 0); err != nil {
+			return true, err
+		}
 		return true, &specError{Field: "etcd.restore", Text: rec.Message}
 	case rec.Result != resultRunning:
 		return false, nil
@@ -90,7 +98,7 @@ func (r *clusterRun) restore(ctx context.Context) (held bool, err error) {
 	r.waiting = true
 	next, err := r.restoreStep(ctx, rec, etcd)
 	if failed := (*restoreError)(nil); errors.As(err, &failed) {
-		return true, r.failRestore(ctx, rec, failed.text)
+		return true, r.failRestore(ctx, rec, etcd, failed.text)
 	}
 	if err != nil || next == "" {
 		return true, err
@@ -102,10 +110,23 @@ func (r *clusterRun) restore(ctx context.Context) (held bool, err error) {
 // restoreMessages say what happens, for the status.
 var restoreMessages = map[string]string{
 	stepSaving:   "Saving the present state. The cluster runs",
-	stepChecking: "Loading the snapshot to check it. The cluster runs",
+	stepChecking: "Checking the snapshot file. The cluster runs",
 	stepStopping: "Stopping the API server and etcd",
 	stepWriting:  "Writing the snapshot to every etcd member. The API server is stopped",
-	stepStarting: "Starting etcd and the API server with the state of the snapshot",
+	stepStarting: "Starting the API server with the state of the snapshot",
+}
+
+// Messages of a step that differ from the usual one.
+const (
+	messageCheckingStopped = "Checking the snapshot file. The cluster is stopped by the restore that failed before"
+	messageStartingEtcd    = "Starting etcd with the state of the snapshot. The API server is stopped"
+	messageComparing       = "Checking that every etcd member holds the same state. The API server is stopped"
+)
+
+// stoppedByRestore: the restore failed after it had stopped the cluster. The record says so, not the state of
+// etcd, which the check at the end starts again.
+func stoppedByRestore(rec *v1.RestoreRecord) bool {
+	return rec != nil && rec.Result == resultFailed && (rec.Step == stepStopping || rec.Step == stepWriting)
 }
 
 // takeRestore turns the annotation into a record in the status, in two rounds: the record first, then the annotation
@@ -131,21 +152,19 @@ func (r *clusterRun) takeRestore(ctx context.Context, ask string, etcd *appsv1.S
 	if err != nil {
 		return err
 	}
-	step := stepSaving
-	if lose || scaledDown(etcd) {
-		step = stepChecking // given up, or already saved or given up by the restore that failed before this one
+	step, message := stepSaving, restoreMessages[stepSaving]
+	if lose {
+		step, message = stepChecking, restoreMessages[stepChecking] // given up
+	}
+	if stoppedByRestore(rec) {
+		step, message = stepChecking, messageCheckingStopped // already saved or given up by the restore that failed before this one
 	}
 	r.hc.Status.Etcd.Restore = &v1.RestoreRecord{
-		Snapshot: file, StartedAt: metav1.Now(), Result: resultRunning, Step: step, WithoutSaving: step == stepChecking, Message: restoreMessages[step],
+		Snapshot: file, StartedAt: metav1.Now(), Result: resultRunning, Step: step, WithoutSaving: step == stepChecking, Message: message,
 	}
 	r.event(corev1.EventTypeNormal, "RestoreStarted", "Restore", "Restoring the snapshot %s", file)
 	return nil
 }
-
-// restoreManyMembers lets a restore begin on an etcd of several members. It stays false until every member starts
-// from the same bytes: members that load the snapshot from a living etcd, one after the other, came up with
-// different revisions on a lab, and such a cluster answers differently from member to member.
-var restoreManyMembers = false
 
 // refuseRestore finds reasons not to begin.
 func (r *clusterRun) refuseRestore(ctx context.Context, file string, lose bool, etcd *appsv1.StatefulSet) error {
@@ -161,9 +180,9 @@ func (r *clusterRun) refuseRestore(ctx context.Context, file string, lose bool, 
 		return err
 	case etcd.Name == "":
 		return &restoreError{text: "the cluster has no etcd yet"}
-	case etcdMembers(etcd) > 1 && !restoreManyMembers:
-		return &restoreError{text: fmt.Sprintf("this version restores a snapshot only into an etcd of one member, and this one has %d. The snapshot files are on the volume %s", etcdMembers(etcd), snapshotName(r.hc.Name))}
-	case !lose && !scaledDown(etcd) && etcd.Status.ReadyReplicas <= etcdMembers(etcd)/2:
+	case r.Options.Image == "":
+		return &restoreError{text: "the controller does not know Cloister's own image, which moves the snapshot to the etcd members: start it with --image"}
+	case !lose && !stoppedByRestore(st.Restore) && etcd.Status.ReadyReplicas <= etcdMembers(etcd)/2:
 		return &restoreError{text: fmt.Sprintf("etcd does not answer, so its present state cannot be saved first. To give that state up, write %q after the name", withoutSaving)}
 	}
 	return nil
@@ -190,24 +209,58 @@ func (r *clusterRun) restoreStep(ctx context.Context, rec *v1.RestoreRecord, etc
 	if err != nil || done {
 		return next, err
 	}
-	if (rec.Step == stepSaving || rec.Step == stepChecking) && time.Since(rec.StartedAt.Time) > prepareTimeout {
-		return "", &restoreError{text: fmt.Sprintf("the step %s did not end within %s: look at the Jobs in the namespace %s", rec.Step, prepareTimeout, r.cpNS())}
+	limit := writeTimeout
+	if rec.Step == stepSaving || rec.Step == stepChecking {
+		limit = prepareTimeout
+	}
+	if time.Since(rec.StartedAt.Time) > limit {
+		return "", &restoreError{text: fmt.Sprintf("the step %s did not end within %s: look at the Jobs and the pods in the namespace %s", rec.Step, limit, r.cpNS())}
 	}
 	return "", nil
 }
 
 // failRestore ends it. Before etcd was stopped the cluster simply goes on. After that it must not start: a member
-// may be half written.
-func (r *clusterRun) failRestore(ctx context.Context, rec *v1.RestoreRecord, why string) error {
+// may be half written, or the members may differ. The step stays in the record: it says how far the restore came.
+func (r *clusterRun) failRestore(ctx context.Context, rec *v1.RestoreRecord, etcd *appsv1.StatefulSet, why string) error {
 	if err := r.removeSource(ctx); err != nil {
 		return err
 	}
+	rec.Result, rec.CompletedAt = resultFailed, ptrTo(metav1.Now())
 	rec.Message = "The snapshot " + rec.Snapshot + " was not restored, and the cluster runs as before: " + why
-	if rec.Step == stepStopping || rec.Step == stepWriting {
-		rec.Message = "The snapshot " + rec.Snapshot + " was not restored, and the cluster is stopped: " + why + ". Ask for this snapshot again, or for another one"
+	if stoppedByRestore(rec) {
+		if err := r.removeRunning(ctx, "-verify"); err != nil {
+			return err
+		}
+		if err := r.scaleEtcd(ctx, etcd, 0); err != nil {
+			return err
+		}
+		rec.Message = "The snapshot " + rec.Snapshot + " was not restored, and the cluster is stopped: " + why + ". " + wayOut(rec.Snapshot, r.hc.Status.Etcd.Snapshots)
 	}
-	rec.Result, rec.Step, rec.CompletedAt = resultFailed, "", ptrTo(metav1.Now())
 	r.event(corev1.EventTypeWarning, "RestoreFailed", "Restore", "%s", rec.Message)
+	return nil
+}
+
+// wayOut tells how a cluster that a failed restore has stopped is started again.
+func wayOut(failed string, files []v1.SnapshotFile) string {
+	text := "Only a restore starts it again: ask for " + failed + " once more"
+	// The newest first: that is the copy of the state this restore, or the failed one before it, began with.
+	for _, f := range files {
+		if strings.HasPrefix(f.Name, beforeRestore+"-") && f.Name != failed {
+			return text + ", or for " + f.Name + ", the newest copy that was saved before a restore, with the same annotation " + v1.AnnotationRestoreSnapshot
+		}
+	}
+	return text + ", or for another snapshot, with the same annotation " + v1.AnnotationRestoreSnapshot
+}
+
+// scaleEtcd changes only the number of pods: the rest of the StatefulSet, with the count it was made with, stays.
+func (r *clusterRun) scaleEtcd(ctx context.Context, etcd *appsv1.StatefulSet, replicas int32) error {
+	if etcd.Name == "" || etcd.Spec.Replicas != nil && *etcd.Spec.Replicas == replicas {
+		return nil
+	}
+	patch := fmt.Sprintf(`{"metadata":{"annotations":{%q:%q}},"spec":{"replicas":%d}}`, annotationMembers, strconv.Itoa(int(etcdMembers(etcd))), replicas)
+	if err := r.Patch(ctx, etcd.DeepCopy(), client.RawPatch("application/merge-patch+json", []byte(patch)), client.FieldOwner(v1.FieldOwner)); err != nil {
+		return fmt.Errorf("set etcd to %d members: %w", replicas, err)
+	}
 	return nil
 }
 
@@ -253,14 +306,20 @@ func (r *clusterRun) suspendSnapshots(ctx context.Context) error {
 	return r.Patch(ctx, cron, client.MergeFrom(old), client.FieldOwner(v1.FieldOwner))
 }
 
-// loadSnapshot starts an etcd of its own from the file. That checks the file before anything is stopped, and gives
-// the members a place to fetch it from: the volume with the snapshots may be on another machine than theirs.
+// loadSnapshot checks the file before anything is stopped, and gives the members a place to fetch it from: the
+// volume with the snapshots may be on another machine than theirs. What is offered is the file itself. An etcd that
+// runs from it would not do: it goes on working (leases end), so that members who ask it one after the other get
+// different states.
 func (r *clusterRun) loadSnapshot(ctx context.Context, rec *v1.RestoreRecord, etcd *appsv1.StatefulSet) (bool, error) {
 	// Also without "Saving" before it.
 	if err := r.suspendSnapshots(ctx); err != nil {
 		return false, err
 	}
 	if err := r.applyEtcdCertificates(ctx); err != nil {
+		return false, err
+	}
+	own, err := r.ownImage(ctx)
+	if err != nil {
 		return false, err
 	}
 	objs := []client.Object{restoreSourceService(r.hc.Name)}
@@ -270,8 +329,8 @@ func (r *clusterRun) loadSnapshot(ctx context.Context, rec *v1.RestoreRecord, et
 	if err := apply(ctx, r.Client, objs...); err != nil {
 		return false, err
 	}
-	job := restoreSourceJob(r.hc, rec, etcd.Spec.Template.Spec.Containers[0].Image)
-	_, err := r.runJob(ctx, job)
+	job := restoreSourceJob(r.hc, rec, etcdImage(etcd), own)
+	_, err = r.runJob(ctx, job)
 	if failed := (*restoreError)(nil); errors.As(err, &failed) {
 		return false, &restoreError{text: fmt.Sprintf("the file is missing or damaged. The log of the Job %s in %s says more", job.Name, job.Namespace)}
 	}
@@ -282,8 +341,11 @@ func (r *clusterRun) loadSnapshot(ctx context.Context, rec *v1.RestoreRecord, et
 	if err := r.Get(ctx, client.ObjectKeyFromObject(job), have); err != nil {
 		return false, client.IgnoreNotFound(err)
 	}
-	return have.Status.Ready != nil && *have.Status.Ready > 0, nil
+	sum, err := r.snapshotSum(ctx, job.Name)
+	return sum != "" && have.Status.Ready != nil && *have.Status.Ready > 0, err
 }
+
+func etcdImage(etcd *appsv1.StatefulSet) string { return etcd.Spec.Template.Spec.Containers[0].Image }
 
 // stopCluster stops what writes to etcd, then etcd. Cluster API is paused before: without an API server it would
 // take every node for a broken one.
@@ -309,32 +371,92 @@ func (r *clusterRun) stopCluster(ctx context.Context, etcd *appsv1.StatefulSet) 
 	r.condition(v1.ConditionEtcdReady, false, "Restoring", "Stopped, to restore a snapshot")
 	r.hc.Status.Etcd.Ready = 0
 	if !scaledDown(etcd) {
-		// Only the number: the rest of the StatefulSet, with the count it was made with, stays.
-		patch := fmt.Sprintf(`{"metadata":{"annotations":{%q:%q}},"spec":{"replicas":0}}`, annotationMembers, strconv.Itoa(int(etcdMembers(etcd))))
-		return false, r.Patch(ctx, etcd.DeepCopy(), client.RawPatch("application/merge-patch+json", []byte(patch)), client.FieldOwner(v1.FieldOwner))
+		return false, r.scaleEtcd(ctx, etcd, 0)
 	}
-	return etcd.Status.ObservedGeneration >= etcd.Generation && etcd.Status.Replicas == 0, nil
+	return etcdStopped(etcd), nil
 }
 
-// writeMembers gives every member the same state under its own name.
+// etcdStopped: no pod of etcd is left that could have a member's data open.
+func etcdStopped(etcd *appsv1.StatefulSet) bool {
+	return scaledDown(etcd) && etcd.Status.ObservedGeneration >= etcd.Generation && etcd.Status.Replicas == 0
+}
+
+// writeMembers gives every member the same state under its own name, starts etcd, and lets the restore go on only
+// when the members say that they hold the same.
 func (r *clusterRun) writeMembers(ctx context.Context, rec *v1.RestoreRecord, etcd *appsv1.StatefulSet) (bool, error) {
-	all := true
-	for i := range int(etcdMembers(etcd)) {
-		done, err := r.runJob(ctx, restoreMemberJob(r.hc, rec, etcd.Spec.Template.Spec.Containers[0].Image, i, etcdMembers(etcd)))
-		if err != nil {
-			return false, err
-		}
-		all = all && done
+	members := etcdMembers(etcd)
+	written, err := r.writeJobs(ctx, rec, etcd, members)
+	if err != nil || !written {
+		return false, err
 	}
-	if !all {
+	if err := r.removeSource(ctx); err != nil {
+		return false, err
+	}
+	if scaledDown(etcd) {
+		rec.Message = messageStartingEtcd
+		return false, r.scaleEtcd(ctx, etcd, members)
+	}
+	if etcd.Status.ObservedGeneration < etcd.Generation || etcd.Status.ReadyReplicas < members {
+		rec.Message = messageStartingEtcd
 		return false, nil
+	}
+	rec.Message = messageComparing
+	same, err := r.membersAgree(ctx, restoreVerifyJob(r.hc, rec, etcdImage(etcd), members), members)
+	if err != nil || !same {
+		return false, err
 	}
 	// What this controller knows about the inside is no longer true.
 	r.addons.forget(r.hc.Name)
-	if _, err := deleteAndCheck(ctx, r.Client, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: autoscalerName(r.hc.Name), Namespace: r.cpNS()}}); err != nil {
+	_, err = deleteAndCheck(ctx, r.Client, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: autoscalerName(r.hc.Name), Namespace: r.cpNS()}})
+	return err == nil, err
+}
+
+// writeJobs runs one Job for every member and says when all have ended well. A Job is only ever started while etcd
+// is stopped: one that wrote under a running member would destroy it.
+func (r *clusterRun) writeJobs(ctx context.Context, rec *v1.RestoreRecord, etcd *appsv1.StatefulSet, members int32) (bool, error) {
+	var missing []int
+	written := true
+	for i := range int(members) {
+		job := &batchv1.Job{}
+		err := r.Get(ctx, client.ObjectKey{Namespace: r.cpNS(), Name: restoreMemberJobName(r.hc.Name, rec, i)}, job)
+		if absent(err) {
+			missing = append(missing, i)
+			continue
+		}
+		if err != nil {
+			return false, err
+		}
+		switch state := snapshotRecord(job); state.Result {
+		case resultFailed:
+			return false, &restoreError{text: fmt.Sprintf("an etcd member was not written (%s)", state.Message)}
+		case resultRunning:
+			written = false
+		}
+	}
+	if len(missing) == 0 {
+		return written, nil
+	}
+	if !etcdStopped(etcd) {
+		if scaledDown(etcd) {
+			return false, nil // its last pods are still going
+		}
+		return false, &restoreError{text: fmt.Sprintf("the Job %s is gone while etcd runs, so nobody knows what that member holds", restoreMemberJobName(r.hc.Name, rec, missing[0]))}
+	}
+	sum, err := r.snapshotSum(ctx, restoreName(r.hc.Name, rec)+"-source")
+	if err != nil || sum == "" {
 		return false, err
 	}
-	return true, r.removeSource(ctx)
+	own, err := r.ownImage(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, i := range missing {
+		job := restoreMemberJob(r.hc, rec, etcdImage(etcd), own, sum, i, members)
+		if err := r.Create(ctx, job); err != nil && !apierrors.IsAlreadyExists(err) {
+			return false, err
+		}
+	}
+	return false, nil
 }
 
 // runJob starts a Job once and says whether it has succeeded.
@@ -359,23 +481,54 @@ func (r *clusterRun) runJob(ctx context.Context, job *batchv1.Job) (done bool, e
 	return false, nil
 }
 
-// removeSource removes the temporary etcd. Jobs that have ended stay a day, for who wants to read their logs.
+// removeSource removes what offered the snapshot and the copies of the pull secrets. Jobs that have ended stay a
+// day, for who wants to read their logs.
 func (r *clusterRun) removeSource(ctx context.Context) error {
 	objs := []client.Object{restoreSourceService(r.hc.Name)}
-	job := &batchv1.Job{}
-	err := r.Get(ctx, client.ObjectKey{Namespace: r.cpNS(), Name: restoreName(r.hc.Name, r.hc.Status.Etcd.Restore) + "-source"}, job)
-	if client.IgnoreNotFound(err) != nil {
-		return err
-	}
-	if err == nil && snapshotRecord(job).Result == resultRunning {
-		objs = append(objs, job)
+	for _, name := range r.Options.ImagePullSecrets {
+		objs = append(objs, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: pullSecretName(r.hc.Name, name), Namespace: r.cpNS()}})
 	}
 	for _, o := range objs {
 		if _, err := deleteAndCheck(ctx, r.Client, o); err != nil {
 			return err
 		}
 	}
-	return nil
+	return r.removeRunning(ctx, "-source")
+}
+
+// removeRunning removes a Job of the present restore unless it has ended.
+func (r *clusterRun) removeRunning(ctx context.Context, suffix string) error {
+	job := &batchv1.Job{}
+	err := r.Get(ctx, client.ObjectKey{Namespace: r.cpNS(), Name: restoreName(r.hc.Name, r.hc.Status.Etcd.Restore) + suffix}, job)
+	if err != nil || snapshotRecord(job).Result != resultRunning {
+		return client.IgnoreNotFound(err)
+	}
+	_, err = deleteAndCheck(ctx, r.Client, job)
+	return err
+}
+
+// pullSecretName is the copy of one of the controller's pull secrets in a cluster's namespace.
+func pullSecretName(cluster, name string) string { return cluster + "-pull-" + name }
+
+// ownImage is Cloister's image for the Jobs of a restore. They run in the cluster's namespace, where the pull
+// secrets of the controller are not: they are copied for the time of the restore.
+func (r *clusterRun) ownImage(ctx context.Context) (ownImage, error) {
+	own := ownImage{Name: r.Options.Image, Policy: r.Options.ImagePullPolicy}
+	for _, name := range r.Options.ImagePullSecrets {
+		from := &corev1.Secret{}
+		if err := r.Get(ctx, client.ObjectKey{Namespace: r.Options.SystemNamespace, Name: name}, from); err != nil {
+			return own, fmt.Errorf("read the pull secret %s of Cloister's image in %s: %w", name, r.Options.SystemNamespace, err)
+		}
+		copied := &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{Name: pullSecretName(r.hc.Name, name), Namespace: r.cpNS(), Labels: clusterLabels(r.hc.Name, roleRestore)},
+			Type:       from.Type, Data: from.Data,
+		}
+		if err := apply(ctx, r.Client, copied); err != nil {
+			return own, err
+		}
+		own.Secrets = append(own.Secrets, corev1.LocalObjectReference{Name: copied.Name})
+	}
+	return own, nil
 }
 
 // dropAnnotation removes a request that was read. The status of this round stays: the answer brings back the old one.

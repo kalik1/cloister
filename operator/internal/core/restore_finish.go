@@ -38,8 +38,17 @@ func (r *clusterRun) finishRestore(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	nodes := &corev1.NodeList{}
-	if err := hosted.List(ctx, nodes); err != nil {
+	// Page by page, and only the names and what Cluster API wrote on them: the list of a large cluster is not kept.
+	var nodes []corev1.Node
+	err = eachPage(ctx, hosted, &corev1.NodeList{}, func(page *corev1.NodeList) error {
+		for _, n := range page.Items {
+			nodes = append(nodes, corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: n.Name, Annotations: map[string]string{
+				annotationNodeMachine: n.Annotations[annotationNodeMachine], annotationNodeNamespace: n.Annotations[annotationNodeNamespace],
+			}}})
+		}
+		return nil
+	})
+	if err != nil {
 		r.waiting = true // workInside has put the reason in a condition
 		return nil
 	}
@@ -47,7 +56,7 @@ func (r *clusterRun) finishRestore(ctx context.Context) error {
 	if err := r.List(ctx, machines, client.InNamespace(r.cpNS())); err != nil {
 		return err
 	}
-	lost, ghosts := compareNodes(r.cpNS(), machines.Items, nodes.Items)
+	lost, ghosts := compareNodes(r.cpNS(), machines.Items, nodes)
 	for _, n := range ghosts {
 		if err := hosted.Delete(ctx, n); client.IgnoreNotFound(err) != nil {
 			return fmt.Errorf("remove the Node %s, whose machine is gone: %w", n.Name, err)

@@ -56,7 +56,11 @@ func runSnapshot(ctx context.Context, args []string) error {
 		}
 		ctx, cancel := context.WithTimeout(ctx, *timeout)
 		defer cancel()
-		return transfer.Fetch(ctx, *url, *file, *sum, t, 3*time.Second)
+		if err := transfer.Fetch(ctx, *url, *file, *sum, t, 3*time.Second); err != nil {
+			return err
+		}
+		fmt.Printf("fetched %s: its SHA-256 is %s, as expected\n", *file, *sum)
+		return nil
 	}
 	return fmt.Errorf("there is no %q: use sum, serve or fetch", args[0])
 }

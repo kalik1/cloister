@@ -33,6 +33,8 @@ type ClusterReconciler struct {
 	client.Client
 	Options Options
 	Events  events.EventRecorder
+	// Logs reads the answer of the check that ends a restore.
+	Logs LogReader
 
 	clients hostedClients
 	addons  addonMemory

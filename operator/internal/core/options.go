@@ -6,6 +6,7 @@ package core
 import (
 	"fmt"
 
+	corev1 "k8s.io/api/core/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 )
 
@@ -21,6 +22,13 @@ type Options struct {
 	HostedAPI HostedAPIPath
 	// Concurrency is how many clusters and pools are worked on at the same time.
 	Concurrency int
+	// Image is Cloister's own image. The Jobs of a restore run it to move a snapshot to the etcd members. Without it
+	// a restore is refused.
+	Image string
+	// ImagePullPolicy and ImagePullSecrets of Image, as the controller itself has them. The secrets are in
+	// SystemNamespace.
+	ImagePullPolicy  corev1.PullPolicy
+	ImagePullSecrets []string
 }
 
 // HostedAPIPath is the way to a hosted API server.
@@ -44,6 +52,11 @@ func (o *Options) Validate() error {
 	if o.SystemNamespace == "" || o.ServiceAccount == "" {
 		return fmt.Errorf("the system namespace and the service account must be set")
 	}
+	switch o.ImagePullPolicy {
+	case "", corev1.PullAlways, corev1.PullIfNotPresent, corev1.PullNever:
+	default:
+		return fmt.Errorf("image pull policy %q is not known: use Always, IfNotPresent or Never", o.ImagePullPolicy)
+	}
 	return nil
 }
 
@@ -53,13 +66,17 @@ func SetupWithManager(mgr ctrl.Manager, o Options) error {
 		return err
 	}
 	events := mgr.GetEventRecorder("cloister")
+	logs, err := NewLogReader(mgr.GetConfig())
+	if err != nil {
+		return fmt.Errorf("prepare the reading of logs: %w", err)
+	}
 	if err := (&ConfigReconciler{Client: mgr.GetClient(), Options: o}).setup(mgr); err != nil {
 		return fmt.Errorf("CloisterConfig controller: %w", err)
 	}
 	if err := (&ProviderReconciler{Client: mgr.GetClient()}).setup(mgr); err != nil {
 		return fmt.Errorf("NodeProvider controller: %w", err)
 	}
-	if err := (&ClusterReconciler{Client: mgr.GetClient(), Options: o, Events: events}).setup(mgr); err != nil {
+	if err := (&ClusterReconciler{Client: mgr.GetClient(), Options: o, Events: events, Logs: logs}).setup(mgr); err != nil {
 		return fmt.Errorf("HostedCluster controller: %w", err)
 	}
 	if err := (&PoolReconciler{Client: mgr.GetClient(), Options: o, Events: events}).setup(mgr); err != nil {

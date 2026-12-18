@@ -253,6 +253,16 @@ func etcdArgs(cluster string, replicas int32, size resource.Quantity) []string {
 		"--peer-cert-file=/etc/etcd/peer/tls.crt",
 		"--peer-key-file=/etc/etcd/peer/tls.key",
 		fmt.Sprintf("--quota-backend-bytes=%d", etcdQuota(size)),
+		// Five times etcd's own values. On a disk that stops for a second or two (one disk under many machines, a busy
+		// node) the members missed heartbeats and voted for a new leader again and again; such a stop now passes.
+		// The price: when the leader is really lost, the others notice after 5 to 10 seconds, not after 1 to 2.
+		"--heartbeat-interval=500",
+		"--election-timeout=5000",
+		// The API server waits for these notices to know that what it has read is up to date. kubeadm sets the same.
+		"--watch-progress-notify-interval=5s",
+		// A member whose data differs from the others' refuses to start, and the members compare a hash whenever old
+		// revisions are compacted: an etcd that answers differently from member to member must not go unnoticed.
+		"--feature-gates=InitialCorruptCheck=true,CompactHashCheck=true",
 	}
 }
 

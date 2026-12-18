@@ -60,7 +60,8 @@ func etcdPolicy(in policyInput, ns string) *networkingv1.NetworkPolicy {
 		[]networkingv1.NetworkPolicyIngressRule{
 			{From: []networkingv1.NetworkPolicyPeer{self}, Ports: tcpPorts(2379, 2380)},
 			{From: []networkingv1.NetworkPolicyPeer{
-				podPeer(controlPlaneSelector(in.Cluster)), podPeer(roleSelector(in.Cluster, roleSnapshot)), namespacePeer("kamaji-system"),
+				podPeer(controlPlaneSelector(in.Cluster)), podPeer(roleSelector(in.Cluster, roleSnapshot)),
+				podPeer(roleSelector(in.Cluster, roleRestoreVerify)), namespacePeer("kamaji-system"),
 			}, Ports: tcpPorts(2379)},
 		},
 		[]networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{self}, Ports: tcpPorts(2379, 2380)}})

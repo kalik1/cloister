@@ -102,6 +102,17 @@ func controlPlane(hc *v1.HostedCluster, e *endpoint, ver string, managementCIDRs
 	return u, nil
 }
 
+// controlPlaneProbes are the probes of the API server, the controller manager and the scheduler, with the values
+// kubeadm uses. Kamaji's own give an answer one second and restart the container after three failures: on a machine
+// whose disk stops for a second or two, every replica fails them at the same moment and all are restarted together,
+// which takes the API away for most of a minute.
+func controlPlaneProbes() map[string]any {
+	probe := func(period, failures int64) map[string]any {
+		return map[string]any{"timeoutSeconds": int64(15), "periodSeconds": period, "failureThreshold": failures}
+	}
+	return map[string]any{"startup": probe(10, 24), "liveness": probe(10, 8), "readiness": probe(5, 3)}
+}
+
 func controlPlaneDeployment(hc *v1.HostedCluster) (map[string]any, error) {
 	cp := hc.Spec.ControlPlane
 	d := map[string]any{
@@ -111,6 +122,7 @@ func controlPlaneDeployment(hc *v1.HostedCluster) (map[string]any, error) {
 		// Otherwise the token of the namespace's default account would be mounted.
 		"automountServiceAccountToken": false,
 		"podAdditionalMetadata":        map[string]any{"labels": anyMap(clusterLabels(hc.Name, roleControlPlane))},
+		"probes":                       controlPlaneProbes(),
 		"extraArgs": map[string]any{
 			"apiServer":         anySlice(apiServerArgs(cp)),
 			"controllerManager": anySlice(append([]string{"--profiling=false"}, cp.ControllerManager.ExtraArgs...)),

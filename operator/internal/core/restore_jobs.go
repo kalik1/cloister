@@ -12,6 +12,16 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 
 	v1 "github.com/kalik1/cloister/operator/api/v1alpha1"
+	"github.com/kalik1/cloister/operator/internal/core/transfer"
+)
+
+// restorePort is where the snapshot file is offered during a restore.
+const restorePort = 8443
+
+// Containers whose words the controller reads.
+const (
+	containerSum    = "sum"
+	containerHashes = "hashes"
 )
 
 // restoreName is the start of the names of everything that one restore makes.
@@ -38,64 +48,106 @@ func restoreSourceService(cluster string) *corev1.Service {
 		ObjectMeta: metav1.ObjectMeta{Name: restoreSource(cluster), Namespace: v1.ControlPlaneNamespace(cluster), Labels: clusterLabels(cluster, roleRestoreSource)},
 		Spec: corev1.ServiceSpec{
 			Selector: roleSelector(cluster, roleRestoreSource).MatchLabels,
-			Ports:    []corev1.ServicePort{{Name: "client", Port: 2379, TargetPort: intstr.FromInt32(2379), Protocol: corev1.ProtocolTCP}},
+			Ports:    []corev1.ServicePort{{Name: "snapshot", Port: restorePort, TargetPort: intstr.FromInt32(restorePort), Protocol: corev1.ProtocolTCP}},
 		},
 	}
 }
 
-// restorePolicies let the members fetch the snapshot, and nothing else.
+// restorePolicies let the members fetch the snapshot, and the check after it ask every member. Nothing else.
 func restorePolicies(cluster string) []*networkingv1.NetworkPolicy {
 	ns := v1.ControlPlaneNamespace(cluster)
 	source, members := roleSelector(cluster, roleRestoreSource), roleSelector(cluster, roleRestore)
 	return []*networkingv1.NetworkPolicy{
 		policy(cluster, ns, "etcd-restore-source", source,
-			[]networkingv1.NetworkPolicyIngressRule{{From: []networkingv1.NetworkPolicyPeer{podPeer(members)}, Ports: tcpPorts(2379)}}, nil),
+			[]networkingv1.NetworkPolicyIngressRule{{From: []networkingv1.NetworkPolicyPeer{podPeer(members)}, Ports: tcpPorts(restorePort)}}, nil),
 		policy(cluster, ns, "etcd-restore", members, nil,
-			[]networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{podPeer(source)}, Ports: tcpPorts(2379)}}),
+			[]networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{podPeer(source)}, Ports: tcpPorts(restorePort)}}),
+		policy(cluster, ns, "etcd-restore-verify", roleSelector(cluster, roleRestoreVerify), nil,
+			[]networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{podPeer(roleSelector(cluster, roleEtcd))}, Ports: tcpPorts(2379)}}),
 	}
 }
 
-// restoreSourceJob is an etcd of one member that holds the snapshot. Its first container refuses a damaged file.
-func restoreSourceJob(hc *v1.HostedCluster, rec *v1.RestoreRecord, image string) *batchv1.Job {
-	const peer = "http://127.0.0.1:2380"
+// ownImage is Cloister's image with the pull settings of the controller itself.
+type ownImage struct {
+	Name    string
+	Policy  corev1.PullPolicy
+	Secrets []corev1.LocalObjectReference
+}
+
+// container runs "cloister snapshot ..." of the image: it has no shell, and needs none.
+func (o ownImage) container(name string, mounts []corev1.VolumeMount, args ...string) corev1.Container {
+	return corev1.Container{
+		Name: name, Image: o.Name, ImagePullPolicy: o.Policy, Args: append([]string{"snapshot"}, args...), VolumeMounts: mounts,
+		Resources: withDefaults(corev1.ResourceRequirements{}, "50m", "64Mi"), SecurityContext: restrictedContainer(),
+	}
+}
+
+// restoreSourceJob offers the snapshot file to the members, as it is on the volume: every member must start from
+// the same bytes. Before that, etcd's own tool refuses a damaged file, and the checksum the members will ask for is
+// written where the controller reads it.
+func restoreSourceJob(hc *v1.HostedCluster, rec *v1.RestoreRecord, etcdImage string, own ownImage) *batchv1.Job {
+	const file = "/snapshots/"
 	work := corev1.VolumeMount{Name: "work", MountPath: "/work"}
-	load := etcdContainer("load", image, []corev1.VolumeMount{work, {Name: "snapshots", MountPath: "/snapshots", ReadOnly: true}},
-		"etcdutl", "snapshot", "restore", "/snapshots/"+rec.Snapshot, "--data-dir=/work/data",
-		"--name=source", "--initial-cluster=source="+peer, "--initial-advertise-peer-urls="+peer)
-	serve := etcdContainer("etcd", image, []corev1.VolumeMount{work, {Name: "server", MountPath: "/etc/etcd/server", ReadOnly: true}},
-		"etcd", "--name=source", "--data-dir=/work/data", "--listen-peer-urls="+peer, "--initial-advertise-peer-urls="+peer, "--initial-cluster=source="+peer,
-		"--listen-client-urls=https://0.0.0.0:2379", "--advertise-client-urls=https://"+restoreSourceHost(hc.Name)+":2379", "--listen-metrics-urls=http://0.0.0.0:2381",
-		"--client-cert-auth=true", "--trusted-ca-file=/etc/etcd/server/ca.crt", "--cert-file=/etc/etcd/server/tls.crt", "--key-file=/etc/etcd/server/tls.key",
-		fmt.Sprintf("--quota-backend-bytes=%d", etcdQuota(hc.Spec.Etcd.Size)))
+	snapshots := corev1.VolumeMount{Name: "snapshots", MountPath: "/snapshots", ReadOnly: true}
+	check := etcdContainer("check", etcdImage, []corev1.VolumeMount{work, snapshots},
+		"etcdutl", "snapshot", "restore", file+rec.Snapshot, "--data-dir=/work/check")
+	sum := own.container(containerSum, []corev1.VolumeMount{snapshots}, "sum", "--file="+file+rec.Snapshot, "--result="+corev1.TerminationMessagePathDefault)
+	serve := own.container("serve", []corev1.VolumeMount{snapshots, {Name: "server", MountPath: "/etc/etcd/server", ReadOnly: true}},
+		"serve", "--file="+file+rec.Snapshot, fmt.Sprintf("--listen=:%d", restorePort),
+		"--ca=/etc/etcd/server/ca.crt", "--cert=/etc/etcd/server/tls.crt", "--key=/etc/etcd/server/tls.key")
+	serve.Ports = []corev1.ContainerPort{{Name: "snapshot", ContainerPort: restorePort, Protocol: corev1.ProtocolTCP}}
+	// Only that the port is open: a request needs a certificate, which the kubelet has not.
 	serve.ReadinessProbe = &corev1.Probe{
-		ProbeHandler:  corev1.ProbeHandler{HTTPGet: &corev1.HTTPGetAction{Path: "/readyz", Port: intstr.FromInt32(2381), Scheme: corev1.URISchemeHTTP}},
+		ProbeHandler:  corev1.ProbeHandler{TCPSocket: &corev1.TCPSocketAction{Port: intstr.FromInt32(restorePort)}},
 		PeriodSeconds: 3, TimeoutSeconds: 5, FailureThreshold: 3, SuccessThreshold: 1,
 	}
-	return restoreJob(hc, restoreName(hc.Name, rec)+"-source", roleRestoreSource, []corev1.Container{load}, serve,
+	job := restoreJob(hc, restoreName(hc.Name, rec)+"-source", roleRestoreSource, []corev1.Container{check, sum}, serve,
 		corev1.Volume{Name: "snapshots", VolumeSource: corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: snapshotName(hc.Name)}}},
 		secretVolume("server", etcdServerSecret(hc.Name)))
+	job.Spec.Template.Spec.ImagePullSecrets = own.Secrets
+	return job
 }
 
-// restoreMemberJob replaces the data of one member. Every member gets the same revision and the same list of members.
-func restoreMemberJob(hc *v1.HostedCluster, rec *v1.RestoreRecord, image string, member int, members int32) *batchv1.Job {
+func restoreMemberJobName(cluster string, rec *v1.RestoreRecord, member int) string {
+	return fmt.Sprintf("%s-m%d", restoreName(cluster, rec), member)
+}
+
+// restoreMemberJob replaces the data of one member. Every member gets the same file (the checksum says so), the same
+// revision and the same list of members. The old data goes only after the file has arrived whole. The token is new
+// with every restore: members of this one can never join what is left of an earlier state.
+func restoreMemberJob(hc *v1.HostedCluster, rec *v1.RestoreRecord, etcdImage string, own ownImage, sum string, member int, members int32) *batchv1.Job {
 	work := corev1.VolumeMount{Name: "work", MountPath: "/work"}
 	data := corev1.VolumeMount{Name: "data", MountPath: "/var/lib/etcd"}
 	name := fmt.Sprintf("%s-%d", etcdName(hc.Name), member)
-	fetch := etcdContainer("fetch", image, []corev1.VolumeMount{work, {Name: "client", MountPath: "/etc/etcd/client", ReadOnly: true}},
-		"etcdctl", "--endpoints=https://"+restoreSourceHost(hc.Name)+":2379", "--cacert=/etc/etcd/client/ca.crt",
-		"--cert=/etc/etcd/client/tls.crt", "--key=/etc/etcd/client/tls.key", "snapshot", "save", "/work/snapshot.db")
+	fetch := own.container("fetch", []corev1.VolumeMount{work, {Name: "client", MountPath: "/etc/etcd/client", ReadOnly: true}},
+		"fetch", fmt.Sprintf("--url=https://%s:%d%s", restoreSourceHost(hc.Name), restorePort, transfer.Path), "--file=/work/snapshot.db", "--sha256="+sum,
+		"--ca=/etc/etcd/client/ca.crt", "--cert=/etc/etcd/client/tls.crt", "--key=/etc/etcd/client/tls.key")
 	clean := corev1.Container{
 		Name: "clean", Image: toolsImage, Command: []string{"rm", "-rf", "/var/lib/etcd/data"},
 		Resources: withDefaults(corev1.ResourceRequirements{}, "10m", "16Mi"), SecurityContext: restrictedContainer(), VolumeMounts: []corev1.VolumeMount{data},
 	}
-	write := etcdContainer("write", image, []corev1.VolumeMount{work, data},
+	write := etcdContainer("write", etcdImage, []corev1.VolumeMount{work, data},
 		"etcdutl", "snapshot", "restore", "/work/snapshot.db", "--data-dir=/var/lib/etcd/data",
-		"--name="+name, "--initial-cluster="+etcdInitialCluster(hc.Name, members), "--initial-cluster-token="+dataStoreName(hc.Name),
+		"--name="+name, "--initial-cluster="+etcdInitialCluster(hc.Name, members), "--initial-cluster-token="+restoreName(hc.Name, rec),
 		"--initial-advertise-peer-urls=https://"+etcdMemberHost(hc.Name, member)+":2380",
 		"--bump-revision="+revisionBump(rec), "--mark-compacted")
-	return restoreJob(hc, fmt.Sprintf("%s-m%d", restoreName(hc.Name, rec), member), roleRestore, []corev1.Container{fetch, clean}, write,
+	job := restoreJob(hc, restoreMemberJobName(hc.Name, rec, member), roleRestore, []corev1.Container{fetch, clean}, write,
 		corev1.Volume{Name: "data", VolumeSource: corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: "data-" + name}}},
 		secretVolume("client", etcdClientSecret(hc.Name)))
+	job.Spec.Template.Spec.ImagePullSecrets = own.Secrets
+	return job
+}
+
+// restoreVerifyJob asks every member for the hash of what it holds. Its answer is read by compareHashes.
+func restoreVerifyJob(hc *v1.HostedCluster, rec *v1.RestoreRecord, etcdImage string, members int32) *batchv1.Job {
+	var endpoints []string
+	for i := range int(members) {
+		endpoints = append(endpoints, "https://"+etcdMemberHost(hc.Name, i)+":2379")
+	}
+	ask := etcdContainer(containerHashes, etcdImage, []corev1.VolumeMount{{Name: "client", MountPath: "/etc/etcd/client", ReadOnly: true}},
+		"etcdctl", "--endpoints="+strings.Join(endpoints, ","), "--cacert=/etc/etcd/client/ca.crt", "--cert=/etc/etcd/client/tls.crt", "--key=/etc/etcd/client/tls.key",
+		"--command-timeout=30s", "endpoint", "hashkv", "--write-out=json")
+	return restoreJob(hc, restoreName(hc.Name, rec)+"-verify", roleRestoreVerify, nil, ask, secretVolume("client", etcdClientSecret(hc.Name)))
 }
 
 func etcdContainer(name, image string, mounts []corev1.VolumeMount, command ...string) corev1.Container {

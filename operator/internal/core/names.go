@@ -35,9 +35,11 @@ const (
 	roleControlPlane = "control-plane"
 	roleEtcd         = "etcd"
 	roleSnapshot     = "etcd-snapshot"
-	// roleRestoreSource serves a snapshot to the members, roleRestore writes it to one of them.
+	// roleRestoreSource serves a snapshot to the members, roleRestore writes it to one of them, roleRestoreVerify asks
+	// the members afterwards whether they hold the same.
 	roleRestoreSource = "etcd-restore-source"
 	roleRestore       = "etcd-restore"
+	roleRestoreVerify = "etcd-restore-verify"
 	roleAutoscaler    = "autoscaler"
 	roleNode          = "node"
 )

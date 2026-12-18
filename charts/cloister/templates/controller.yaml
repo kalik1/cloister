@@ -33,6 +33,12 @@ spec:
           args:
             - controller
             - --leader-elect
+            # The Jobs of a restore run this same image, to move the snapshot to the etcd members.
+            - --image={{ include "cloister.image" . }}
+            - --image-pull-policy={{ .Values.image.pullPolicy }}
+            {{- range .Values.imagePullSecrets }}
+            - --image-pull-secret={{ .name }}
+            {{- end }}
             {{- with .Values.controller.extraArgs }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
