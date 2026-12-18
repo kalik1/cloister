@@ -52,3 +52,6 @@ fetch "https://raw.githubusercontent.com/rancher/local-path-provisioner/$LOCAL_P
 replace local-storage.yaml $'kind: StorageClass\nmetadata:\n  name: local-path' $'kind: StorageClass\nmetadata:\n  name: local-path\n  annotations:\n    storageclass.kubernetes.io/is-default-class: "true"'
 replace local-storage.yaml $'kind: Namespace\nmetadata:\n  name: local-path-storage' $'kind: Namespace\nmetadata:\n  name: local-path-storage\n  labels:\n    pod-security.kubernetes.io/enforce: privileged'
 replace local-storage.yaml 'image: docker.io/library/busybox' 'image: docker.io/library/busybox:1.37.0'
+# /var is the node's own disk in every kind of node. In a node that is a pod, /opt is the container's writable layer:
+# what is there is lost when the pod starts again, and it is not counted in the node's disk.
+replace local-storage.yaml '"paths":["/opt/local-path-provisioner"]' '"paths":["/var/lib/local-path-provisioner"]'

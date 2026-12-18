@@ -65,3 +65,12 @@ func TestReapplyFindsChanges(t *testing.T) {
 		t.Error("the list of objects has no Deployment metrics-server")
 	}
 }
+
+// In a node that is a pod only /var is the node's disk: elsewhere the volumes would be lost with the next start of
+// the pod, and would fill the machine below without a limit.
+func TestLocalStorageIsOnTheNodesDisk(t *testing.T) {
+	_, text := manifest(t, addonLocalStorage)
+	if !strings.Contains(text, `/var/lib/local-path-provisioner`) || strings.Contains(text, "/opt/") {
+		t.Error("the volumes of local storage are not under /var: see manifests/update.sh")
+	}
+}

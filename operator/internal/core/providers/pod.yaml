@@ -62,5 +62,6 @@ spec:
         description: Empty uses this cluster's default container runtime. Or name one that the cluster allows in isolation.allowedRuntimeClasses.
         default: ""
         maxLength: 253
+        x-cloister-widget: runtimeClass
         x-cloister-advanced: true
         x-cloister-order: 6

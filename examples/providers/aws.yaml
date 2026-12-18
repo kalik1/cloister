@@ -1,0 +1,99 @@
+# An example of Cloister's contract for nodes from another Cluster API provider: Amazon EC2 instances, made by
+# cluster-api-provider-aws. Its objects were checked against the CRDs of that provider's v2.13.1. It was never run
+# against an AWS account. Read docs/external-providers.md first, and change every value marked CHANGE.
+#
+# One NodeProvider is one region, one VPC and one way to sign in: the cluster template gets no parameters.
+apiVersion: cloister.magesgate.com/v1alpha1
+kind: NodeProvider
+metadata:
+  name: aws-eu-west-1
+spec:
+  displayName: AWS (eu-west-1)
+  description: Each node is an EC2 instance in one VPC of your AWS account.
+  icon: mdi:aws
+  docsURL: https://cluster-api-aws.sigs.k8s.io/
+  type: ClusterAPI
+  isolation:
+    level: External
+    summary: The nodes are machines of a cloud account, outside this cluster. They reach it only at the published address of their own API server.
+  requirements:
+    - apiVersion: infrastructure.cluster.x-k8s.io/v1beta2
+      kind: AWSCluster
+      reason: Install cluster-api-provider-aws in this cluster and give it credentials for your account.
+    - apiVersion: infrastructure.cluster.x-k8s.io/v1beta2
+      kind: AWSMachineTemplate
+      reason: Install cluster-api-provider-aws in this cluster and give it credentials for your account.
+  # One per hosted cluster that names this provider in spec.infrastructureProvider.
+  clusterTemplate:
+    apiVersion: infrastructure.cluster.x-k8s.io/v1beta2
+    kind: AWSCluster
+    spec:
+      region: eu-west-1
+      # The provider's own credentials. Or an AWSClusterRoleIdentity or AWSClusterStaticIdentity of yours.
+      identityRef: {kind: AWSClusterControllerIdentity, name: default}
+      # The API server is Cloister's and runs in this cluster: AWS makes no load balancer for it.
+      controlPlaneLoadBalancer: {loadBalancerType: disabled}
+      controlPlaneEndpoint:
+        host: "{{ .Cluster.endpointHost }}"
+        port: "{{ json .Cluster.endpointPort }}"
+      # A network of yours: with its id given, the provider makes none. The instances must reach the address above.
+      network:
+        vpc: {id: vpc-CHANGE}
+        subnets:
+          - {id: subnet-CHANGE}
+      additionalTags:
+        cloister-cluster: "{{ .Cluster.name }}"
+  # One per node pool, and a new one whenever the pool's parameters change.
+  machineTemplate:
+    apiVersion: infrastructure.cluster.x-k8s.io/v1beta2
+    kind: AWSMachineTemplate
+    spec:
+      template:
+        spec:
+          instanceType: "{{ .Parameters.instanceType }}"
+          ami: {id: "{{ .Parameters.ami }}"}
+          # Made by "clusterawsadm bootstrap iam create-cloudformation-stack".
+          iamInstanceProfile: nodes.cluster-api-provider-aws.sigs.k8s.io
+          rootVolume:
+            size: "{{ json .Parameters.diskGiB }}"
+            type: gp3
+            encrypted: true
+          publicIP: "{{ json .Parameters.publicIP }}"
+          additionalTags:
+            cloister-cluster: "{{ .Cluster.name }}"
+            cloister-pool: "{{ .Pool.name }}"
+  # NodePool.spec.parameters. The console draws its form from this.
+  parametersSchema:
+    type: object
+    additionalProperties: false
+    required: [ami]
+    properties:
+      instanceType:
+        type: string
+        title: Instance type
+        description: Processors and memory of each node.
+        default: t3.large
+        enum: [t3.medium, t3.large, t3.xlarge, m6i.large, m6i.xlarge, m6i.2xlarge]
+        x-cloister-order: 1
+      ami:
+        type: string
+        title: Machine image
+        description: An image with kubeadm and the kubelet of the pool's Kubernetes version, such as one built with image-builder. Its id differs from region to region.
+        pattern: '^ami-[0-9a-f]{8,17}$'
+        x-cloister-placeholder: ami-0123456789abcdef0
+        x-cloister-order: 2
+      diskGiB:
+        type: integer
+        title: Disk (GiB)
+        description: Size of each node's disk.
+        default: 40
+        minimum: 20
+        maximum: 1000
+        x-cloister-order: 3
+      publicIP:
+        type: boolean
+        title: Public address
+        description: Give each node a public address. Needed when its subnet has no other way to the published API server and to the image registries.
+        default: false
+        x-cloister-advanced: true
+        x-cloister-order: 4

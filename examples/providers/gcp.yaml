@@ -1,0 +1,98 @@
+# An example of Cloister's contract for nodes from another Cluster API provider: Google Compute Engine instances,
+# made by cluster-api-provider-gcp. Its objects were checked against the CRDs of that provider's v1.13.1. It was
+# never run against a Google Cloud project. Read docs/external-providers.md first, and change every value marked
+# CHANGE.
+#
+# One NodeProvider is one project, one region and one network: the cluster template gets no parameters.
+apiVersion: cloister.magesgate.com/v1alpha1
+kind: NodeProvider
+metadata:
+  name: gcp-europe-west1
+spec:
+  displayName: Google Cloud (europe-west1)
+  description: Each node is a Compute Engine instance in one network of your project.
+  icon: mdi:google-cloud
+  docsURL: https://cluster-api-gcp.sigs.k8s.io/
+  type: ClusterAPI
+  isolation:
+    level: External
+    summary: The nodes are machines of a cloud project, outside this cluster. They reach it only at the published address of their own API server.
+  requirements:
+    - apiVersion: infrastructure.cluster.x-k8s.io/v1beta1
+      kind: GCPCluster
+      reason: Install cluster-api-provider-gcp in this cluster and give it credentials for your project.
+    - apiVersion: infrastructure.cluster.x-k8s.io/v1beta1
+      kind: GCPMachineTemplate
+      reason: Install cluster-api-provider-gcp in this cluster and give it credentials for your project.
+  # One per hosted cluster that names this provider in spec.infrastructureProvider.
+  clusterTemplate:
+    apiVersion: infrastructure.cluster.x-k8s.io/v1beta1
+    kind: GCPCluster
+    spec:
+      project: CHANGE-project
+      region: europe-west1
+      # A network of yours. The instances must reach the address below.
+      network: {name: CHANGE-network}
+      # The API server is Cloister's and runs in this cluster.
+      controlPlaneEndpoint:
+        host: "{{ .Cluster.endpointHost }}"
+        port: "{{ json .Cluster.endpointPort }}"
+      additionalLabels:
+        cloister-cluster: "{{ .Cluster.name }}"
+  # One per node pool, and a new one whenever the pool's parameters change.
+  machineTemplate:
+    apiVersion: infrastructure.cluster.x-k8s.io/v1beta1
+    kind: GCPMachineTemplate
+    spec:
+      template:
+        spec:
+          instanceType: "{{ .Parameters.machineType }}"
+          image: "{{ .Parameters.image }}"
+          rootDeviceSize: "{{ json .Parameters.diskGiB }}"
+          rootDeviceType: pd-balanced
+          subnet: "{{ .Parameters.subnet }}"
+          publicIP: "{{ json .Parameters.publicIP }}"
+          additionalLabels:
+            cloister-cluster: "{{ .Cluster.name }}"
+            cloister-pool: "{{ .Pool.name }}"
+  # NodePool.spec.parameters. The console draws its form from this.
+  parametersSchema:
+    type: object
+    additionalProperties: false
+    required: [image, subnet]
+    properties:
+      machineType:
+        type: string
+        title: Machine type
+        description: Processors and memory of each node.
+        default: e2-standard-2
+        enum: [e2-standard-2, e2-standard-4, e2-standard-8, n2-standard-2, n2-standard-4, n2-standard-8]
+        x-cloister-order: 1
+      image:
+        type: string
+        title: Machine image
+        description: An image with kubeadm and the kubelet of the pool's Kubernetes version, such as one built with image-builder. Give its full path.
+        pattern: '^projects/[a-z0-9-]+/global/images/(family/)?[a-z0-9-]+$'
+        x-cloister-placeholder: projects/my-project/global/images/cluster-api-ubuntu-2404-v1-36-8
+        x-cloister-order: 2
+      subnet:
+        type: string
+        title: Subnet
+        description: Name of the subnet of the network, in the provider's region.
+        pattern: '^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$'
+        x-cloister-order: 3
+      diskGiB:
+        type: integer
+        title: Disk (GiB)
+        description: Size of each node's disk.
+        default: 40
+        minimum: 20
+        maximum: 1000
+        x-cloister-order: 4
+      publicIP:
+        type: boolean
+        title: Public address
+        description: Give each node a public address. Needed when its subnet has no other way to the published API server and to the image registries.
+        default: false
+        x-cloister-advanced: true
+        x-cloister-order: 5
