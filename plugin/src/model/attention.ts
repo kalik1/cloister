@@ -79,7 +79,8 @@ function ofCluster(c: HostedCluster, pools: NodePool[], i: AttentionInput): Atte
     if (from !== null && i.now - from > SLOW_BUILD) add('slow', { tone: 'warn', title: `${title} takes long: ${ph.word.toLowerCase()} for ${spanWords(i.now - from)}`, detail: c.status?.message, fix: to('See where it stands', 'summary') });
   }
   const isolated = condition(c, 'Isolated');
-  if (isolated?.status === 'False') add('isolation', { tone: 'warn', title: `${title} is not fully isolated`, detail: isolated.message, fix: to('See what is missing', 'summary') });
+  // A pool on a network that somebody allowed is a choice: the isolation panel shows it, nothing is to repair.
+  if (isolated?.status === 'False' && isolated.reason !== 'OtherNetwork') add('isolation', { tone: 'warn', title: `${title} is not fully isolated`, detail: isolated.message, fix: to('See what is missing', 'summary') });
   for (const p of pools) {
     const pool = p.metadata.name;
     if (p.status?.phase === 'Blocked') add(`pool/${pool}`, { tone: 'err', title: `Pool ${pool} of ${title} is blocked`, detail: plain(p.status?.message), fix: { label: 'Open the pool', view: 'pools', a: name, b: pool } });

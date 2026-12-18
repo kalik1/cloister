@@ -10,7 +10,7 @@ import React from 'react';
 import { useCloister } from '../../api/context';
 import { bytes } from '../../model/format';
 import { byHand, hardwareWords, hostReasons, hostTimeline, installTarget, modelWords, ownLabels, TimelineStep, waitsForApproval } from '../../model/hosts';
-import { conditionTone, hostConditionTone, hostPhase } from '../../model/phase';
+import { conditionTone, hostConditionTone, hostPhase, releasedFrom } from '../../model/phase';
 import { quantity } from '../../model/schemaForm';
 import { condition, Host, SYSTEM_NAMESPACE } from '../../model/types';
 import { ListProblem, Loading } from '../../shell/Gate';
@@ -104,7 +104,7 @@ export function HostPage({ name, tab }: { name: string; tab?: string }) {
           </Box>
           {waits && (
             <Action variant="contained" sx={bandPrimaryButton(t)} onClick={() => approveHost(h)} reason={v.permissions.manageHosts === false ? HOST_REASON : h.status?.inventory ? null : 'It has not told its hardware yet'}>
-              Look and approve
+              {releasedFrom(h) === null ? 'Look and approve' : 'Approve again'}
             </Action>
           )}
         </Box>

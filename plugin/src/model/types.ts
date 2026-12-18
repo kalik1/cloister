@@ -64,6 +64,8 @@ export const ANNOTATIONS = {
   snapshotNow: `${API_GROUP}/snapshot-now`,
   /** On a HostedCluster: put a snapshot back; the value is the file's name (src/model/restore.ts). */
   restoreSnapshot: `${API_GROUP}/restore-snapshot`,
+  /** On a Host, written by the operator: released from this cluster ("<namespace>/<cluster>"), which it still serves without a new approval. */
+  approvedFor: `${API_GROUP}/approved-for`,
   /** On a NodePool: replace every node once (any new value). */
   rotateNow: `${API_GROUP}/rotate-now`,
 } as const;
@@ -167,6 +169,10 @@ export interface IsolationSpec {
   blockedCIDRs?: string[];
   allowedCIDRs?: string[];
   allowSharedKernel?: boolean;
+  /** Other networks node VMs may join, as "namespace/name" (a name alone: the nodes namespace). Network policies do not bind them. */
+  allowedNetworks?: string[];
+  /** RuntimeClasses of this cluster that node pods may name. */
+  allowedRuntimeClasses?: string[];
   quota?: QuotaSpec;
 }
 
@@ -177,6 +183,8 @@ export interface ManifestRef {
 export interface AddonsSpec {
   metricsServer?: boolean;
   loadBalancer?: boolean;
+  /** How many Services are published at most (10 when left out). */
+  maxLoadBalancers?: number;
   localStorage?: boolean;
   manifests?: ManifestRef[];
 }

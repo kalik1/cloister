@@ -143,9 +143,16 @@ export function SnapshotFiles({ c, pools, rights, take }: { c: HostedCluster; po
           },
         ]}
         empty={
-          <Empty icon="mdi:camera-outline" title="No snapshot yet">
-            {c.status?.etcd?.lastSnapshot?.result === 'Running' ? 'The first one is being taken.' : 'Each one shows here when it is saved, and the cluster can go back to it.'}
-          </Empty>
+          // An operator older than this console saves snapshots but does not list them: say so, instead of "none".
+          c.status?.etcd?.lastSnapshot?.result === 'Succeeded' ? (
+            <Empty icon="mdi:camera-outline" title="The files are not listed">
+              A snapshot was saved <When at={c.status.etcd.lastSnapshot.time} now={v.now} />, but this Cloister does not say which files it keeps. Update Cloister to see them and to go back to one.
+            </Empty>
+          ) : (
+            <Empty icon="mdi:camera-outline" title="No snapshot yet">
+              {c.status?.etcd?.lastSnapshot?.result === 'Running' ? 'The first one is being taken.' : 'Each one shows here when it is saved, and the cluster can go back to it.'}
+            </Empty>
+          )
         }
       />
       {files.length > 0 && !restoreRuns(c) && (

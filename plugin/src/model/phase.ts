@@ -6,7 +6,7 @@
 
 import { count, ms } from './format';
 import { plain } from './plain';
-import { BootMedia, Condition, Host, HostedCluster, MachineStatus, NodePool, NodeProvider } from './types';
+import { ANNOTATIONS, BootMedia, Condition, Host, HostedCluster, MachineStatus, NodePool, NodeProvider } from './types';
 
 /** ok: works; warn: needs a look; err: broken; move: something runs; idle: waiting, off, unknown. */
 export type Tone = 'ok' | 'warn' | 'err' | 'move' | 'idle';
@@ -117,7 +117,24 @@ const HOST: Record<string, PhaseWord> = {
   Failed: P('err', 'Failed'),
 };
 
-export const hostPhase = (h: Host | null | undefined): PhaseWord => from(HOST, h?.status?.phase, P('idle', 'Not seen yet'));
+/**
+ * The cluster a released host still serves without a new approval, '' when it serves none before a person approves
+ * it again, null for a host that never lost an approval. A host that ran a node loses its approval when it is
+ * released (operator/internal/metal): nothing proves what the machine runs until it starts from the media again.
+ */
+export function releasedFrom(h: Host | null | undefined): string | null {
+  if (!h || h.spec?.approved) return null;
+  const kept = h.metadata.annotations?.[ANNOTATIONS.approvedFor];
+  if (kept) return kept.split('/').pop() ?? kept;
+  return h.status?.conditions?.some(c => c.type === 'Clean' && c.status === 'False') ? '' : null;
+}
+
+export function hostPhase(h: Host | null | undefined): PhaseWord {
+  const old = releasedFrom(h);
+  if (old !== null && h?.status?.phase === 'Discovered') return P('warn', 'Waits for approval again');
+  if (old && h?.status?.phase === 'Available') return P('ok', `Available for ${old} only`);
+  return from(HOST, h?.status?.phase, P('idle', 'Not seen yet'));
+}
 
 const MEDIA: Record<string, PhaseWord> = {
   Preparing: P('move', 'Preparing'),

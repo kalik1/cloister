@@ -9,7 +9,7 @@ import Box from '@mui/material/Box';
 import TextField from '@mui/material/TextField';
 import React from 'react';
 import { useCloister } from '../../api/context';
-import { endpointChoices, managementRanges, NETWORK_DEFAULTS, offeredVersions, sharedRanges, uniqueRanges } from '../../model/clusterSpec';
+import { DEFAULT_MAX_LOAD_BALANCERS, endpointChoices, managementRanges, NETWORK_DEFAULTS, offeredVersions, sharedRanges, uniqueRanges } from '../../model/clusterSpec';
 import { count, listWords } from '../../model/format';
 import { outsidePools } from '../../model/isolation';
 import { FieldProblem, problemOf } from '../../model/poolSpec';
@@ -21,6 +21,7 @@ import { Field, KeyValueInput, ListInput, RadioRows, TextInput } from '../../ui/
 import { Action, Notice, Panel, RLink } from '../../ui/kit';
 import { Amount, Check, Pick, Stepper } from '../pools/controls';
 import { StorageClassPick } from '../pools/SchemaForm';
+import { useNetworks, useRuntimeClasses } from '../pools/useNetworks';
 import { Fold } from './Fold';
 import { LanReach } from './LanReach';
 import { Component, Subjects, Tolerations } from './parts';
@@ -35,6 +36,8 @@ export interface ClusterFormProps {
   existing?: boolean;
   /** Sections the caller shows in another place (the simple steps of the new-cluster flow). */
   without?: ('about' | 'endpoint')[];
+  /** Why the reader cannot change what protects this cluster (the control plane, the address, the isolation), or null. */
+  guarded?: string | null;
 }
 
 /** The state of the network wall in a few words, for the closed section. */
@@ -48,8 +51,10 @@ function wallWords(s: HostedClusterSpec, outside: ReturnType<typeof outsidePools
 const FIXED = 'Fixed when the cluster was created.';
 const FIXED_ADDRESS = 'The nodes know the API by the address the cluster was created with.';
 
-export function ClusterForm({ value, onChange, problems, pools, existing, without = [] }: ClusterFormProps) {
+export function ClusterForm({ value, onChange, problems, pools, existing, without = [], guarded }: ClusterFormProps) {
   const v = useCloister();
+  const nets = useNetworks();
+  const runtimes = useRuntimeClasses();
   const s = value.spec;
   const set = (path: string, x: unknown) => onChange({ ...value, spec: setAt(s, path.split('.'), x) as HostedClusterSpec });
   const bad = (f: string) => problemOf(problems, f);
@@ -71,6 +76,7 @@ export function ClusterForm({ value, onChange, problems, pools, existing, withou
         title="Control plane"
         summary={`${count(s.controlPlane?.replicas ?? 1, 'replica')}${s.controlPlane?.oidc ? ', people sign in with OIDC' : ''}`}
         problems={within('controlPlane')}
+        locked={guarded}
       >
         <Field id="cp-replicas" label="Replicas" field="spec.controlPlane.replicas" problem={bad('controlPlane.replicas')} help="Each runs the API server, the controller manager and the scheduler. With two or more, the loss of a node of this cluster does not stop the API.">
           <Stepper id="cp-replicas" label="Control plane replicas" value={s.controlPlane?.replicas ?? 1} onChange={x => set('controlPlane.replicas', x)} min={1} max={5} />
@@ -88,7 +94,7 @@ export function ClusterForm({ value, onChange, problems, pools, existing, withou
           <Tolerations value={s.controlPlane?.tolerations} onChange={x => set('controlPlane.tolerations', x)} />
         </Field>
       </Fold>
-      <Fold title="Sign-in (OIDC)" summary={s.controlPlane?.oidc ? s.controlPlane.oidc.issuerURL || 'On' : 'Off: people use kubeconfigs from this console'} problems={within('controlPlane.oidc')}>
+      <Fold title="Sign-in (OIDC)" summary={s.controlPlane?.oidc ? s.controlPlane.oidc.issuerURL || 'On' : 'Off: people use kubeconfigs from this console'} problems={within('controlPlane.oidc')} locked={guarded}>
         <Check label="Let people sign in with an identity provider" help="Such as Keycloak, Dex, Entra ID or Google. They get no rights by it: give them roles inside the hosted cluster." checked={!!s.controlPlane?.oidc} onChange={x => set('controlPlane.oidc', x ? { issuerURL: '', clientID: '' } : undefined)} />
         {s.controlPlane?.oidc && (
           <>
@@ -153,7 +159,7 @@ export function ClusterForm({ value, onChange, problems, pools, existing, withou
         )}
       </Fold>
       {!without.includes('endpoint') && (
-        <Fold title="Address of the API" summary={endpointChoices(platform, v.config, value.metadata.name).find(c => c.type === (s.endpoint?.type ?? 'NodePort'))?.title} problems={within('endpoint')}>
+        <Fold title="Address of the API" summary={endpointChoices(platform, v.config, value.metadata.name).find(c => c.type === (s.endpoint?.type ?? 'NodePort'))?.title} problems={within('endpoint')} locked={guarded}>
           <EndpointFields value={value} onChange={onChange} problems={problems} existing={existing} />
         </Fold>
       )}
@@ -164,6 +170,7 @@ export function ClusterForm({ value, onChange, problems, pools, existing, withou
         title="Isolation"
         summary={[wallWords(s, outsidePools(its, v.providers.items), platform), quota && Object.keys(quota).length ? 'with a quota' : 'no quota'].join(', ')}
         problems={within('isolation')}
+        locked={guarded}
       >
         <Check label="Keep its nodes away from this cluster" help="For nodes that run here: the pods, Services and nodes of this cluster stay out of their reach. They keep their own API server, DNS and the internet." checked={s.isolation?.networkPolicies !== false} onChange={x => set('isolation.networkPolicies', x ? undefined : false)} />
         {s.isolation?.networkPolicies !== false && <LanReach value={s} pools={its} onChange={x => onChange({ ...value, spec: x })} />}
@@ -179,6 +186,17 @@ export function ClusterForm({ value, onChange, problems, pools, existing, withou
           <ListInput id="iso-allowed" value={s.isolation?.allowedCIDRs} onChange={x => set('isolation.allowedCIDRs', x)} placeholder="192.168.6.10/32, then Enter" />
         </Field>
         <Check label="Accept nodes that share this cluster's kernel" help="Needed for pools of the Pods provider. Who breaks out of such a node is on a node of this cluster: only for people you trust." checked={!!s.isolation?.allowSharedKernel} onChange={x => set('isolation.allowSharedKernel', x || undefined)} />
+        <Field id="iso-networks" label="Other networks for its node VMs" field="spec.isolation.allowedNetworks" problem={bad('isolation.allowedNetworks')} help="Network attachments of this cluster, as namespace/name. A pool of virtual machines can put its nodes on one of them; any other is refused. Empty: only the pod network.">
+          <ListInput id="iso-networks" value={s.isolation?.allowedNetworks} onChange={x => set('isolation.allowedNetworks', x)} options={nets.names} placeholder={nets.state === 'some' ? 'Choose one, or type namespace/name and press Enter' : 'namespace/name, then Enter'} />
+        </Field>
+        {(s.isolation?.allowedNetworks?.length ?? 0) > 0 && (
+          <Notice tone="warn" title="Network policies do not bind these networks">
+            A node on one of them reaches whatever that network reaches, whatever is closed above. Allow only networks that were made for this cluster.
+          </Notice>
+        )}
+        <Field id="iso-runtimes" label="Runtime classes for its node pods" field="spec.isolation.allowedRuntimeClasses" problem={bad('isolation.allowedRuntimeClasses')} help="A runtime class can loosen what holds a node pod, or bring it onto nodes that are reserved. A pool of the Pods provider can name one of them; any other is refused. Empty: only the default runtime.">
+          <ListInput id="iso-runtimes" value={s.isolation?.allowedRuntimeClasses} onChange={x => set('isolation.allowedRuntimeClasses', x)} options={runtimes.names} placeholder={runtimes.state === 'some' ? 'Choose one, or type its name and press Enter' : 'Name of a RuntimeClass, then Enter'} />
+        </Field>
         <Field id="quota-cpu" label="Quota: CPUs" field="spec.isolation.quota.cpu" problem={bad('isolation.quota.cpu')} help="The most its nodes may take here, whatever its pools ask for.">
           <TextInput id="quota-cpu" value={quota?.cpu === undefined ? undefined : String(quota.cpu)} onChange={x => set('isolation.quota.cpu', x)} placeholder="No limit" mono width={130} />
         </Field>
@@ -199,6 +217,11 @@ export function ClusterForm({ value, onChange, problems, pools, existing, withou
       >
         <Check label="Metrics server" help="kubectl top, and pods that scale with their load." checked={s.addons?.metricsServer !== false} onChange={x => set('addons.metricsServer', x ? undefined : false)} />
         <Check label="Load balancer" help="Services of type LoadBalancer in the hosted cluster get an address here. It works through virtual machine nodes." checked={!!s.addons?.loadBalancer} onChange={x => set('addons.loadBalancer', x || undefined)} reason={platform && !platform.loadBalancer && !s.addons?.loadBalancer ? 'This cluster has no load balancer to take addresses from.' : null} />
+        {s.addons?.loadBalancer && (
+          <Field id="addons-max-lb" label="Services with an address, at most" field="spec.addons.maxLoadBalancers" problem={bad('addons.maxLoadBalancers')} help="The addresses come from a pool that every hosted cluster shares: the limit keeps one cluster from taking them all. More Services than that wait without an address.">
+            <Stepper id="addons-max-lb" label="Services with an address, at most" value={s.addons.maxLoadBalancers ?? DEFAULT_MAX_LOAD_BALANCERS} onChange={x => set('addons.maxLoadBalancers', x === DEFAULT_MAX_LOAD_BALANCERS ? undefined : x)} min={0} max={1000} />
+          </Field>
+        )}
         <Check label="Local storage" help="A storage class on the nodes' own disks. The data goes when its node is replaced." checked={!!s.addons?.localStorage} onChange={x => set('addons.localStorage', x || undefined)} />
         <Field id="addons-manifests" label="Your manifests" field="spec.addons.manifests" problem={bad('addons.manifests')} help={`ConfigMaps in the namespace cloister-${value.metadata.name || '<name>'} whose values are YAML: Cloister keeps them applied in the hosted cluster.`}>
           <ListInput id="addons-manifests" value={s.addons?.manifests?.map(m => m.configMapName)} onChange={x => set('addons.manifests', x?.map(configMapName => ({ configMapName })))} placeholder="Name of a ConfigMap, then Enter" />

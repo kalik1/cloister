@@ -56,8 +56,11 @@ export function networkWall(c: HostedCluster, platform: PlatformStatus | undefin
   return platform ? true : null;
 }
 
+/** The reason of the condition Isolated while a pool uses a network the policies do not bind: a fact about a choice, not a fault. */
+export const OTHER_NETWORK = 'OtherNetwork';
+
 export interface Layer {
-  id: 'kernel' | 'keys' | 'network' | 'outside' | 'reach' | 'quota' | 'identity';
+  id: 'kernel' | 'keys' | 'network' | 'other-network' | 'outside' | 'reach' | 'allowed' | 'quota' | 'identity';
   tone: Tone;
   title: string;
   text: string;
@@ -106,13 +109,23 @@ export function layers(c: HostedCluster, pools: NodePool[], providers: NodeProvi
       text: "This cluster's pod network does not enforce policies, so the nodes are not kept from its pods and Services.",
       fix: 'Use a pod network that enforces them, such as Calico or Cilium.',
     });
-  else if (isolated?.status === 'False') out.push({ id: 'network', tone: 'warn', title: 'The network is not closed yet', text: isolated.message || 'Cloister has not put every network policy in place yet.' });
+  else if (isolated?.status === 'False' && isolated.reason !== OTHER_NETWORK) out.push({ id: 'network', tone: 'warn', title: 'The network is not closed yet', text: isolated.message || 'Cloister has not put every network policy in place yet.' });
   else if (!outside.all)
     out.push({
       id: 'network',
       tone: platform || isolated?.status === 'True' ? 'ok' : 'idle',
       title: platform?.networkPolicyEngine ? `${platform.networkPolicyEngine} keeps the nodes inside their wall` : 'Network policies keep the nodes inside their wall',
       text: 'Nodes reach their own API server, DNS, each other and the internet. They do not reach the pods, Services and machines of this cluster, nor other hosted clusters.',
+    });
+
+  // A choice somebody made, with its price: the policies hold on the pod network, not on this one.
+  if (isolated?.status === 'False' && isolated.reason === OTHER_NETWORK)
+    out.push({
+      id: 'other-network',
+      tone: 'warn',
+      title: 'Some nodes are on a network that the policies do not bind',
+      text: isolated.message || 'A pool puts its nodes on another network than the pod network. There they reach whatever that network reaches.',
+      fix: 'If that is not meant, take the network out of the pool, then out of the allowed networks in its isolation settings.',
     });
 
   if (outside.pools.length)
@@ -137,6 +150,12 @@ export function layers(c: HostedCluster, pools: NodePool[], providers: NodeProvi
             fix: 'Add those networks to the blocked ones in its isolation settings.',
           }
     );
+
+  const more = [
+    iso.allowedNetworks?.length ? `the ${iso.allowedNetworks.length === 1 ? 'network' : 'networks'} ${listWords(iso.allowedNetworks)} for node VMs (network policies do not bind a node there)` : '',
+    iso.allowedRuntimeClasses?.length ? `the runtime ${iso.allowedRuntimeClasses.length === 1 ? 'class' : 'classes'} ${listWords(iso.allowedRuntimeClasses)} for node pods` : '',
+  ].filter(Boolean);
+  if (more.length) out.push({ id: 'allowed', tone: 'idle', title: 'Its pools may choose more than the defaults', text: `Who manages its pools can use ${more.join(', and ')}.` });
 
   const q = iso.quota;
   const caps = [q?.cpu && `${q.cpu} CPUs`, q?.memory && `${q.memory} of memory`, q?.storage && `${q.storage} of storage`, q?.nodes !== undefined && q?.nodes !== null && `${q.nodes} nodes`].filter((x): x is string => !!x);

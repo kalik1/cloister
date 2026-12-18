@@ -6,7 +6,7 @@ import React from 'react';
 import { useCloister } from '../../api/context';
 import { count } from '../../model/format';
 import { byHand, diskWords, hardwareWords, hostAddress, hostCounts, installTarget, modelWords, ownLabels, waitsForApproval } from '../../model/hosts';
-import { hostPhase } from '../../model/phase';
+import { hostPhase, releasedFrom } from '../../model/phase';
 import { Host } from '../../model/types';
 import { ListProblem, Loading } from '../../shell/Gate';
 import { clusterHref, hostHref, hrefFor, mediaHref, useNav } from '../../shell/nav';
@@ -50,11 +50,12 @@ function Waiting({ host }: { host: Host }) {
           {hostAddress(host) ? `. At ${hostAddress(host)}` : ''}
           {host.status?.bootMedia ? `. Booted ${host.status.bootMedia}` : ''}
         </Box>
+        {releasedFrom(host) !== null && <Box sx={{ fontSize: t.type.small, mt: 0.5 }}>{host.status?.message || 'It ran a node before and was released.'}</Box>}
         <Box sx={{ fontSize: t.type.small, mt: 0.5 }}>{target.problem ?? (target.disk ? `It would erase ${target.disk.name} (${diskWords(target.disk)})${target.disk.hasData ? ', which holds data' : ''}.` : '')}</Box>
       </Box>
       <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', color: t.bandText }}>
         <Action variant="contained" sx={bandPrimaryButton(t)} onClick={() => approveHost(host)} reason={v.permissions.manageHosts === false ? HOST_REASON : host.status?.inventory ? null : 'It has not told its hardware yet'}>
-          Look and approve
+          {releasedFrom(host) === null ? 'Look and approve' : 'Approve again'}
         </Action>
       </Box>
     </Box>

@@ -46,6 +46,21 @@ describe('the inventory', () => {
     expect(text).toContain('installDisk: /dev/disk/by-id/nvme-eui.0025385b71b0d2a1');
   });
 
+  it('a machine that ran a node is approved again only by somebody who vouches for its start', async () => {
+    const released = { ...host('old-node', { phase: 'Available', message: 'Ready for cloister-demo/demo only. Approve it again for other clusters.' }, { approved: false }), metadata: { name: 'old-node', namespace: 'cloister-system', annotations: { 'cloister.magesgate.com/approved-for': 'cloister-demo/demo' } } };
+    open('', { data: fixtureData({ hosts: [released] }) });
+    expect(screen.getAllByText(/Ready for cloister-demo\/demo only/).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Approve again' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Approve old-node again' });
+    expect(dialog.textContent).toContain('an old node that still runs can pose as a machine that was erased');
+    expect(dialog.textContent).toContain('It serves demo again without anybody');
+    const go = within(dialog).getByRole('button', { name: 'Preview the change' });
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /^Erase / }));
+    expect(go.hasAttribute('disabled')).toBe(true);
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'I powered it off and started it from the media myself' }));
+    expect(go.hasAttribute('disabled')).toBe(false);
+  });
+
   it('asks which disk to erase when every disk holds data', async () => {
     const disks = ['sda', 'sdb'].map(n => ({ name: n, size: '1T', hasData: true }));
     open('', { data: fixtureData({ hosts: [host('two-disks', { phase: 'Discovered', inventory: { disks } })] }) });

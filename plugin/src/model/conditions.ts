@@ -58,6 +58,7 @@ export function conditionRows(c: HostedCluster, now: number): ConditionRow[] {
     if (cond.status === 'True') return { ...r, tone: 'ok', state: 'Yes' };
     if (cond.status !== 'False') return { ...r, tone: 'move', state: 'Being checked' };
     if (text.type === 'BackupReady' && !c.spec.etcd?.snapshots?.enabled && cond.reason === 'TurnedOff') return { ...r, tone: 'idle', state: 'Off', says: 'Off, as its settings say: no copies are taken on their own.' };
+    if (text.type === 'Isolated' && cond.reason === 'OtherNetwork') return { ...r, tone: 'warn', state: 'In part' };
     const starts = text.type === 'AddonsReady' && now - (ms(cond.lastTransitionTime) ?? 0) < ADDONS_START;
     return (moves || starts) && !ALWAYS_A_FAULT.has(text.type) ? { ...r, tone: 'move', state: 'Not yet' } : { ...r, tone: 'warn', state: 'No' };
   };

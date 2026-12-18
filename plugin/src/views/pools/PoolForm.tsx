@@ -106,6 +106,8 @@ export function PoolForm({ pool, onChange, provider, cluster, problems, brief, i
   const id = (x: string) => `${idPrefix}-${x}`;
   const within = (...f: string[]) => problems.filter(p => f.some(x => p.field.startsWith(x))).length;
   const n = s.autoscaling?.max ?? s.replicas ?? 1;
+  // What the cluster refuses in the provider's settings (a network, a runtime class), shown at the field.
+  const beyondSchema = React.useMemo(() => problems.filter(p => p.field.startsWith('parameters.')).map(p => ({ path: p.field.slice('parameters.'.length), text: p.text })), [problems]);
   const rest = (
     <>
       <FormSection title="Kubernetes version">
@@ -163,7 +165,7 @@ export function PoolForm({ pool, onChange, provider, cluster, problems, brief, i
     <Box sx={{ fontSize: t.type.body }}>
       <NodeCount pool={pool} set={set} bad={bad} id={id} metal={provider?.spec.driver === 'metal'} />
       <FormSection title="Each node">
-        <SchemaForm schema={schemaOf(provider)} values={s.parameters} onChange={x => set('parameters', x)} cluster={s.clusterName} />
+        <SchemaForm schema={schemaOf(provider)} values={s.parameters} onChange={x => set('parameters', x)} cluster={s.clusterName} host={cluster} extra={beyondSchema} />
       </FormSection>
       {brief ? (
         <More label="Version, labels, rollout, health checks, commands" problems={within('kubernetesVersion', 'labels', 'taints', 'rollout', 'healthCheck', 'sshAuthorizedKeys')}>

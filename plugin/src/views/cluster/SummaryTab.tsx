@@ -9,6 +9,7 @@ import { conditionRows } from '../../model/conditions';
 import { bytes, parseQuantity } from '../../model/format';
 import { clusterLevel, Layer, layers } from '../../model/isolation';
 import { networkWall } from '../../model/isolation';
+import { plain } from '../../model/plain';
 import { HostedCluster } from '../../model/types';
 import { clusterHref } from '../../shell/nav';
 import { useSettings } from '../../shell/settings';
@@ -21,7 +22,7 @@ import type { TabProps } from '.';
 import { editReason } from './actions';
 
 /** The add-ons as their makers write them; another one keeps its name. */
-const ADDON_WORDS: Record<string, string> = { access: 'Access rights', coredns: 'CoreDNS', calico: 'Calico', metallb: 'MetalLB' };
+const ADDON_WORDS: Record<string, string> = { access: 'Access rights', coredns: 'CoreDNS', calico: 'Calico', metallb: 'MetalLB', 'load-balancer': 'Addresses for Services' };
 
 function ConditionsPanel({ c }: { c: HostedCluster }) {
   const t = useTokens();
@@ -104,7 +105,8 @@ function IsolationPanel({ c, pools }: Pick<TabProps, 'c' | 'pools'>) {
 function VersionPanel({ c }: { c: HostedCluster }) {
   const t = useTokens();
   const v = useCloister();
-  const past = [...(c.status?.versionHistory ?? [])].reverse();
+  // The operator keeps them newest first.
+  const past = c.status?.versionHistory ?? [];
   return (
     <Panel title="Versions">
       {past.length ? (
@@ -147,7 +149,7 @@ function PartsPanel({ c }: { c: HostedCluster }) {
       {addons.length ? (
         <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, fontSize: t.type.body }}>
           {addons.map(a => (
-            <Box component="li" key={a.name} sx={{ display: 'flex', gap: 1, justifyContent: 'space-between', py: 0.35 }}>
+            <Box component="li" key={a.name} sx={{ display: 'flex', gap: 1, justifyContent: 'space-between', flexWrap: 'wrap', py: 0.35 }}>
               <span>
                 {ADDON_WORDS[a.name] ?? a.name} <Box component="span" sx={{ color: t.muted, fontSize: t.type.small }}>{a.version}</Box>
               </span>
@@ -156,6 +158,8 @@ function PartsPanel({ c }: { c: HostedCluster }) {
                 {a.ready ? 'Ready' : tone === 'move' ? 'Starting' : 'Not ready'}
               </StateLabel>
               </Box>
+              {/* An add-on that works and still has something to say: Services left without an address, for one. */}
+              {a.ready && a.message && <Box sx={{ flex: '1 0 100%', fontSize: t.type.small, color: t.muted }}>{plain(a.message)}</Box>}
             </Box>
           ))}
         </Box>

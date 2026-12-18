@@ -9,6 +9,9 @@ import { answer, forgetAnswers, list, refusal, requests } from '../../testing/he
 import { RenderOptions,renderView } from '../../testing/render';
 import ClustersView from '../clusters';
 
+// A whole page is drawn each time: seconds on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
+
 function At() {
   const nav = useNav();
   return <ClustersView a={nav.a} b={nav.b} c={nav.c} query={nav.query} />;
@@ -222,6 +225,20 @@ describe('control plane and backups', () => {
     expect((within(await screen.findByRole('table', { name: 'Snapshots' })).getByRole('button', { name: /Restore/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it('shows why a restore was refused: it leaves no other trace', async () => {
+    const refused = { metadata: { name: 'r', namespace: 'default' }, type: 'Warning', reason: 'RestoreRefused', message: 'The cluster has 3 etcd members: a restore works with one for now', lastTimestamp: '2026-12-17T11:58:00Z', involvedObject: { kind: 'HostedCluster', name: 'demo' } };
+    answer(/events$/, (path: string) => list('Event', path.includes('/default/') ? [refused] : []));
+    open('demo/backups', withFile());
+    expect(await screen.findByText('The last restore was refused')).toBeTruthy();
+    expect(screen.getByText('The cluster has 3 etcd members: a restore works with one for now')).toBeTruthy();
+  });
+
+  it('an older Cloister saves snapshots without listing them: the tab says so', async () => {
+    open('demo/backups', { data: fixtureData({ clusters: [hostedCluster('demo', {}, { etcd: { desired: 1, ready: 1, lastSnapshot: { time: '2026-12-17T11:00:00Z', result: 'Succeeded' } } })] }) });
+    expect(await screen.findByText('The files are not listed')).toBeTruthy();
+    expect(screen.queryByText('No snapshot yet')).toBeNull();
+  });
+
   it('an operator may take snapshots, not restore them', async () => {
     allow(/adminkubeconfig/);
     open('demo/backups', withFile());
@@ -291,6 +308,28 @@ describe('edit, events and YAML', () => {
     open('demo/edit');
     expect((screen.getByRole('button', { name: 'Review the change' }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getAllByText('Nothing is changed yet').length).toBeGreaterThan(0);
+  });
+
+  it('edit: an administrator of one cluster reads what protects the host cluster, and cannot change it', async () => {
+    allow(/^create hostedclusters\/$/);
+    open('demo/edit');
+    fireEvent.click(screen.getByRole('button', { name: /^Isolation/ }));
+    expect(await screen.findByText('You can read this part, not change it')).toBeTruthy();
+    expect(screen.getByLabelText('Quota: memory').closest('[inert]')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /^Add-ons/ }));
+    expect(screen.getByRole('checkbox', { name: /^Metrics server/ }).closest('[inert]')).toBeNull();
+  });
+
+  it('edit: who can create clusters changes those parts too, and limits the Services with an address', () => {
+    open('demo/edit');
+    fireEvent.click(screen.getByRole('button', { name: /^Isolation/ }));
+    expect(screen.queryByText('You can read this part, not change it')).toBeNull();
+    expect(screen.getByText('Other networks for its node VMs')).toBeTruthy();
+    expect(screen.getByText('Runtime classes for its node pods')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /^Add-ons/ }));
+    expect(screen.queryByText('Services with an address, at most')).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox', { name: /^Load balancer/ }));
+    expect((screen.getByRole('spinbutton', { name: 'Services with an address, at most' }) as HTMLInputElement).value).toBe('10');
   });
 
   it('events: warnings from both namespaces and the cluster itself', async () => {

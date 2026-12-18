@@ -5,6 +5,7 @@
  * server sees them.
  */
 
+import { networkNameProblem, runtimeClassNameProblem } from './allowed';
 import { controlPlaneFootprint, Footprint, mostNodes, nodeNeeds, times } from './clusterSpecCapacity';
 import { cidrProblem, firstOverlap, freeRange, isIP, nodesOfPodRange, overlaps,parseCidr } from './clusterSpecCidr';
 import { poolWithPreset, PresetId, PRESETS, without,withPreset } from './clusterSpecPresets';
@@ -291,6 +292,9 @@ export function poolsTotal(pools: NodePool[], providers: NodeProvider[]): Footpr
   return sum;
 }
 
+/** What spec.addons.maxLoadBalancers is when left out (the CRD's default). */
+export const DEFAULT_MAX_LOAD_BALANCERS = 10;
+
 function isolationProblems(say: Say, s: HostedClusterSpec, pools: NodePool[], ctx: ClusterContext) {
   const i = s.isolation;
   listProblems(say, 'isolation.blockedCIDRs', i?.blockedCIDRs);
@@ -300,6 +304,8 @@ function isolationProblems(say: Say, s: HostedClusterSpec, pools: NodePool[], ct
     const hit = firstOverlap(range, managementRanges(ctx.config));
     if (hit) say('isolation.allowedCIDRs', `${x} reaches into ${hit}, a network of this cluster, which is always blocked.`);
   }
+  for (const n of i?.allowedNetworks ?? []) say('isolation.allowedNetworks', networkNameProblem(n));
+  for (const n of i?.allowedRuntimeClasses ?? []) say('isolation.allowedRuntimeClasses', runtimeClassNameProblem(n));
   const q = i?.quota;
   if (!q) return;
   const total = poolsTotal(pools, ctx.providers ?? []);
@@ -362,6 +368,8 @@ export function clusterProblems(d: ClusterDraft, ctx: ClusterContext = {}): Fiel
   isolationProblems(say, s, d.pools, ctx);
   for (const who of ['admins', 'viewers'] as const) for (const x of s.access?.[who] ?? []) say(`access.${who}`, subjectProblem(x));
   for (const m of s.addons?.manifests ?? []) if (!DNS_NAME.test(m.configMapName ?? '')) say('addons.manifests', m.configMapName ? `${m.configMapName} is not the name of a ConfigMap.` : 'Name the ConfigMap.');
+  const lbs = s.addons?.maxLoadBalancers;
+  if (lbs !== undefined && (!Number.isInteger(lbs) || lbs < 0)) say('addons.maxLoadBalancers', 'Zero or more.');
   if (s.addons?.loadBalancer && d.pools.length && !d.pools.some(p => ctx.providers?.find(x => x.metadata.name === p.spec.provider)?.spec.driver === 'vm')) say('addons.loadBalancer', 'It publishes Services through virtual machine nodes: no pool has them yet.', true);
   return out;
 }

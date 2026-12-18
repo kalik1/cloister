@@ -36,13 +36,16 @@ export function spanWords(ms: number | null | undefined): string {
   const a = Math.abs(ms);
   const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
   if (a >= DAY) {
-    const d = Math.floor(a / DAY);
-    const h = Math.round((a - d * DAY) / HOUR);
+    // Rounded as a whole first: 6 days and 23.7 hours are 7 days, not "6 days 24 hours".
+    const hours = Math.round(a / HOUR);
+    const d = Math.floor(hours / 24);
+    const h = hours - d * 24;
     return h && d < 7 ? `${plural(d, 'day')} ${plural(h, 'hour')}` : plural(Math.round(a / DAY), 'day');
   }
   if (a >= HOUR) {
-    const h = Math.floor(a / HOUR);
-    const m = Math.round((a - h * HOUR) / MIN);
+    const minutes = Math.round(a / MIN);
+    const h = Math.floor(minutes / 60);
+    const m = minutes - h * 60;
     return m && h < 6 ? `${plural(h, 'hour')} ${plural(m, 'minute')}` : plural(Math.round(a / HOUR), 'hour');
   }
   if (a >= MIN) return plural(Math.round(a / MIN), 'minute');

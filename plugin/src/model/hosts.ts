@@ -9,6 +9,7 @@
 
 import { isIP, parseCidr } from './clusterSpecCidr';
 import { bytes, count, ms } from './format';
+import { releasedFrom } from './phase';
 import { FieldProblem } from './poolSpec';
 import { quantity } from './schemaForm';
 import { API_GROUP, condition, Host, HostDisk, HostNetwork, HostSpec, NodePool, NodeProvider } from './types';
@@ -137,6 +138,31 @@ export function hostTimeline(h: Host): TimelineStep[] {
 
 export const waitsForApproval = (h: Host) => !h.spec?.approved && h.status?.phase !== 'Joined';
 
+/** A system on the machine reported within this time: its agent on the media, or a node that still runs. */
+const REPORTS = 3 * 60_000;
+
+/**
+ * What a person checks before approving again a host that ran a node. Whenever this is asked, Cloister could not
+ * prove what the machine started from (with a management controller it starts it itself and no person is asked):
+ * the person vouches. Null for a host that never lost an approval.
+ */
+export function approveAgain(h: Host, now: number): { reports: boolean; keptFor: string; checks: string[] } | null {
+  const keptFor = releasedFrom(h);
+  if (keptFor === null) return null;
+  const reports = now - (ms(h.status?.lastSeen) ?? 0) < REPORTS;
+  return {
+    reports,
+    keptFor,
+    checks: [
+      reports
+        ? 'Something on this machine reports now. Approve it only if you powered it off and started it from a Cloister boot media yourself: an old node that still runs can pose as a machine that was erased.'
+        : 'It has not reported for a while. Power it off and start it from a Cloister boot media first, then come back.',
+      'The disk of its old node (the one in its record) may be erased when a pool takes it.',
+      keptFor ? `It serves ${keptFor} again without anybody. Approving it offers it to every other cluster too.` : 'No cluster gets it before somebody approves it.',
+    ],
+  };
+}
+
 export interface HostReasons {
   approve: string | null;
   release: string | null;
@@ -164,6 +190,7 @@ export function byHand(h: Host): string | null {
         ? 'Cloister boots it from its media on its own, erases the disk of the old node and makes it available again.'
         : 'Boot the machine from a Cloister media that is still valid: it erases the disk of the old node and is available again. It has no management controller (BMC), so somebody has to do it.';
     case 'Discovered':
+      if (releasedFrom(h) !== null) return 'It ran a node before and was released. The approval says what to check before you let it in again.';
       return 'Look at its hardware and approve it. Nothing is written to its disks before that.';
     case 'Offline':
       return 'Turn it on and check its network cable. A host that is not installed yet must boot the Cloister media.';

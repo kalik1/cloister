@@ -119,11 +119,11 @@ export function actorNote(o: { apiVersion?: string; kind?: string } | null | und
     case 'NodePool':
       return 'Cloister makes, replaces and removes nodes until the pool is as it says.';
     case 'NodeProvider':
-      return 'New pools can use it; Cloister checks what it needs.';
+      return 'Cloister checks what it needs and tells the pools.';
     case 'Host':
       return 'Cloister acts on it at the machine\'s next report.';
     case 'BootMedia':
-      return 'The boot server prepares the ISO and the network boot entry.';
+      return 'The boot server follows it within seconds: it serves the ISO and the network boot entry, or stops.';
     case 'CloisterConfig':
       return 'Cloister uses it at once; what runs keeps running.';
     case 'Secret':

@@ -5,7 +5,7 @@ import Checkbox from '@mui/material/Checkbox';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import React from 'react';
 import { useCloister } from '../../api/context';
-import { diskId, diskWords, hardwareWords, hostProblems, installTarget, modelWords } from '../../model/hosts';
+import { approveAgain, diskId, diskWords, hardwareWords, hostProblems, installTarget, modelWords } from '../../model/hosts';
 import { machineAskRefusal, problemOf } from '../../model/poolSpec';
 import { Host } from '../../model/types';
 import { previewChange } from '../../ui/ChangeDialog';
@@ -23,6 +23,10 @@ export function ApproveDialog({ host, onClose }: { host: Host; onClose: () => vo
   const [hostname, setHostname] = React.useState<string | undefined>(host.spec?.hostname);
   const [reserved, setReserved] = React.useState<string | undefined>(host.spec?.reservedFor);
   const [agreed, setAgreed] = React.useState(false);
+  const v = useCloister();
+  // Stays as it was when the dialog opened: the checks a person agreed to do not change under the pointer.
+  const [again] = React.useState(() => approveAgain(host, v.now));
+  const [vouched, setVouched] = React.useState(false);
   const target = installTarget(host, disk);
   const badName = problemOf(hostProblems({ hostname }), 'hostname');
   const approve = () => {
@@ -32,7 +36,7 @@ export function ApproveDialog({ host, onClose }: { host: Host; onClose: () => vo
     if (!hostname) delete spec.hostname;
     if (!reserved) delete spec.reservedFor;
     previewChange({
-      title: `Approve ${host.metadata.name}`,
+      title: `Approve ${host.metadata.name}${again ? ' again' : ''}`,
       op: 'update',
       before: host,
       after: { ...host, spec },
@@ -48,7 +52,18 @@ export function ApproveDialog({ host, onClose }: { host: Host; onClose: () => vo
     });
   };
   return (
-    <FormDialog title={`Approve ${host.metadata.name}`} onClose={onClose} onNext={approve} reason={!host.status?.inventory ? 'The machine has not told its hardware yet.' : target.problem ?? badName ?? (agreed ? null : 'Agree to the erase to go on.')}>
+    <FormDialog title={`Approve ${host.metadata.name}${again ? ' again' : ''}`} onClose={onClose} onNext={approve} reason={!host.status?.inventory ? 'The machine has not told its hardware yet.' : target.problem ?? badName ?? (again && !vouched ? 'Say that you started it from the media to go on.' : agreed ? null : 'Agree to the erase to go on.')}>
+      {again && (
+        <Notice tone="warn" title="It ran a node before: check it before you let it in again">
+          {host.status?.message && <p>{host.status.message}</p>}
+          <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
+            {again.checks.map(c => (
+              <li key={c}>{c}</li>
+            ))}
+          </Box>
+          <FormControlLabel sx={{ display: 'flex', mt: 0.5 }} control={<Checkbox checked={vouched} onChange={e => setVouched(e.target.checked)} />} label={<Box sx={{ fontWeight: 600, fontSize: t.type.body }}>I powered it off and started it from the media myself</Box>} />
+        </Notice>
+      )}
       <Box>
         {modelWords(host)}. {hardwareWords(host)}.
       </Box>

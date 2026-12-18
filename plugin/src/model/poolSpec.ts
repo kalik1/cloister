@@ -5,6 +5,7 @@
  * changes behind the buttons (scale, pause, replace all, upgrade).
  */
 
+import { MIGRATE_NEEDS_NETWORK, networkRefusal, runtimeClassRefusal } from './allowed';
 import { count, nodesOf, spanWords } from './format';
 import { cpNamespace } from './names';
 import { SchemaProblem, validate,Values } from './schemaForm';
@@ -160,6 +161,12 @@ export function poolProblems(pool: NodePool, ctx: PoolContext = {}): FieldProble
   }
   say('kubernetesVersion', poolVersionProblem(s.kubernetesVersion, ctx.cluster));
   for (const p of ctx.provider ? validate(schemaOf(ctx.provider), s.parameters ?? {}) : ([] as SchemaProblem[])) say(p.path ? `parameters.${p.path}` : 'parameters', p.text);
+  // The operator's rules for what a cluster lets its pools choose (operator/internal/infra/allowed.go, parameters.go).
+  if (ctx.provider?.spec.driver === 'vm') {
+    say('parameters.network', networkRefusal(ctx.cluster, s.parameters?.network));
+    if (s.parameters?.evictionStrategy === 'LiveMigrate' && !s.parameters?.network) say('parameters.evictionStrategy', MIGRATE_NEEDS_NETWORK);
+  }
+  if (ctx.provider?.spec.driver === 'pod') say('parameters.runtimeClassName', runtimeClassRefusal(ctx.cluster, s.parameters?.runtimeClassName));
   for (const [k, v] of Object.entries(s.labels ?? {})) say('labels', nodeLabelProblem(k, v));
   for (const t of s.taints ?? []) say('taints', taintProblem(t, s.taints));
   out.push(...rolloutProblems(s.rollout));

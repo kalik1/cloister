@@ -3,6 +3,7 @@ vi.mock('@kinvolk/headlamp-plugin/lib', () => vi.importActual('../../testing/hea
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { fixtureData, FORBIDDEN } from '../../api/fixtureData';
 import { clearPermissionCache } from '../../api/permissions';
+import { hostedCluster, PROVIDERS } from '../../model/fixtures';
 import { useNav } from '../../shell/nav';
 import { answer, forgetAnswers, list } from '../../testing/headlamp';
 import { RenderOptions, renderView } from '../../testing/render';
@@ -75,6 +76,27 @@ describe("a pool's page", () => {
 });
 
 describe('a new pool', () => {
+  const withNetwork = (allowed?: string[]) => {
+    const vm = PROVIDERS.find(p => p.metadata.name === 'vm')!;
+    const schema = { ...vm.spec.parametersSchema, properties: { ...vm.spec.parametersSchema.properties, network: { type: 'string', title: 'Network', 'x-cloister-widget': 'network' } } };
+    return { data: fixtureData({ providers: PROVIDERS.map(p => (p === vm ? { ...vm, spec: { ...vm.spec, parametersSchema: schema } } : p)), clusters: [hostedCluster('demo', { isolation: { allowedNetworks: allowed } })], pools: [] }) };
+  };
+
+  it('offers only the networks its cluster allows, and says who can allow more', async () => {
+    answer(/network-attachment-definitions/, list('NetworkAttachmentDefinition', [{ metadata: { name: 'lan', namespace: 'net' } }, { metadata: { name: 'other', namespace: 'net' } }]));
+    open('/new?cluster=demo&provider=vm', withNetwork());
+    expect(await screen.findByText(/This cluster allows no other network\. Who manages the cluster can add one in its isolation settings\./)).toBeTruthy();
+  });
+
+  it('lists an allowed network, not the others of this cluster', async () => {
+    answer(/network-attachment-definitions/, list('NetworkAttachmentDefinition', [{ metadata: { name: 'lan', namespace: 'net' } }, { metadata: { name: 'other', namespace: 'net' } }]));
+    open('/new?cluster=demo&provider=vm', withNetwork(['net/lan']));
+    fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'Network' }));
+    const options = (await screen.findAllByRole('option')).map(o => o.textContent);
+    expect(options).toEqual(['The pod network', 'net/lan']);
+    expect(screen.queryByText(/This cluster allows no other network/)).toBeNull();
+  });
+
   it('is for the cluster in the address, and previews its object', async () => {
     open('/new?cluster=demo');
     fireEvent.change(screen.getByRole('textbox', { name: /^Name/ }), { target: { value: 'big' } });

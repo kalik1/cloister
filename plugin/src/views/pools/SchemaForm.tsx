@@ -10,17 +10,19 @@ import Box from '@mui/material/Box';
 import TextField from '@mui/material/TextField';
 import React from 'react';
 import { useCloister } from '../../api/context';
+import { allowedNetworks, allowedRuntimeClasses, fullNetwork, WHO_ALLOWS } from '../../model/allowed';
 import { count } from '../../model/format';
 import { hostsFor, ownLabels } from '../../model/hosts';
 import { asIntOrString } from '../../model/poolSpec';
 import { FormField, formFields, getAt, problemAt, quantity, Schema, SchemaProblem, setAt, validate, Values, valueWords } from '../../model/schemaForm';
+import { HostedCluster } from '../../model/types';
 import { hrefFor } from '../../shell/nav';
 import { Field, KeyValueInput, ListInput, TextInput, YamlInput } from '../../ui/form';
 import { Action, RLink } from '../../ui/kit';
 import { StateLabel } from '../../ui/Mark';
 import { useTokens } from '../../ui/useTokens';
 import { Amount, More, Pick } from './controls';
-import { useNetworks } from './useNetworks';
+import { Names, useNetworks, useRuntimeClasses } from './useNetworks';
 
 const EMPTY = 'Fill this in.';
 
@@ -30,20 +32,24 @@ export interface SchemaFormProps {
   onChange: (v: Values | undefined) => void;
   /** The hosted cluster the pool belongs to: for what is reserved to it. */
   cluster?: string;
+  /** That cluster (or its draft): it says which networks and runtime classes its pools may name. Without it every one is offered. */
+  host?: HostedCluster | null;
+  /** What the caller knows to be wrong besides the schema, by path. */
+  extra?: SchemaProblem[];
   /** Where the values live in the object, for the field names (details on). */
   fieldPrefix?: string;
 }
 
-export function SchemaForm({ schema, values, onChange, cluster = '', fieldPrefix = 'spec.parameters' }: SchemaFormProps) {
+export function SchemaForm({ schema, values, onChange, cluster = '', host, extra, fieldPrefix = 'spec.parameters' }: SchemaFormProps) {
   const t = useTokens();
   const fields = React.useMemo(() => formFields(schema), [schema]);
-  const problems = React.useMemo(() => validate(schema, values ?? {}), [schema, values]);
+  const problems = React.useMemo(() => [...validate(schema, values ?? {}), ...(extra ?? [])], [schema, values, extra]);
   const set = (path: string[], v: unknown) => {
     const next = setAt(values, path, v);
     onChange(Object.keys(next).length ? next : undefined);
   };
   if (!fields.length) return <Box sx={{ fontSize: t.type.body, color: t.muted, py: 1 }}>This provider has no settings of its own.</Box>;
-  const ctx: Ctx = { values, problems, set, cluster, fieldPrefix };
+  const ctx: Ctx = { values, problems, set, cluster, host, fieldPrefix };
   return <FieldList fields={fields} ctx={ctx} />;
 }
 
@@ -52,6 +58,7 @@ interface Ctx {
   problems: SchemaProblem[];
   set: (path: string[], v: unknown) => void;
   cluster: string;
+  host?: HostedCluster | null;
   fieldPrefix: string;
 }
 
@@ -161,7 +168,9 @@ function Control({ f, id, value, set, ctx }: { f: FormField; id: string; value: 
     case 'storageClass':
       return <StorageClassPick id={id} label={f.label} value={asText(value)} onChange={set} />;
     case 'network':
-      return <NetworkPick id={id} label={f.label} value={asText(value)} onChange={set} />;
+      return <NetworkPick id={id} label={f.label} value={asText(value)} onChange={set} host={ctx.host} />;
+    case 'runtimeClass':
+      return <RuntimeClassPick id={id} label={f.label} value={asText(value)} onChange={set} host={ctx.host} />;
     case 'intOrString':
       return <TextInput id={id} value={asText(value)} onChange={v => set(asIntOrString(v))} placeholder={hint(f)} mono width={180} />;
     case 'text':
@@ -197,7 +206,7 @@ function ObjectList({ f, value, set, ctx }: { f: FormField; value: Values[]; set
               Remove
             </Action>
           </Box>
-          <SchemaForm schema={f.schema.items} values={entry} onChange={v => put(value.map((x, j) => (j === i ? v ?? {} : x)))} cluster={ctx.cluster} fieldPrefix={`${ctx.fieldPrefix}.${f.path.join('.')}[${i}]`} />
+          <SchemaForm schema={f.schema.items} values={entry} onChange={v => put(value.map((x, j) => (j === i ? v ?? {} : x)))} cluster={ctx.cluster} host={ctx.host} fieldPrefix={`${ctx.fieldPrefix}.${f.path.join('.')}[${i}]`} />
         </Box>
       ))}
       <Box>
@@ -230,11 +239,46 @@ export function StorageClassPick({ id, label, value, onChange, fallback }: { id?
   );
 }
 
-/** The network of a node VM: the pod network, or one Multus offers. */
-function NetworkPick({ id, label, value, onChange }: { id: string; label: string; value: string | undefined; onChange: (v: string | undefined) => void }) {
+interface NamePickProps {
+  id: string;
+  label: string;
+  value: string | undefined;
+  onChange: (v: string | undefined) => void;
+  host?: HostedCluster | null;
+}
+
+/** One of the names a hosted cluster allows; what it does not allow is not offered, and the form says who can allow more. */
+function AllowedPick({ id, label, value, onChange, allowed, found, empty, none }: NamePickProps & { allowed: string[]; found: Names; empty: string; none: string }) {
+  const t = useTokens();
+  const gone = (n: string) => (found.state === 'some' || found.state === 'none') && !found.names.includes(n);
+  return (
+    <>
+      <Pick id={id} label={label} value={value} onChange={onChange} empty={empty} options={allowed.map(n => ({ value: n, label: gone(n) ? `${n} (not found in this cluster)` : n }))} />
+      {!allowed.length && (
+        <Box sx={{ fontSize: t.type.small, color: t.muted, mt: 0.5, maxWidth: '75ch' }}>
+          {none} {WHO_ALLOWS}
+        </Box>
+      )}
+    </>
+  );
+}
+
+/** The network of a node VM: the pod network, or one its cluster allows. Without a cluster (a provider's page) every network Multus offers. */
+function NetworkPick({ host, ...p }: NamePickProps) {
   const nets = useNetworks();
-  if (nets.state === 'denied') return <TextInput id={id} value={value} onChange={onChange} placeholder="The pod network, or <namespace>/<name>" mono />;
-  return <Pick id={id} label={label} value={value} onChange={onChange} empty={nets.state === 'none' ? 'The pod network (this cluster offers no other)' : 'The pod network'} options={nets.names.map(n => ({ value: n, label: n }))} />;
+  // A pool may name a network of its nodes namespace without the namespace: show it as the full name it means.
+  const value = host && p.value ? fullNetwork(host.metadata.name, p.value) : p.value;
+  if (host) return <AllowedPick {...p} value={value} allowed={allowedNetworks(host)} found={nets} empty="The pod network" none="This cluster allows no other network." />;
+  if (nets.state === 'denied') return <TextInput id={p.id} value={p.value} onChange={p.onChange} placeholder="The pod network, or <namespace>/<name>" mono />;
+  return <Pick {...p} empty={nets.state === 'none' ? 'The pod network (this cluster offers no other)' : 'The pod network'} options={nets.names.map(n => ({ value: n, label: n }))} />;
+}
+
+/** The runtime class of a node pod: this cluster's default, or one its cluster allows. */
+function RuntimeClassPick({ host, ...p }: NamePickProps) {
+  const classes = useRuntimeClasses();
+  if (host) return <AllowedPick {...p} allowed={allowedRuntimeClasses(host)} found={classes} empty="The default runtime" none="This cluster allows no other runtime class." />;
+  if (classes.state === 'denied') return <TextInput id={p.id} value={p.value} onChange={p.onChange} placeholder="The default runtime" mono />;
+  return <Pick {...p} empty={classes.state === 'none' ? 'The default runtime (this cluster has no other)' : 'The default runtime'} options={classes.names.map(n => ({ value: n, label: n }))} />;
 }
 
 /** Labels a host must have, with the labels that exist to choose from, and how many hosts match now. */

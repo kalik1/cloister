@@ -9,7 +9,7 @@
  * maximum, exclusive bounds, multipleOf, pattern, lengths, required,
  * nested objects, maps, arrays, x-kubernetes-int-or-string,
  * x-kubernetes-preserve-unknown-fields, and the hints
- *   x-cloister-widget        storageClass, network, quantity, image,
+ *   x-cloister-widget        storageClass, network, runtimeClass, quantity, image,
  *                            hostSelector, text, secretName, yaml
  *   x-cloister-order         a number: smaller comes first
  *   x-cloister-advanced      true: under "More settings"
@@ -60,6 +60,7 @@ export type Widget =
   | 'quantity'
   | 'storageClass'
   | 'network'
+  | 'runtimeClass'
   | 'image'
   | 'secretName'
   | 'intOrString'
@@ -132,7 +133,7 @@ export function valueWords(v: unknown): string {
 
 /* --------------------------------------------------------------- fields */
 
-const HINTS = new Set(['storageClass', 'network', 'quantity', 'image', 'hostSelector', 'text', 'secretName', 'yaml']);
+const HINTS = new Set(['storageClass', 'network', 'runtimeClass', 'quantity', 'image', 'hostSelector', 'text', 'secretName', 'yaml']);
 
 /** The type a schema means, also when only its other keys show it. */
 export function typeOf(s: Schema): string | undefined {
@@ -188,7 +189,9 @@ function optionsOf(s: Schema): FormField['options'] {
 const text = (s: Schema, key: string) => (typeof s[key] === 'string' ? (s[key] as string) : undefined);
 
 function fieldOf(key: string, s: Schema, path: string[], required: boolean): FormField {
-  const widget = widgetOf(s);
+  const hinted = widgetOf(s);
+  // Kubernetes' own name for it: a provider need not say twice what the field is.
+  const widget = hinted === 'string' && key === 'runtimeClassName' ? 'runtimeClass' : hinted;
   return {
     path: [...path, key],
     key,
