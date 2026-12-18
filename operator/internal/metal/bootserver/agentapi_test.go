@@ -12,6 +12,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	v1alpha1 "github.com/kalik1/cloister/operator/api/v1alpha1"
+	"github.com/kalik1/cloister/operator/internal/metal/hostrecord"
 	"github.com/kalik1/cloister/operator/internal/metal/hoststate"
 	"github.com/kalik1/cloister/operator/internal/metal/protocol"
 )
@@ -57,13 +58,12 @@ func TestLifeOfAHost(t *testing.T) {
 	if in.Disk.Name != "sda" || in.Disk.ByID != "/dev/disk/by-id/ata-A" || !strings.Contains(string(in.Ignition), "join-m1") {
 		t.Errorf("installation %+v", in.Disk)
 	}
-	if code, body := l.call(protocol.PathInstall, me, protocol.InstallRequest{Task: got.Task}, nil); code == http.StatusOK || strings.Contains(body, "join-") {
-		t.Errorf("the bootstrap data went out twice: %d", code)
-	}
-
 	l.report(me, protocol.Report{Event: protocol.EventProgress, Task: "task-m1", Progress: 40})
 	if h := l.host(name); h.Status.Phase != v1alpha1.HostInstalling || h.Status.Progress != 40 {
 		t.Errorf("%s %d%%", h.Status.Phase, h.Status.Progress)
+	}
+	if code, body := l.call(protocol.PathInstall, me, protocol.InstallRequest{Task: got.Task}, nil); code == http.StatusOK || strings.Contains(body, "join-") {
+		t.Errorf("the bootstrap data went out again after the installation began: %d", code)
 	}
 	l.report(me, protocol.Report{Event: protocol.EventWritten, Task: "task-m1"})
 	if h := l.host(name); h.Status.Phase != v1alpha1.HostRebooting {
@@ -99,26 +99,111 @@ func TestLifeOfAHost(t *testing.T) {
 	}
 }
 
-func TestBootstrapDataGoesOutOnce(t *testing.T) {
+// Many requests at once start one installation: one disk, one task, and the data is gone from the cluster with the
+// machine's first word about it.
+func TestBootstrapDataIsForOneInstallation(t *testing.T) {
 	l := newLab(t, bootMedia("rack", nil))
 	name, me := l.enrol(l.token("rack"), machine(1))
 	l.approve(name, true)
 	l.claim(name, "m1")
 	var wg sync.WaitGroup
 	var mu sync.Mutex
-	given := 0
+	given := map[string]int{}
 	for range 20 {
 		wg.Go(func() {
-			if code, _ := l.call(protocol.PathInstall, me, protocol.InstallRequest{Task: "task-m1"}, nil); code == http.StatusOK {
+			var in protocol.Installation
+			if code, _ := l.call(protocol.PathInstall, me, protocol.InstallRequest{Task: "task-m1"}, &in); code == http.StatusOK {
 				mu.Lock()
-				given++
+				given[in.Task+" "+in.Disk.ByID+" "+string(in.Ignition)]++
 				mu.Unlock()
 			}
 		})
 	}
 	wg.Wait()
-	if given != 1 {
-		t.Errorf("given %d times", given)
+	if len(given) != 1 {
+		t.Errorf("the requests got %d different installations: %v", len(given), given)
+	}
+	if h := l.host(name); hoststate.InstallReason(h) != hoststate.ReasonInstalling {
+		t.Errorf("reason %s", hoststate.InstallReason(h))
+	}
+	l.report(me, protocol.Report{Event: protocol.EventProgress, Task: "task-m1", Progress: 1})
+	if left, err := hostrecord.LoadInstall(t.Context(), l.client, l.host(name)); err != nil || left != nil {
+		t.Errorf("the join data is still kept after the installation began: %v", err)
+	}
+	if code, body := l.call(protocol.PathInstall, me, protocol.InstallRequest{Task: "task-m1"}, nil); code == http.StatusOK || strings.Contains(body, "join-") {
+		t.Errorf("given again after the installation began: %d", code)
+	}
+}
+
+// The answer with the node's data can get lost: the host is Installing by then, and the machine has nothing. It asks
+// again and gets the same installation, instead of waiting until its pool gives it up.
+func TestInstallAnswerLost(t *testing.T) {
+	l := newLab(t, bootMedia("rack", nil))
+	name, me := l.enrol(l.token("rack"), machine(1))
+	l.approve(name, true)
+	l.claim(name, "m1")
+	var first, second protocol.Installation
+	if code, body := l.call(protocol.PathInstall, me, protocol.InstallRequest{Task: "task-m1"}, &first); code != http.StatusOK {
+		t.Fatalf("install: %d %s", code, body)
+	}
+	// The machine never saw that answer. Its next report is a plain one.
+	got := l.report(me, protocol.Report{})
+	if got.Action != protocol.ActionInstall || got.Task != "task-m1" {
+		t.Fatalf("a machine without its data was told to %s (%s)", got.Action, got.Message)
+	}
+	if code, body := l.call(protocol.PathInstall, me, protocol.InstallRequest{Task: got.Task}, &second); code != http.StatusOK {
+		t.Fatalf("asking again: %d %s", code, body)
+	}
+	if second.Task != first.Task || second.Disk != first.Disk || string(second.Ignition) != string(first.Ignition) {
+		t.Errorf("another installation the second time: %+v and %+v", first.Disk, second.Disk)
+	}
+	if h := l.host(name); h.Status.Phase != v1alpha1.HostInstalling {
+		t.Errorf("%s: %s", h.Status.Phase, h.Status.Message)
+	}
+
+	// It stays one installation: nothing else is to be had this way.
+	for name, c := range map[string]struct {
+		task   string
+		before func(l *lab, host, me string)
+	}{
+		"another task":           {"task-m2", func(*lab, string, string) {}},
+		"the approval withdrawn": {"task-m1", func(l *lab, host, _ string) { l.approve(host, false) }},
+		"the host given back":    {"task-m1", func(l *lab, host, _ string) { l.release(host) }},
+		"the installation began": {"task-m1", func(l *lab, _, me string) {
+			l.report(me, protocol.Report{Event: protocol.EventProgress, Task: "task-m1", Progress: 3})
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := newLab(t, bootMedia("rack", nil))
+			host, me := l.enrol(l.token("rack"), machine(1))
+			l.approve(host, true)
+			l.claim(host, "m1")
+			if code, _ := l.call(protocol.PathInstall, me, protocol.InstallRequest{Task: "task-m1"}, nil); code != http.StatusOK {
+				t.Fatal(code)
+			}
+			c.before(l, host, me)
+			if code, body := l.call(protocol.PathInstall, me, protocol.InstallRequest{Task: c.task}, nil); code == http.StatusOK || strings.Contains(body, "join-") {
+				t.Errorf("the data went out again: %d", code)
+			}
+		})
+	}
+}
+
+// A machine that had its node's data and reports as if nothing happened lost it, with a disk half written.
+func TestIdleInTheMiddleOfAnInstallation(t *testing.T) {
+	l := newLab(t, bootMedia("rack", nil))
+	name, me := l.enrol(l.token("rack"), machine(1))
+	l.approve(name, true)
+	l.claim(name, "m1")
+	if code, _ := l.call(protocol.PathInstall, me, protocol.InstallRequest{Task: "task-m1"}, nil); code != http.StatusOK {
+		t.Fatal(code)
+	}
+	l.report(me, protocol.Report{Event: protocol.EventProgress, Task: "task-m1", Progress: 30})
+	if got := l.report(me, protocol.Report{}); got.Action != protocol.ActionWait {
+		t.Errorf("told to %s", got.Action)
+	}
+	if h := l.host(name); h.Status.Phase != v1alpha1.HostFailed || !strings.Contains(h.Status.Message, "stopped in the middle") {
+		t.Errorf("%s: %s", h.Status.Phase, h.Status.Message)
 	}
 }
 

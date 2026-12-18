@@ -39,6 +39,10 @@ type Record struct {
 type Start struct {
 	Nonce   string    `json:"nonce"`
 	Expires time.Time `json:"expires"`
+	// Enrolled: a machine enrolled with the nonce, and has not used its credential yet. Until it does, it may
+	// enrol again: the answer with the credential can get lost on the way, and the nonce is all the machine has.
+	// Its first request with the credential ends the start, long before a node could read the ISO.
+	Enrolled bool `json:"enrolled,omitempty"`
 }
 
 // Is tells whether this is the start with that nonce, and still in time.

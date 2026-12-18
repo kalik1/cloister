@@ -254,8 +254,9 @@ Nobody can sign in to a node, unless the pool has `sshAuthorizedKeys` (user `cor
 **Treat a boot media like a key.** Who has it can put a machine into your inventory. It holds an enrolment token and
 Cloister's CA, and no access to any cluster.
 
-- A new machine can do nothing but wait. It gets a node's credentials only after approval, once, and only the machine
-  that a pool took.
+- A new machine can do nothing but wait. It gets a node's credentials only after approval, and only the machine that
+  a pool took. If the answer gets lost on the way, that machine can ask again. With its first word about the
+  installation the credentials are deleted from this cluster, and nobody gets them a second time.
 - With `autoApprove` this protection is gone: every machine that starts from the media is erased and gets into a
   cluster. Use it only for a short time, with `reservedFor`.
 - **Revoke** a lost media (`spec.revoked: true`). At once nobody can download it, and no machine that starts from it

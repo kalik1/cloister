@@ -8,6 +8,8 @@ import (
 	"time"
 
 	v1alpha1 "github.com/kalik1/cloister/operator/api/v1alpha1"
+	"github.com/kalik1/cloister/operator/internal/metal/enrol"
+	"github.com/kalik1/cloister/operator/internal/metal/hostrecord"
 	"github.com/kalik1/cloister/operator/internal/metal/hoststate"
 	"github.com/kalik1/cloister/operator/internal/metal/protocol"
 )
@@ -195,7 +197,8 @@ func TestAStartCountsOnce(t *testing.T) {
 		})
 	}
 
-	// The same start a second time: whoever read the token later gets nothing from it.
+	// Many requests with one start are one machine that asks again: one credential is left, and with its first
+	// use the start is over, whoever reads the token later.
 	l := newLab(t, bootMedia("rack", nil))
 	host := l.installed("rack", 1)
 	l.release(host)
@@ -203,25 +206,65 @@ func TestAStartCountsOnce(t *testing.T) {
 	token := l.start(host, "rack")
 	var wg sync.WaitGroup
 	var mu sync.Mutex
-	in := 0
+	var credentials []string
 	for range 20 {
 		wg.Go(func() {
-			if code, _ := l.call(protocol.PathEnrol, "", protocol.EnrolRequest{Token: token, Inventory: machine(1)}, nil); code == http.StatusOK {
+			var me protocol.EnrolResponse
+			if code, _ := l.call(protocol.PathEnrol, "", protocol.EnrolRequest{Token: token, Inventory: machine(1)}, &me); code == http.StatusOK {
 				mu.Lock()
-				in++
+				credentials = append(credentials, enrol.Bearer(me.Host, me.Credential))
 				mu.Unlock()
 			}
 		})
 	}
 	wg.Wait()
-	if in != 1 {
-		t.Errorf("%d machines enrolled with one start", in)
+	good := 0
+	for _, c := range credentials {
+		if code, _ := l.call(protocol.PathReport, c, protocol.Report{}, nil); code == http.StatusOK {
+			good++
+		}
+	}
+	if good != 1 {
+		t.Errorf("%d credentials work after %d enrolments with one start", good, len(credentials))
 	}
 	if !l.host(host).Spec.Approved {
-		t.Error("the one machine that enrolled was not believed")
+		t.Error("the machine that enrolled was not believed")
 	}
+	if code, _ := l.call(protocol.PathEnrol, "", protocol.EnrolRequest{Token: token, Inventory: machine(1)}, nil); code != http.StatusForbidden {
+		t.Errorf("the start counted again after its credential was used: %d", code)
+	}
+	if r, err := hostrecord.Load(t.Context(), l.client, l.host(host)); err != nil || r.Start != nil {
+		t.Errorf("the start is still in the record: %+v, %v", r.Start, err)
+	}
+}
+
+// The answer to the enrolment of a start by Cloister can get lost. The token in the ISO is all the machine has, so
+// it must be able to ask again at once, until it has a credential and uses it.
+func TestStartAnswerLost(t *testing.T) {
+	l := newLab(t, bootMedia("rack", nil))
+	host := l.installed("rack", 1)
+	l.release(host)
+	l.clock = l.clock.Add(time.Hour)
+	token := l.start(host, "rack")
+	_, lost := l.enrol(token, machine(1))
+	// 15 seconds later the agent tries again.
+	l.clock = l.clock.Add(15 * time.Second)
+	var me protocol.EnrolResponse
+	if code, body := l.call(protocol.PathEnrol, "", protocol.EnrolRequest{Token: token, Inventory: machine(1)}, &me); code != http.StatusOK {
+		t.Fatalf("the machine is locked out after one lost answer: %d %s", code, body)
+	}
+	if !l.host(host).Spec.Approved {
+		t.Error("the approval did not come back")
+	}
+	if code, _ := l.call(protocol.PathReport, lost, protocol.Report{}, nil); code != http.StatusUnauthorized {
+		t.Errorf("the credential that got lost still works: %d", code)
+	}
+	if got := l.report(enrol.Bearer(me.Host, me.Credential), protocol.Report{}); got.Action != protocol.ActionWipe {
+		t.Errorf("told to %s", got.Action)
+	}
+	// From its first report on the machine has what it needs, and the token is worth nothing.
 	l.clock = l.clock.Add(time.Hour)
 	if code, _ := l.call(protocol.PathEnrol, "", protocol.EnrolRequest{Token: token, Inventory: machine(1)}, nil); code != http.StatusForbidden {
-		t.Errorf("the second use of a start: %d", code)
+		t.Errorf("the start counted again: %d", code)
 	}
 }

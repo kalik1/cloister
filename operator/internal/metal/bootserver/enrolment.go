@@ -87,12 +87,13 @@ func (s *server) enrol(ctx context.Context, live *settings, q protocol.EnrolRequ
 	secret, hash := enrol.NewCredential()
 	lost := false
 	err = hostrecord.Change(ctx, s.Client, h, func(r *hostrecord.Record) {
-		// The start is used up in the same write that makes the credential: two requests never share one.
+		// Checked again in the write that makes the credential: a start that was replaced or ended since counts
+		// for nothing. It ends with the first request that uses the credential (endStart).
 		if lost = own && !r.Start.Is(p.start, s.now()); lost {
 			return
 		}
 		if own {
-			r.Start = nil
+			r.Start.Enrolled = true
 		}
 		r.CredentialHash, r.DiskOnly = hash, installed
 	})
@@ -192,8 +193,8 @@ func (s *server) welcomeBack(ctx context.Context, p proof, h *v1alpha1.Host) (in
 		return false, startOver
 	}
 	// A machine that works now is not replaced. One that restarted waits here for the few minutes until its
-	// earlier start counts as gone.
-	if record.CredentialHash != "" && !record.DiskOnly && !hoststate.Silent(h, s.now()) {
+	// earlier start counts as gone. Not after a start by Cloister: it cut the power, so the earlier start is gone.
+	if !own && record.CredentialHash != "" && !record.DiskOnly && !hoststate.Silent(h, s.now()) {
 		return false, refuse(http.StatusConflict, "this machine answered a moment ago from an earlier start; it can enrol again after 3 minutes")
 	}
 	reason := hoststate.InstallReason(h)

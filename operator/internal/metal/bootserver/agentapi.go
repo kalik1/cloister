@@ -2,6 +2,7 @@ package bootserver
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
@@ -24,6 +25,10 @@ func (s *server) report(ctx context.Context, h *v1alpha1.Host, record hostrecord
 		// Nothing this machine says is written down: it may be anybody who knows the serial numbers of a node.
 		return instruct(h, record, nil), nil
 	}
+	waiting, err := hostrecord.LoadInstall(ctx, s.Client, h)
+	if err != nil {
+		return none, err
+	}
 	if q.Event == protocol.EventWritten || q.Event == protocol.EventWiped {
 		// The event decides about a disk and about what comes next: it must be about the task the machine was given.
 		if record.Task == "" || q.Task != record.Task {
@@ -40,6 +45,12 @@ func (s *server) report(ctx context.Context, h *v1alpha1.Host, record hostrecord
 		if q.Inventory != nil {
 			inventory := clean(*q.Inventory)
 			h.Status.Inventory = &inventory
+		}
+		// The agent installs in one go and sends nothing but events about its task until it is done. A plain
+		// report in the middle of an installation means that it is not installing: either the answer with its
+		// node's data got lost (then it asks again), or it had the data and lost it, with its disk half written.
+		if q.Event == "" && hoststate.InstallReason(h) == hoststate.ReasonInstalling && !fetchable(h, record, waiting) {
+			hoststate.Failed(h, "The machine stopped in the middle of its installation.")
 		}
 		if q.Task != "" && q.Task == record.Task {
 			switch q.Event {
@@ -73,9 +84,12 @@ func (s *server) report(ctx context.Context, h *v1alpha1.Host, record hostrecord
 			return none, err
 		}
 	}
-	waiting, err := hostrecord.LoadInstall(ctx, s.Client, h)
-	if err != nil {
-		return none, err
+	if waiting != nil && q.Event != "" && q.Task == record.Task && waiting.Task == q.Task {
+		// The machine has its node's data for sure: nobody needs it here any more.
+		if err := hostrecord.TakeInstall(ctx, s.Client, h, q.Task); err != nil && !errors.Is(err, hostrecord.ErrTaken) {
+			return none, err
+		}
+		waiting = nil
 	}
 	return instruct(h, record, waiting), nil
 }
@@ -101,6 +115,11 @@ func instruct(h *v1alpha1.Host, record hostrecord.Record, waiting *hostrecord.In
 		if installable(h, waiting) {
 			return protocol.Instruction{Action: protocol.ActionInstall, Message: h.Status.Message, Task: waiting.Task}
 		}
+	case hoststate.ReasonInstalling:
+		// The answer with its node's data did not arrive: it asks for it again.
+		if fetchable(h, record, waiting) {
+			return protocol.Instruction{Action: protocol.ActionInstall, Message: h.Status.Message, Task: waiting.Task}
+		}
 	case hoststate.ReasonWritten:
 		if record.Disk != nil {
 			return protocol.Instruction{Action: protocol.ActionBootDisk, Task: record.Task, Disk: record.Disk,
@@ -119,12 +138,29 @@ func installable(h *v1alpha1.Host, waiting *hostrecord.Install) bool {
 		waiting != nil && waiting.Task != "" && waiting.Claim == *h.Status.ClaimedBy
 }
 
-// install gives a machine its node, once.
-func (s *server) install(ctx context.Context, h *v1alpha1.Host, _ hostrecord.Record, q protocol.InstallRequest) (protocol.Installation, error) {
+// fetchable tells whether the machine may have the same node's data a second time: the installation began for this
+// very claim and task, and the machine has not said a word about it yet. The answer to its first request can get
+// lost on a slow network, and without this the host would wait in Installing until its pool gives it up. Nothing new
+// goes out: the same data to the same credential, to a disk that was chosen already.
+func fetchable(h *v1alpha1.Host, record hostrecord.Record, waiting *hostrecord.Install) bool {
+	return h.DeletionTimestamp.IsZero() && h.Status.ClaimedBy != nil &&
+		hoststate.MayServe(h, hoststate.ClusterKey(*h.Status.ClaimedBy)) &&
+		hoststate.InstallReason(h) == hoststate.ReasonInstalling &&
+		waiting != nil && waiting.Task != "" && waiting.Claim == *h.Status.ClaimedBy &&
+		record.Task == waiting.Task && record.Disk != nil
+}
+
+// install gives a machine its node. The data stays until the machine's first word about the installation (report),
+// so that an answer that got lost can be asked for again.
+func (s *server) install(ctx context.Context, h *v1alpha1.Host, record hostrecord.Record, q protocol.InstallRequest) (protocol.Installation, error) {
 	var none protocol.Installation
 	waiting, err := hostrecord.LoadInstall(ctx, s.Client, h)
 	if err != nil {
 		return none, err
+	}
+	if fetchable(h, record, waiting) && q.Task == waiting.Task {
+		s.Log.Info("installation asked for again", "host", h.Name, "cluster", h.Status.ClaimedBy.Cluster, "disk", record.Disk.Name)
+		return protocol.Installation{Task: waiting.Task, Disk: *record.Disk, Ignition: waiting.Ignition}, nil
 	}
 	if !installable(h, waiting) || q.Task != waiting.Task {
 		return none, refuse(http.StatusConflict, "there is nothing to install on this machine now")
@@ -154,7 +190,12 @@ func (s *server) install(ctx context.Context, h *v1alpha1.Host, _ hostrecord.Rec
 		}
 		return none, err
 	}
-	if err := hostrecord.TakeInstall(ctx, s.Client, h, waiting.Task); err != nil {
+	// The data must still be the one all of this was decided on: the pool replaces it when the host's settings change.
+	still, err := hostrecord.LoadInstall(ctx, s.Client, h)
+	if err == nil && (still == nil || still.Task != waiting.Task) {
+		err = hostrecord.ErrTaken
+	}
+	if err != nil {
 		_ = s.changeStatus(ctx, h, func(h *v1alpha1.Host) {
 			hoststate.Failed(h, "Cloister could not hand over the node's bootstrap data.")
 		})

@@ -74,6 +74,9 @@ func post[Q, A any](s *server, do func(context.Context, *settings, Q) (A, error)
 func hostPost[Q, A any](s *server, do func(context.Context, *v1alpha1.Host, hostrecord.Record, Q) (A, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		h, record, err := s.authenticate(r)
+		if err == nil {
+			err = s.endStart(r.Context(), h, &record)
+		}
 		if err != nil {
 			s.fail(w, r, err)
 			return
@@ -109,6 +112,22 @@ func (s *server) authenticate(r *http.Request) (*v1alpha1.Host, hostrecord.Recor
 		return nil, hostrecord.Record{}, denied
 	}
 	return h, record, nil
+}
+
+// endStart ends a start by Cloister once the machine uses the credential it got for it: from here on the token in
+// the ISO is worth nothing, whoever reads it.
+func (s *server) endStart(ctx context.Context, h *v1alpha1.Host, record *hostrecord.Record) error {
+	if record.Start == nil || !record.Start.Enrolled {
+		return nil
+	}
+	nonce := record.Start.Nonce
+	record.Start = nil
+	return hostrecord.Change(ctx, s.Client, h, func(r *hostrecord.Record) {
+		// A newer start, asked for in this very moment, stays.
+		if r.Start != nil && r.Start.Enrolled && r.Start.Nonce == nonce {
+			r.Start = nil
+		}
+	})
 }
 
 // signed lets a request through when its link was signed for this very path and has not expired.
