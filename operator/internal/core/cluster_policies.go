@@ -153,6 +153,11 @@ func nodesPolicy(in policyInput, ns string) *networkingv1.NetworkPolicy {
 
 // outside is the world without this cluster, link-local addresses and the blocked networks; then the exceptions to
 // the blocked networks, themselves without this cluster. There is no rule for IPv6, so it stays closed.
+//
+// An exception that lies within a network that is always closed is left out. "except" takes holes out of a network
+// and cannot close one around it, so such an exception would open this cluster, or the metadata service at
+// 169.254.169.254, to the nodes. Validation refuses it, but that is not enough: a cluster that runs goes on with a
+// spec that validation refuses, and this cluster's networks can change after the hosted cluster was made.
 func outside(in policyInput) []networkingv1.NetworkPolicyPeer {
 	always, _ := normalizeCIDRs(append(slices.Clone(in.Management), linkLocal))
 	blocked, _ := normalizeCIDRs(append(slices.Clone(always), in.Spec.Isolation.BlockedCIDRs...))
@@ -160,6 +165,9 @@ func outside(in policyInput) []networkingv1.NetworkPolicyPeer {
 	peers := []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: world, Except: holesIn(world, blocked)}}}
 	allowed, _ := normalizeCIDRs(in.Spec.Isolation.AllowedCIDRs)
 	for _, a := range allowed {
+		if _, closed := within(a, always); closed {
+			continue
+		}
 		peers = append(peers, networkingv1.NetworkPolicyPeer{IPBlock: &networkingv1.IPBlock{CIDR: a, Except: holesIn(a, always)}})
 	}
 	return peers

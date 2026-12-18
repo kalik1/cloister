@@ -82,11 +82,11 @@ func validateNetworks(hc *v1.HostedCluster, management []string) error {
 		}
 	}
 	for _, s := range hc.Spec.Isolation.AllowedCIDRs {
-		p, _ := parseCIDR(s)
-		for _, m := range management {
-			if q, err := parseCIDR(m); err == nil && contains(q, p) {
-				return fmt.Errorf("isolation.allowedCIDRs: %s is inside this cluster's own network %s, which is always blocked", s, m)
-			}
+		if m, inside := within(s, management); inside {
+			return fmt.Errorf("isolation.allowedCIDRs: %s is inside this cluster's own network %s, which is always blocked", s, m)
+		}
+		if _, inside := within(s, []string{linkLocal}); inside {
+			return fmt.Errorf("isolation.allowedCIDRs: %s is inside %s, the link-local addresses, which are always blocked: the metadata service of a cloud answers there", s, linkLocal)
 		}
 	}
 	return nil

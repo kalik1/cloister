@@ -65,6 +65,20 @@ func overlapping(cidr string, list []string) (string, bool) {
 	return "", false
 }
 
+// within finds the first network of the list that holds cidr whole, or is the same.
+func within(cidr string, list []string) (string, bool) {
+	p, err := parseCIDR(cidr)
+	if err != nil {
+		return "", false
+	}
+	for _, s := range list {
+		if q, err := parseCIDR(s); err == nil && contains(q, p) {
+			return s, true
+		}
+	}
+	return "", false
+}
+
 // holesIn are the networks of the list inside cidr, for the "except" of a network policy, which refuses others.
 func holesIn(cidr string, list []string) []string {
 	p, err := parseCIDR(cidr)
