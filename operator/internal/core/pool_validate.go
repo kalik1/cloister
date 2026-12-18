@@ -33,7 +33,7 @@ func ValidatePool(p *v1.NodePool, hc *v1.HostedCluster, provider *v1.NodeProvide
 	}
 	elsewhere := provider.Spec.Type == v1.ProviderClusterAPI || provider.Spec.Driver == v1.ProviderMetal
 	if elsewhere && hc.Spec.Endpoint.Type == v1.EndpointPassthrough {
-		return bad("provider", "with the endpoint type Passthrough the nodes use an address inside this cluster, which %s nodes cannot reach. Make the cluster with NodePort or LoadBalancer", provider.Name)
+		return bad("provider", "with the endpoint type Passthrough, people reach the API server by name on port 443, but the nodes need the API server and Konnectivity on an address of their own: they get the control plane's Service, inside this cluster, which %s nodes cannot reach. The endpoint cannot change after the cluster is made: for these nodes, make a cluster with NodePort or LoadBalancer", provider.Name)
 	}
 	if provider.Spec.Type == v1.ProviderClusterAPI && provider.Spec.ClusterTemplate != nil && hc.Spec.InfrastructureProvider != provider.Name {
 		return bad("provider", "%s needs a cluster made for it: set infrastructureProvider to %s when you create the cluster", provider.Name, provider.Name)

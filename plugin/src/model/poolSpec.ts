@@ -135,7 +135,7 @@ export function providerRefusal(p: NodeProvider, cluster: HostedCluster | null |
   const owner = cluster.spec.infrastructureProvider;
   if (owner && owner !== p.metadata.name) return `Every pool of ${cluster.metadata.name} runs on ${owner}: an external provider owns the whole cluster.`;
   if (!owner && p.spec.type === 'ClusterAPI') return `${p.spec.displayName} must own the whole cluster: choose it when you create the cluster.`;
-  if (cluster.spec.endpoint?.type === 'Passthrough' && (p.spec.type === 'ClusterAPI' || p.spec.driver === 'metal')) return 'The API server of this cluster is published by name (Passthrough), which only nodes inside this cluster can reach.';
+  if (cluster.spec.endpoint?.type === 'Passthrough' && (p.spec.type === 'ClusterAPI' || p.spec.driver === 'metal')) return "People reach this cluster's API server by name on port 443, but its nodes cannot use the name: they need the API server and Konnectivity on an address of their own. With Passthrough that address is the control plane's Service, inside this cluster, where physical and cloud machines cannot reach it. The endpoint cannot change after the cluster is made: for these machines, make a cluster with NodePort or LoadBalancer.";
   return null;
 }
 

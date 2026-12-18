@@ -42,6 +42,12 @@ Open these ways in your firewall:
 | The controller in this cluster | your BMCs | TCP 443 |
 | Your BMCs, for `boot-media` | this cluster | TCP 30443 |
 
+Physical machines need a cluster whose endpoint is `NodePort` or `LoadBalancer`. A cluster published by name
+(`Passthrough`) answers people on `https://api.<cluster>.<domain>:443`, but its nodes cannot use that name alone: pods of
+the hosted cluster, the network plug-in among them, reach the API server at the address behind `kubernetes.default`,
+without a name Traefik could route by, and Konnectivity needs a port of its own. Such a cluster gives its nodes the
+control plane's Service, an address inside this cluster that only its virtual machines and pods reach. The endpoint cannot change after the cluster is made.
+
 ## 1. Make a boot media
 
 In the console: **Hosts**, then **New boot media**. Or:

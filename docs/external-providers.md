@@ -49,7 +49,8 @@ Make another `NodeProvider` for another place.
   kind. Without it the pool stays without nodes, and its status says that the request was forbidden.
 - **A network the nodes can use.** The examples name an existing one, so the provider makes none. From it the nodes
   must reach the published address of the hosted API server, on its port and on the port of konnectivity. The
-  endpoint type `LoadBalancer` or `NodePort` with an address that is reachable from the cloud is what fits.
+  endpoint type `LoadBalancer` or `NodePort` with an address that is reachable from the cloud is what fits. `Passthrough`
+  does not: people reach its name on port 443, but the nodes get an address inside this cluster.
 - **A machine image** with kubeadm and the kubelet of the pool's Kubernetes version, such as one made with
   [image-builder](https://image-builder.sigs.k8s.io/). Cloister does not install Kubernetes on these machines.
 - **The cloud's controller manager, in the hosted cluster.** Nodes of an external provider start their kubelet with

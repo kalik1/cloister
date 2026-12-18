@@ -131,12 +131,12 @@ export function endpointChoices(platform: PlatformStatus | undefined, config: Cl
     {
       type: 'Passthrough',
       title: 'A name on port 443',
-      text: `https://${domain ? `api.${name || '<name>'}.${domain}` : '<a name>'}: friendly to firewalls. Traefik passes the connection on by name; only the hosted API server decrypts it.`,
+      text: `https://${domain ? `api.${name || '<name>'}.${domain}` : '<a name>'}: friendly to firewalls. Traefik passes the connection on by name; only the hosted API server decrypts it. The nodes use an address inside this cluster, so they can be virtual machines or pods, not physical or cloud machines.`,
       reason:
         platform && !platform.traefik
           ? 'This cluster has no Traefik, which would pass the connection on.'
           : outside
-          ? `${outside.spec.displayName} cannot use it: nodes outside this cluster do not reach its inner address.`
+          ? `${outside.spec.displayName} cannot use it: people reach the name, but nodes need an address of their own, and with this choice it is inside this cluster.`
           : platform && !domain
           ? 'No ingress domain is known. Set one under Settings, Network.'
           : null,
