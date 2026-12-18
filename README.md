@@ -70,6 +70,7 @@ spec:
 - [Nodes as pods, and their limits](docs/node-pods.md)
 - [Physical machines: ISO, PXE, approval](docs/bare-metal.md)
 - [Snapshots and how to restore one](docs/restore.md)
+- [Nodes at a cloud provider: the contract, with examples for AWS and GCP that were never run](docs/external-providers.md)
 
 ## Remove
 
