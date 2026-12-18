@@ -252,7 +252,8 @@ func (h *hostedAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (h *hostedAPI) echoWebSocket(w http.ResponseWriter, r *http.Request) {
 	up := websocket.Upgrader{Subprotocols: []string{"v5.channel.k8s.io"}, CheckOrigin: func(*http.Request) bool { return true }}
-	conn, err := up.Upgrade(w, r, nil)
+	// As an application behind the pod proxy could answer.
+	conn, err := up.Upgrade(w, r, http.Header{"Set-Cookie": {"session=1"}, "Access-Control-Allow-Origin": {"*"}})
 	if err != nil {
 		return
 	}
@@ -273,7 +274,7 @@ func (h *hostedAPI) echoRaw(w http.ResponseWriter) {
 		return
 	}
 	defer func() { _ = conn.Close() }()
-	_, _ = io.WriteString(conn, "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: SPDY/3.1\r\nX-Stream-Protocol-Version: v4.channel.k8s.io\r\n\r\n")
+	_, _ = io.WriteString(conn, "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: SPDY/3.1\r\nX-Stream-Protocol-Version: v4.channel.k8s.io\r\nSet-Cookie: session=1\r\nLocation: https://evil.example/\r\n\r\n")
 	_, _ = io.Copy(conn, buf)
 }
 

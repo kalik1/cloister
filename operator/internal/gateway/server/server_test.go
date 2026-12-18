@@ -239,11 +239,14 @@ func TestWebSocketSession(t *testing.T) {
 		t.Fatalf("a read-only user got a session: %v %v", resp, err)
 	}
 
-	conn, _, err := dialer.Dial(url, http.Header{"X-Remote-User": {"ada"}, "Cookie": {"a=b"}, "Origin": {"https://console.example"}})
+	conn, resp, err := dialer.Dial(url, http.Header{"X-Remote-User": {"ada"}, "Cookie": {"a=b"}, "Origin": {"https://console.example"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = conn.Close() }()
+	if h := resp.Header; h.Get("Set-Cookie") != "" || h.Get("Access-Control-Allow-Origin") != "" {
+		t.Errorf("the answer that opens the session brings headers of the hosted cluster to the console: %v", h)
+	}
 	if conn.Subprotocol() != "v5.channel.k8s.io" {
 		t.Errorf("subprotocol %q", conn.Subprotocol())
 	}
@@ -279,6 +282,9 @@ func TestSPDYSession(t *testing.T) {
 	}
 	if resp.StatusCode != http.StatusSwitchingProtocols || resp.Header.Get("X-Stream-Protocol-Version") != "v4.channel.k8s.io" {
 		t.Fatalf("got %d %v", resp.StatusCode, resp.Header)
+	}
+	if h := resp.Header; h.Get("Set-Cookie") != "" || h.Get("Location") != "" {
+		t.Errorf("the answer that opens the session brings headers of the hosted cluster to the console: %v", h)
 	}
 	_, _ = io.WriteString(conn, "bytes")
 	got := make([]byte, 5)

@@ -95,6 +95,9 @@ func describe(cluster string, err error) string {
 // checkAnswer looks at an answer before it goes to the caller.
 func (f Forwarding) checkAnswer(resp *http.Response) error {
 	if resp.StatusCode == http.StatusSwitchingProtocols {
+		// A browser reads the headers of this answer too, cookies included, before the session starts.
+		resp.Header.Del("Location")
+		cleanAnswer(resp.Header)
 		return nil
 	}
 	if resp.StatusCode == http.StatusUnauthorized {
