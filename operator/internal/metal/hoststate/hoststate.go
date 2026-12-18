@@ -66,9 +66,7 @@ func InstallReason(h *v1alpha1.Host) string {
 
 // MustWipe tells whether the disk holds an old node that has to be erased first.
 func MustWipe(h *v1alpha1.Host) bool {
-	return h.Status.ClaimedBy == nil &&
-		meta.IsStatusConditionFalse(h.Status.Conditions, ConditionClean) &&
-		(h.Spec.WipeOnRelease == nil || *h.Spec.WipeOnRelease)
+	return h.Status.ClaimedBy == nil && Used(h) && (h.Spec.WipeOnRelease == nil || *h.Spec.WipeOnRelease)
 }
 
 // Claim gives a free host to a machine.
@@ -86,7 +84,7 @@ func Release(h *v1alpha1.Host) {
 	h.Status.Progress = 0
 	meta.RemoveStatusCondition(&h.Status.Conditions, ConditionInstalled)
 	meta.RemoveStatusCondition(&h.Status.Conditions, ConditionJoined)
-	if meta.IsStatusConditionFalse(h.Status.Conditions, ConditionClean) {
+	if Used(h) {
 		set(h, ConditionClean, metav1.ConditionFalse, "OldNode", "The disk holds the node of an earlier pool.")
 	}
 }
@@ -164,8 +162,8 @@ func derive(h *v1alpha1.Host, now time.Time) (v1alpha1.HostPhase, string) {
 	silent := Silent(h, now)
 	if MustWipe(h) {
 		switch {
-		case !h.Spec.Approved:
-			return v1alpha1.HostReleasing, "Its disk still holds an old node. Approve the host again to erase it."
+		case !MayErase(h):
+			return v1alpha1.HostReleasing, "Its disk still holds an old node, and nothing is erased before somebody approves the host. " + howToVouch
 		case silent && h.Spec.BMC != nil:
 			return v1alpha1.HostReleasing, "Its disk still holds an old node. Cloister starts the machine from its boot media to erase it."
 		case silent:
@@ -183,6 +181,10 @@ func derive(h *v1alpha1.Host, now time.Time) (v1alpha1.HostPhase, string) {
 		return v1alpha1.HostOffline, "The machine never reported. Start it from a Cloister boot media."
 	case silent:
 		return v1alpha1.HostOffline, "The machine is off, or runs something else. Start it from a Cloister boot media to use it."
+	case !h.Spec.Approved && h.Annotations[AnnotationApprovedFor] != "":
+		return v1alpha1.HostAvailable, "Ready for " + h.Annotations[AnnotationApprovedFor] + " only, the cluster whose node it ran. For every other cluster: " + howToVouch
+	case !h.Spec.Approved && Used(h):
+		return v1alpha1.HostDiscovered, "Its disk holds an old node that is kept (wipeOnRelease is false). " + howToVouch
 	case !h.Spec.Approved:
 		d, err := ChooseDisk(h.Status.Inventory, h.Spec.InstallDisk)
 		if err != nil {
@@ -208,7 +210,7 @@ func deriveClaimed(h *v1alpha1.Host, c *v1alpha1.HostClaim, now time.Time) (v1al
 		return v1alpha1.HostRebooting, "The disk is written. The machine restarts, installs Kubernetes and joins " + c.Cluster + "."
 	case Silent(h, now):
 		return v1alpha1.HostOffline, "The machine stopped answering before its installation was complete."
-	case !h.Spec.Approved:
+	case !MayServe(h, ClusterKey(*c)):
 		return v1alpha1.HostClaimed, "The machine restarted before its installation. Approve the host again to go on."
 	case reason == ReasonInstalling:
 		return v1alpha1.HostInstalling, installed.Message

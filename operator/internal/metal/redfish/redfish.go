@@ -17,11 +17,16 @@ import (
 	"time"
 )
 
+// offWithin is how long a machine may take to lose its power.
+const offWithin = time.Minute
+
 // Client talks to one machine's controller.
 type Client struct {
 	system         *url.URL
 	user, password string
 	http           *http.Client
+	// lookEvery is the pause between two looks at a machine that is turning off.
+	lookEvery time.Duration
 }
 
 // New makes a client. address is the machine's system resource, as https://bmc.example/redfish/v1/Systems/1.
@@ -36,7 +41,7 @@ func New(address, user, password string, insecure bool) (*Client, error) {
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	// Almost every controller has a certificate of its own making. The person decides, for each host.
 	t.TLSClientConfig = &tls.Config{InsecureSkipVerify: insecure} //nolint:gosec
-	return &Client{system: u, user: user, password: password, http: &http.Client{
+	return &Client{system: u, user: user, password: password, lookEvery: 2 * time.Second, http: &http.Client{
 		Timeout: 30 * time.Second, Transport: t,
 		// The password goes to the address that was configured and nowhere else.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -109,10 +114,19 @@ func (c *Client) reset(ctx context.Context, wanted ...string) error {
 	return c.send(ctx, http.MethodPost, s.Actions.Reset.Target, "", map[string]any{"ResetType": how})
 }
 
-// BootISO puts an ISO into the machine's virtual drive and starts the machine from it, this one time.
+// BootISO puts an ISO into the machine's virtual drive and starts the machine from it, this one time. The power is
+// cut before the ISO goes in: the system that ran until now must never get to read it, because the ISO proves to
+// the boot server that the machine was started by Cloister.
 func (c *Client) BootISO(ctx context.Context, iso string) error {
 	var s system
-	tag, err := c.get(ctx, c.system.Path, &s)
+	if _, err := c.get(ctx, c.system.Path, &s); err != nil {
+		return err
+	}
+	// Before anything changes: a machine without a virtual drive keeps running.
+	if _, _, err := c.drive(ctx, s); err != nil {
+		return err
+	}
+	tag, err := c.cutPower(ctx)
 	if err != nil {
 		return err
 	}
@@ -120,10 +134,8 @@ func (c *Client) BootISO(ctx context.Context, iso string) error {
 	if err != nil {
 		return err
 	}
-	if media.Inserted && media.Actions.Eject.Target != "" {
-		if err := c.send(ctx, http.MethodPost, media.Actions.Eject.Target, "", map[string]any{}); err != nil {
-			return fmt.Errorf("take the old media out of the virtual drive: %w", err)
-		}
+	if err := c.eject(ctx, media); err != nil {
+		return err
 	}
 	if err := c.insert(ctx, drive, media, iso); err != nil {
 		return fmt.Errorf("put the boot media into the virtual drive: %w", err)
@@ -132,10 +144,62 @@ func (c *Client) BootISO(ctx context.Context, iso string) error {
 	if err := c.send(ctx, http.MethodPatch, c.system.Path, tag, once); err != nil {
 		return fmt.Errorf("choose the virtual drive for the next start: %w", err)
 	}
-	if s.PowerState == "Off" {
-		return c.On(ctx)
+	return c.On(ctx)
+}
+
+// Eject takes the media out of the virtual drive. An empty drive is fine.
+func (c *Client) Eject(ctx context.Context) error {
+	var s system
+	if _, err := c.get(ctx, c.system.Path, &s); err != nil {
+		return err
 	}
-	return c.Reset(ctx)
+	_, media, err := c.drive(ctx, s)
+	if err != nil {
+		return err
+	}
+	return c.eject(ctx, media)
+}
+
+func (c *Client) eject(ctx context.Context, media virtualMedia) error {
+	if !media.Inserted {
+		return nil
+	}
+	if media.Actions.Eject.Target == "" {
+		return errors.New("the BMC offers no way to take the media out of the virtual drive: do it in the BMC's own pages")
+	}
+	if err := c.send(ctx, http.MethodPost, media.Actions.Eject.Target, "", map[string]any{}); err != nil {
+		return fmt.Errorf("take the media out of the virtual drive: %w", err)
+	}
+	return nil
+}
+
+// cutPower turns the machine off without asking its system, waits until it is off, and returns the tag of the
+// system as it is then.
+func (c *Client) cutPower(ctx context.Context) (tag string, err error) {
+	asked := false
+	for end := time.Now().Add(offWithin); ; {
+		var s system
+		if tag, err = c.get(ctx, c.system.Path, &s); err != nil {
+			return "", err
+		}
+		if s.PowerState == "Off" {
+			return tag, nil
+		}
+		if !asked {
+			if err := c.reset(ctx, "ForceOff"); err != nil {
+				return "", err
+			}
+			asked = true
+		}
+		if time.Now().After(end) {
+			return "", errors.New("the machine did not turn off within a minute; turn it off in the BMC's own pages, then ask again")
+		}
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-time.After(c.lookEvery):
+		}
+	}
 }
 
 func (c *Client) insert(ctx context.Context, drive string, media virtualMedia, iso string) error {

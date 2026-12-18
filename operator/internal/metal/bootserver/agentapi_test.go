@@ -87,8 +87,12 @@ func TestLifeOfAHost(t *testing.T) {
 		t.Fatalf("a released host got %+v", got)
 	}
 	l.report(me, protocol.Report{Event: protocol.EventWiped, Task: got.Task})
-	if h := l.host(name); h.Status.Phase != v1alpha1.HostAvailable {
+	h = l.host(name)
+	if h.Status.Phase != v1alpha1.HostAvailable || !strings.Contains(h.Status.Message, "cloister-demo/demo only") {
 		t.Errorf("after the wipe: %s (%s)", h.Status.Phase, h.Status.Message)
+	}
+	if h.Spec.Approved {
+		t.Error("the machine vouched for itself: its approval came back without a person")
 	}
 	if got := l.report(me, protocol.Report{}); got.Action != protocol.ActionWait {
 		t.Errorf("a clean host got %s", got.Action)
@@ -230,10 +234,16 @@ func TestReleasedHostIsNotWipedWithoutApproval(t *testing.T) {
 	if code, _ := l.call(protocol.PathInstall, me, protocol.InstallRequest{Task: "task-m1"}, nil); code != http.StatusOK {
 		t.Fatal(code)
 	}
-	l.release(name)
 	l.approve(name, false)
+	l.release(name)
 	if got := l.report(me, protocol.Report{}); got.Action != protocol.ActionWait {
 		t.Errorf("got %s", got.Action)
+	}
+	if code, _ := l.call(protocol.PathReport, me, protocol.Report{Event: protocol.EventWiped, Task: "task-m1"}, nil); code != http.StatusOK {
+		t.Errorf("a report about the right task: %d", code)
+	}
+	if h := l.host(name); !hoststate.MustWipe(h) {
+		t.Error("a wipe nobody approved counted")
 	}
 	// A report about a wipe nobody asked for must not free the host.
 	if code, _ := l.call(protocol.PathReport, me, protocol.Report{Event: protocol.EventWiped, Task: "made-up"}, nil); code != http.StatusConflict {

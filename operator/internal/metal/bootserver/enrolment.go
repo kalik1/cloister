@@ -29,7 +29,14 @@ type proof struct {
 	// a machine known already may come back with them, but a person approves it again.
 	strong  bool
 	expired bool
+	// start is the nonce of a token made for one start of this very machine through its baseboard controller. It
+	// proves more than any other token, once: the host's record says whether that start is still to come.
+	start string
 }
+
+// startOver answers a token of one start that does not count: used already, replaced by a newer start, too old, or
+// made for another machine. Like a used start over the network it is refused, not taken for less.
+var startOver = refuse(http.StatusForbidden, "this boot media was made for one start of one machine, and that start is over; ask Cloister to start the machine from the media again")
 
 // enrol puts a machine in the inventory, or finds it there, and gives it a credential for this start.
 func (s *server) enrol(ctx context.Context, live *settings, q protocol.EnrolRequest) (protocol.EnrolResponse, error) {
@@ -51,9 +58,19 @@ func (s *server) enrol(ctx context.Context, live *settings, q protocol.EnrolRequ
 		return none, refuse(http.StatusForbidden, "another machine used this network start already; restart the machine")
 	}
 
+	own := token.Kind == enrol.KindStart
+	if own {
+		if token.Host != name || token.Nonce == "" {
+			return none, startOver
+		}
+		p.start = token.Nonce
+	}
+
 	h := &v1alpha1.Host{}
 	err = s.Client.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: name}, h)
 	switch {
+	case apierrors.IsNotFound(err) && own:
+		return none, startOver // the host was deleted since
 	case apierrors.IsNotFound(err):
 		if h, err = s.create(ctx, p, name); err != nil {
 			return none, err
@@ -67,8 +84,22 @@ func (s *server) enrol(ctx context.Context, live *settings, q protocol.EnrolRequ
 	}
 
 	secret, hash := enrol.NewCredential()
-	if err := hostrecord.Change(ctx, s.Client, h, func(r *hostrecord.Record) { r.CredentialHash = hash }); err != nil {
+	lost := false
+	err = hostrecord.Change(ctx, s.Client, h, func(r *hostrecord.Record) {
+		// The start is used up in the same write that makes the credential: two requests never share one.
+		if lost = own && !r.Start.Is(p.start, s.now()); lost {
+			return
+		}
+		if own {
+			r.Start = nil
+		}
+		r.CredentialHash = hash
+	})
+	if err != nil {
 		return none, err
+	}
+	if lost {
+		return none, startOver
 	}
 	err = s.changeStatus(ctx, h, func(h *v1alpha1.Host) {
 		h.Status.Inventory = &inventory
@@ -81,7 +112,7 @@ func (s *server) enrol(ctx context.Context, live *settings, q protocol.EnrolRequ
 	if err != nil {
 		return none, err
 	}
-	s.Log.Info("machine enrolled", "host", name, "media", p.media.Name, "kind", token.Kind)
+	s.Log.Info("machine enrolled", "host", name, "media", p.media.Name, "kind", token.Kind, "startedByCloister", own)
 	return protocol.EnrolResponse{Host: name, Credential: secret}, nil
 }
 
@@ -135,7 +166,9 @@ func (s *server) create(ctx context.Context, p proof, name string) (*v1alpha1.Ho
 }
 
 // welcomeBack decides what a machine that is known already may keep. Its serial numbers are no secret, so they
-// prove little: whoever has a media and knows them could pose as the machine while it is off.
+// prove little: whoever has a media and knows them could pose as the machine while it is off. And a machine that
+// ran a node may still run it: what it says about itself proves nothing. Only a start that Cloister made itself
+// through the baseboard controller needs no person.
 func (s *server) welcomeBack(ctx context.Context, p proof, h *v1alpha1.Host) error {
 	if !h.DeletionTimestamp.IsZero() {
 		return refuse(http.StatusConflict, "this host is being deleted; the machine enrols again in a moment")
@@ -143,6 +176,10 @@ func (s *server) welcomeBack(ctx context.Context, p proof, h *v1alpha1.Host) err
 	record, err := hostrecord.Load(ctx, s.Client, h)
 	if err != nil {
 		return err
+	}
+	own := p.start != ""
+	if own && (p.expired || !record.Start.Is(p.start, s.now())) {
+		return startOver
 	}
 	// A machine that works now is not replaced. One that restarted waits here for the few minutes until its
 	// earlier start counts as gone.
@@ -153,14 +190,24 @@ func (s *server) welcomeBack(ctx context.Context, p proof, h *v1alpha1.Host) err
 	if reason == hoststate.ReasonWritten {
 		return nil // it only gets told to start from its disk
 	}
-	keeps := p.strong && (reason != hoststate.ReasonClaimed || p.media.Spec.AutoApprove)
-	if h.Spec.Approved && !keeps {
-		before := h.DeepCopy()
-		h.Spec.Approved = false
+	before, changed := h.DeepCopy(), false
+	switch {
+	case own:
+		changed = hoststate.Restore(h)
+	case !p.strong || (reason == hoststate.ReasonClaimed && !p.media.Spec.AutoApprove):
+		changed = hoststate.Withdraw(h)
+	default:
+		changed = hoststate.Doubt(h)
+	}
+	if changed {
 		if err := s.Client.Patch(ctx, h, client.MergeFromWithOptions(before, client.MergeFromWithOptimisticLock{})); err != nil {
+			if apierrors.IsConflict(err) {
+				return refuse(http.StatusConflict, "the host changed a moment ago; the machine enrols again in a moment")
+			}
 			return err
 		}
-		s.Log.Info("approval withdrawn", "host", h.Name, "media", p.media.Name, "expired", p.expired)
+		s.Log.Info("approval changed", "host", h.Name, "media", p.media.Name, "approved", h.Spec.Approved,
+			"onlyFor", h.Annotations[hoststate.AnnotationApprovedFor], "expired", p.expired, "startedByCloister", own)
 	}
 	return nil
 }

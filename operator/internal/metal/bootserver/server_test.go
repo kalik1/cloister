@@ -168,17 +168,21 @@ func (l *lab) approve(name string, yes bool) {
 	l.t.Helper()
 	h := l.host(name)
 	h.Spec.Approved = yes
+	hoststate.Settle(h) // the host controller does that a moment after the person
 	if err := l.client.Update(context.Background(), h); err != nil {
 		l.t.Fatal(err)
 	}
 }
 
-// claim does what the metal driver does.
-func (l *lab) claim(name, machine string) {
+// claim does what the metal driver does, for a machine of the cluster demo.
+func (l *lab) claim(name, machine string) { l.claimFor(name, machine, "demo") }
+
+// claimFor claims without asking whether the cluster may have the host: the boot server has to know that itself.
+func (l *lab) claimFor(name, machine, cluster string) {
 	l.t.Helper()
 	ctx := context.Background()
 	h := l.host(name)
-	c := v1alpha1.HostClaim{Cluster: "demo", Pool: "metal", Namespace: "cloister-demo", Machine: machine}
+	c := v1alpha1.HostClaim{Cluster: cluster, Pool: "metal", Namespace: "cloister-" + cluster, Machine: machine}
 	hoststate.Claim(h, c)
 	if err := l.client.Status().Update(ctx, h); err != nil {
 		l.t.Fatal(err)
@@ -189,13 +193,34 @@ func (l *lab) claim(name, machine string) {
 	}
 }
 
+// release does what the metal driver does: first the approval, then the claim.
 func (l *lab) release(name string) {
 	l.t.Helper()
 	h := l.host(name)
+	if hoststate.Suspend(h) {
+		if err := l.client.Update(context.Background(), h); err != nil {
+			l.t.Fatal(err)
+		}
+		h = l.host(name)
+	}
 	hoststate.Release(h)
 	if err := l.client.Status().Update(context.Background(), h); err != nil {
 		l.t.Fatal(err)
 	}
+}
+
+// start does what the host controller does before it starts a machine through its BMC, and returns the token of
+// that start's ISO.
+func (l *lab) start(name, m string) string {
+	l.t.Helper()
+	nonce := enrol.NewNonce()
+	err := hostrecord.Change(context.Background(), l.client, l.host(name), func(r *hostrecord.Record) {
+		r.Start = &hostrecord.Start{Nonce: nonce, Expires: l.clock.Add(6 * time.Hour)}
+	})
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	return enrol.StartToken(l.s.live.Load().enrolmentKey, m, "uid-"+m, name, nonce)
 }
 
 func (l *lab) get(server *httptest.Server, path string, header map[string]string) (*http.Response, string) {
@@ -244,6 +269,11 @@ func TestDownloadsNeedASignedLink(t *testing.T) {
 		"good, image not there yet":    {l.https, l.link("/media/rack.iso"), http.StatusServiceUnavailable},
 		"expired media":                {l.https, l.link("/media/old.iso"), http.StatusGone},
 		"revoked media":                {l.https, l.link("/media/gone.iso"), http.StatusGone},
+		"one start, no signature":      {l.https, "/start/rack/host-1/abc.iso", http.StatusForbidden},
+		"one start, another's link":    {l.https, strings.Replace(l.link("/start/rack/host-1/abc.iso"), "host-1", "host-2", 1), http.StatusForbidden},
+		"one start, image not there":   {l.https, l.link("/start/rack/host-1/abc.iso"), http.StatusServiceUnavailable},
+		"one start, revoked media":     {l.https, l.link("/start/gone/host-1/abc.iso"), http.StatusGone},
+		"one start, not on plain HTTP": {l.http, l.link("/start/rack/host-1/abc.iso"), http.StatusNotFound},
 		"the ISO is not on plain HTTP": {l.http, l.link("/media/rack.iso"), http.StatusNotFound},
 		"PXE config without signature": {l.http, "/pxe/rack/config.ign", http.StatusForbidden},
 		"the agent API is not on HTTP": {l.http, protocol.PathEnrol, http.StatusNotFound},
@@ -331,4 +361,9 @@ func TestRealISODownload(t *testing.T) {
 	if resp.StatusCode != 200 || !strings.HasPrefix(script, "#!ipxe\n") || !strings.Contains(script, "console=ttyS0") || strings.Contains(script, "cloister.media.") {
 		t.Errorf("script %d:\n%s", resp.StatusCode, script)
 	}
+}
+
+// startTokenOf signs a token for a start the host's record may know nothing of.
+func startTokenOf(l *lab, host, nonce string) string {
+	return enrol.StartToken(l.s.live.Load().enrolmentKey, "rack", "uid-rack", host, nonce)
 }

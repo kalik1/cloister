@@ -71,6 +71,25 @@ func (s *server) serveISO(w http.ResponseWriter, r *http.Request, live *settings
 		http.NotFound(w, r)
 		return
 	}
+	s.serveImage(w, r, live, name, func(m *v1alpha1.BootMedia) string {
+		return enrol.MediaToken(live.enrolmentKey, m.Name, string(m.UID))
+	})
+}
+
+// serveStart streams the ISO for one start of one host through its baseboard controller. Its token is of no use to
+// any other machine, and to this one only once: nothing worth reading stays in the virtual drive.
+func (s *server) serveStart(w http.ResponseWriter, r *http.Request, live *settings) {
+	nonce, isISO := strings.CutSuffix(r.PathValue("file"), ".iso")
+	if !isISO {
+		http.NotFound(w, r)
+		return
+	}
+	s.serveImage(w, r, live, r.PathValue("media"), func(m *v1alpha1.BootMedia) string {
+		return enrol.StartToken(live.enrolmentKey, m.Name, string(m.UID), r.PathValue("host"), nonce)
+	})
+}
+
+func (s *server) serveImage(w http.ResponseWriter, r *http.Request, live *settings, name string, token func(*v1alpha1.BootMedia) string) {
 	m, err := s.usable(r.Context(), live, name)
 	if err != nil {
 		s.fail(w, r, err)
@@ -84,7 +103,7 @@ func (s *server) serveISO(w http.ResponseWriter, r *http.Request, live *settings
 	defer f.Close()
 	config, err := liveconfig.Render(liveconfig.Options{
 		BootURL: live.urls.HTTPS, CA: live.ca, Media: m,
-		Token: enrol.MediaToken(live.enrolmentKey, m.Name, string(m.UID)),
+		Token: token(m),
 	})
 	if err != nil {
 		s.fail(w, r, refuse(http.StatusConflict, err.Error()))

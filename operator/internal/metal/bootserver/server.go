@@ -180,6 +180,7 @@ func (s *server) certificate(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 func (s *server) httpsHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /media/{file}", s.signed(s.serveISO))
+	mux.HandleFunc("GET /start/{media}/{host}/{file}", s.signed(s.serveStart))
 	mux.HandleFunc("GET "+protocol.PathBinary+"{file}", s.serveAgent)
 	mux.HandleFunc("POST "+protocol.PathEnrol, post(s, s.enrol))
 	mux.HandleFunc("POST "+protocol.PathReport, hostPost(s, s.report))

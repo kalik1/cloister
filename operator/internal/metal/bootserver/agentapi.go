@@ -46,7 +46,8 @@ func (s *server) report(ctx context.Context, h *v1alpha1.Host, record hostrecord
 			case protocol.EventFailed:
 				hoststate.Failed(h, text(q.Message))
 			case protocol.EventWiped:
-				if hoststate.MustWipe(h) {
+				// Believed only as far as it goes: a host whose approval is suspended stays with its old cluster.
+				if hoststate.MustWipe(h) && hoststate.MayErase(h) {
 					hoststate.Wiped(h)
 				}
 			case protocol.EventWipeFailed:
@@ -82,7 +83,7 @@ func instruct(h *v1alpha1.Host, record hostrecord.Record, waiting *hostrecord.In
 		return wait
 	}
 	if hoststate.MustWipe(h) {
-		if !h.Spec.Approved {
+		if !hoststate.MayErase(h) {
 			return wait
 		}
 		if record.Disk == nil {
@@ -105,10 +106,11 @@ func instruct(h *v1alpha1.Host, record hostrecord.Record, waiting *hostrecord.In
 	return wait
 }
 
-// installable is the one rule for giving out bootstrap data and erasing a disk: a person approved the host, a pool
-// claimed it, nothing was given out for this claim yet, and the data was made for this very claim.
+// installable is the one rule for giving out bootstrap data and erasing a disk: the host is approved for the
+// cluster, a pool claimed it, nothing was given out for this claim yet, and the data was made for this very claim.
 func installable(h *v1alpha1.Host, waiting *hostrecord.Install) bool {
-	return h.Spec.Approved && h.DeletionTimestamp.IsZero() && h.Status.ClaimedBy != nil &&
+	return h.DeletionTimestamp.IsZero() && h.Status.ClaimedBy != nil &&
+		hoststate.MayServe(h, hoststate.ClusterKey(*h.Status.ClaimedBy)) &&
 		hoststate.InstallReason(h) == hoststate.ReasonClaimed &&
 		waiting != nil && waiting.Task != "" && waiting.Claim == *h.Status.ClaimedBy
 }

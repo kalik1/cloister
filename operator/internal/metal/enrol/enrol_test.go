@@ -2,6 +2,7 @@ package enrol
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 	"time"
 )
@@ -13,6 +14,11 @@ var (
 
 func TestTokens(t *testing.T) {
 	media, ticket := MediaToken(key, "rack.a", "uid-1"), NewTicket(key, "rack.a", "uid-1", now)
+	nonce := NewNonce()
+	start := StartToken(key, "rack.a", "uid-1", "host-1", nonce)
+	if got, err := Parse(start); err != nil || got.Kind != KindStart || got.Host != "host-1" || got.Nonce != nonce || nonce == NewNonce() {
+		t.Errorf("start token %+v, %v", got, err)
+	}
 	if MediaToken(key, "rack.a", "uid-1") != media {
 		t.Error("the same media must get the same token: its ISO is built again for every download")
 	}
@@ -31,6 +37,12 @@ func TestTokens(t *testing.T) {
 		"ticket":                      {ticket, key, "uid-1", now, true},
 		"old ticket":                  {ticket, key, "uid-1", now.Add(TicketLifetime), false},
 		"a ticket made into a media":  {"cloister.media." + ticket[len("cloister.ticket."):], key, "uid-1", now, false},
+		"one start":                   {start, key, "uid-1", now, true},
+		"one start, media made again": {start, key, "uid-2", now, false},
+		"a start of another host":     {strings.Replace(start, encode("host-1"), encode("host-2"), 1), key, "uid-1", now, false},
+		"a start with another name":   {strings.Replace(start, nonce, NewNonce(), 1), key, "uid-1", now, false},
+		"a start made into a media":   {"cloister.media." + start[len("cloister.start."):], key, "uid-1", now, false},
+		"a media made into a start":   {"cloister.start." + encode("rack.a") + "." + encode("host-1") + "." + nonce + "." + media[strings.LastIndex(media, ".")+1:], key, "uid-1", now, false},
 		"nothing":                     {"", key, "uid-1", now, false},
 		"a media that was not signed": {"cloister.media.cmFjaw.AAAA", key, "uid-1", now, false},
 	} {

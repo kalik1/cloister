@@ -51,6 +51,36 @@ func TestVerify(t *testing.T) {
 	}
 }
 
+// The link for one start is good for that host and that start only.
+func TestStartURL(t *testing.T) {
+	link, err := StartURL(key, "https://192.0.2.1:30443", "rack-a", "host-1", "n0nce", now.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := url.Parse(link)
+	if err != nil || u.Path != "/start/rack-a/host-1/n0nce.iso" {
+		t.Fatalf("link %s, %v", link, err)
+	}
+	for name, c := range map[string]struct {
+		path string
+		want error
+	}{
+		"good":          {u.Path, nil},
+		"another host":  {StartPath("rack-a", "host-2", "n0nce"), ErrInvalid},
+		"another start": {StartPath("rack-a", "host-1", "other"), ErrInvalid},
+		"the media":     {ISOPath("rack-a"), ErrInvalid},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := Verify(key, c.path, u.Query(), now); !errors.Is(err, c.want) {
+				t.Errorf("got %v, want %v", err, c.want)
+			}
+		})
+	}
+	if _, err := StartURL(key, "https://x", "rack-a", "../host", "n", now); err == nil {
+		t.Error("a path is not a host name")
+	}
+}
+
 func TestSignRefuses(t *testing.T) {
 	if _, err := ISOURL(key, "https://x", "../secret", now); err == nil {
 		t.Error("a path is not a media name")

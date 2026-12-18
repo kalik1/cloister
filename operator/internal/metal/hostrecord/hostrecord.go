@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"time"
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -25,6 +26,21 @@ type Record struct {
 	// Task is the last installation's id, and Disk where it wrote: the only disk a release may erase.
 	Task string         `json:"task,omitempty"`
 	Disk *protocol.Disk `json:"disk,omitempty"`
+	// Start is a start from the media that Cloister asked the baseboard controller for and that has not enrolled
+	// yet.
+	Start *Start `json:"start,omitempty"`
+}
+
+// Start is good for one enrolment: the ISO of that start carries its nonce, and the machine was off when the ISO
+// went into its drive, so the first to show the nonce is the live system and nothing else.
+type Start struct {
+	Nonce   string    `json:"nonce"`
+	Expires time.Time `json:"expires"`
+}
+
+// Is tells whether this is the start with that nonce, and still in time.
+func (s *Start) Is(nonce string, now time.Time) bool {
+	return s != nil && s.Nonce != "" && s.Nonce == nonce && now.Before(s.Expires)
 }
 
 // Install is a node waiting to be installed.

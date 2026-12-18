@@ -1,12 +1,14 @@
 package redfish
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 // bmc is a controller with one system, one manager and two virtual drives.
@@ -15,7 +17,9 @@ type bmc struct {
 	inserted bool
 	allowed  string
 	noDrive  bool
-	log      []string
+	// stuck: the machine does not turn off.
+	stuck bool
+	log   []string
 }
 
 func (b *bmc) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -28,6 +32,9 @@ func (b *bmc) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		text, _ := json.Marshal(body)
 		b.log = append(b.log, r.Method+" "+r.URL.Path+" "+string(text))
+		if body["ResetType"] == "ForceOff" && !b.stuck {
+			b.power = "Off"
+		}
 		if r.Method == http.MethodPatch && r.Header.Get("If-Match") != `"7"` {
 			w.WriteHeader(http.StatusPreconditionFailed)
 			fmt.Fprint(w, `{"error":{"message":"general","@Message.ExtendedInfo":[{"Message":"The ETag is missing."}]}}`)
@@ -67,6 +74,7 @@ func dial(t *testing.T, b *bmc, password string) *Client {
 	if err != nil {
 		t.Fatal(err)
 	}
+	c.lookEvery = time.Millisecond
 	return c
 }
 
@@ -81,11 +89,13 @@ func TestBootISO(t *testing.T) {
 			`PATCH /redfish/v1/Systems/1 {"Boot":{"BootSourceOverrideEnabled":"Once","BootSourceOverrideTarget":"Cd"}}`,
 			`POST /reset {"ResetType":"On"}`,
 		}},
-		"on, with an old media": {bmc{power: "On", inserted: true, allowed: `"On","PowerCycle"`}, []string{
+		// What runs on the machine must be gone before the ISO is there to read.
+		"on, with an old media": {bmc{power: "On", inserted: true, allowed: `"On","ForceOff","PowerCycle"`}, []string{
+			`POST /reset {"ResetType":"ForceOff"}`,
 			`POST /v/cd/eject {}`,
 			`POST /v/cd/insert {"Image":"` + iso + `","Inserted":true,"WriteProtected":true}`,
 			`PATCH /redfish/v1/Systems/1 {"Boot":{"BootSourceOverrideEnabled":"Once","BootSourceOverrideTarget":"Cd"}}`,
-			`POST /reset {"ResetType":"PowerCycle"}`,
+			`POST /reset {"ResetType":"On"}`,
 		}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -98,9 +108,42 @@ func TestBootISO(t *testing.T) {
 			}
 		})
 	}
-	none := bmc{power: "On", noDrive: true, allowed: `"On"`}
+	none := bmc{power: "On", noDrive: true, allowed: `"On","ForceOff"`}
 	if err := dial(t, &none, "secret").BootISO(t.Context(), iso); err == nil || len(none.log) != 0 {
 		t.Errorf("without a drive the machine must not restart: %v, %v", err, none.log)
+	}
+	for name, b := range map[string]bmc{
+		"a machine that stays on":         {power: "On", stuck: true, allowed: `"On","ForceOff"`},
+		"a controller that cannot cut it": {power: "On", allowed: `"On","GracefulShutdown","ForceRestart"`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+			defer cancel()
+			err := dial(t, &b, "secret").BootISO(ctx, iso)
+			if err == nil || strings.Contains(strings.Join(b.log, " "), "insert") {
+				t.Errorf("the ISO went into the drive of a machine that still runs: %v, %v", err, b.log)
+			}
+		})
+	}
+}
+
+func TestEject(t *testing.T) {
+	for name, c := range map[string]struct {
+		bmc  bmc
+		want string
+	}{
+		"with a media": {bmc{power: "On", inserted: true}, `POST /v/cd/eject {}`},
+		"empty drive":  {bmc{power: "On"}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := c.bmc
+			if err := dial(t, &b, "secret").Eject(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Join(b.log, "\n"); got != c.want {
+				t.Errorf("got %q", got)
+			}
+		})
 	}
 }
 

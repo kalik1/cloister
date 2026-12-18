@@ -60,6 +60,9 @@ func (r *hostReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 		}
 	}
 
+	if err := r.settle(ctx, h); err != nil {
+		return ctrl.Result{}, err
+	}
 	before := h.DeepCopy()
 	released, err := r.followClaim(ctx, h)
 	if err != nil {
@@ -90,6 +93,19 @@ func (r *hostReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 	return ctrl.Result{RequeueAfter: hostInterval}, nil
 }
 
+// settle removes what a release left on a host that a person approved again.
+func (r *hostReconciler) settle(ctx context.Context, h *v1alpha1.Host) error {
+	next := h.DeepCopy()
+	if !hoststate.Settle(next) {
+		return nil
+	}
+	if err := r.client.Patch(ctx, next, client.MergeFromWithOptions(h, client.MergeFromWithOptimisticLock{})); err != nil {
+		return err
+	}
+	h.ObjectMeta = next.ObjectMeta
+	return nil
+}
+
 func (r *hostReconciler) finalizer(ctx context.Context, h *v1alpha1.Host, change func(client.Object, string) bool) error {
 	next := h.DeepCopy()
 	if !change(next, v1alpha1.Finalizer) {
@@ -112,6 +128,9 @@ func (r *hostReconciler) followClaim(ctx context.Context, h *v1alpha1.Host) (rel
 	machine := &infrav1.CloisterMachine{}
 	err = r.live.Get(ctx, client.ObjectKey{Namespace: claim.Namespace, Name: claim.Machine}, machine)
 	if apierrors.IsNotFound(err) {
+		if err := suspend(ctx, r.client, h); err != nil {
+			return false, err
+		}
 		hoststate.Release(h)
 		return true, nil
 	}

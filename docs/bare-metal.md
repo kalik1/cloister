@@ -138,6 +138,10 @@ The annotation `cloister.magesgate.com/power` asks for something once: `on`, `of
 from the ISO through the controller's virtual drive. The condition `BMCReady` shows the answer. Some makers sell the
 virtual drive as an extra licence.
 
+`boot-media` cuts the power first, without a shutdown: whatever runs on the machine is gone before the ISO goes into
+the drive. The ISO is made for this one start of this one machine. No other machine can use it, and this one only
+once. When the node is installed, Cloister takes the ISO out of the drive again.
+
 ## 3. Approve it
 
 The machine appears under **Hosts** as `Discovered`, about a minute after its start. Its screen shows the same name.
@@ -174,10 +178,11 @@ fits. Machines with a graphics card go last, unless you choose by label. When no
 
 The machine writes the system to its disk, restarts, installs Kubernetes, restarts again and joins.
 
-**Leave the stick in or take it out, both work.** If the machine starts from the media again, Cloister knows it and
-sends it on to its disk. That makes each start a minute or two longer, and up to 3 minutes more when the machine
-restarted a moment ago. So put the disk first in the boot order when the node runs. A machine that always starts
-from the network also needs the boot server for every start.
+**Take the stick out once the node runs.** The stick holds the media's enrolment token. Whoever becomes root on the
+node can read a stick that is still in the drive, and use the token to pose as a machine that waits for a node (see
+[Security](#security)). If the machine starts from the media again by mistake, nothing bad happens: Cloister knows it
+and sends it on to its disk, a minute or two later. Put the disk first in the boot order all the same. A machine
+that always starts from the network needs the boot server for every start.
 
 An update of a pool needs a free host for the new node, unless you set `rollout.maxSurge: 0` and
 `rollout.maxUnavailable: 1`.
@@ -194,16 +199,34 @@ Then everything on **one** disk is erased:
 The machine finds the disk by its ID, not by a name like `sda`, which can change from one start to the next. If the
 disk is not there, it stops.
 
-When a node leaves its pool, the host goes to `Releasing`. Its disk is erased at the next start from a media, then the
-host is `Available` again. With a BMC, Cloister starts the machine itself. Only the disk Cloister installed is erased.
-After a start from the network, or from a media that has ended, you must approve the host again first.
+### When a node leaves its pool
 
-- Erasing removes the signatures of all partitions, and tells the disk to drop its content. A hard disk cannot do
-  that: its old data can still be found with special tools. Erase it yourself before you give the machine away.
-- Until that start the old system keeps running. Its node is gone from the cluster and gets no work, but
-  **turn the machine off if you do not start it from a media soon**.
-- `wipeOnRelease: false` leaves the old node on the disk and makes the host available at once. The next installation
-  erases it.
+The host goes to `Releasing`, and **its approval ends**. The old system keeps running on the machine, and whoever was
+root on that node still is. Cloister cannot see from outside what a machine runs: an old node can say that it is a
+freshly started, erased machine. So after a release the host serves only the cluster whose node it ran, until
+somebody outside the machine vouches for it.
+
+**Before you make a pool smaller or delete it, power its machines off**, or do it right after. Then:
+
+1. Start the machine from a Cloister boot media, by hand. A node that restarts itself proves nothing.
+2. Its disk is erased, and the host is `Available` for its old cluster. That cluster can take it again without you.
+3. For every other cluster, **approve the host again**. Do that only when you powered the machine off and started it
+   from the media yourself. The host's message says so too.
+
+With a BMC nobody has to do this: Cloister cuts the power, starts the machine from an ISO made for that one start, and
+gives the approval back when the machine shows that ISO's token. It does that only for a host that was approved when
+it was given back.
+
+You must approve the host before anything is erased when it comes back from the network, when its media has ended,
+or when you approved it again before the machine started from the media.
+
+- Only the disk Cloister installed is erased. Erasing removes the signatures of all partitions, and tells the disk
+  to drop its content. A hard disk cannot do that: its old data can still be found with special tools. Erase it
+  yourself before you give the machine away.
+- `wipeOnRelease: false` leaves the old node on the disk. The host is free for its old cluster at once, and for the
+  others after your approval. The next installation erases the disk.
+- The annotation `cloister.magesgate.com/approved-for` names the cluster that may still have the host. Cloister
+  writes and removes it. Remove it yourself if that cluster must not get the machine back either.
 
 ## The node's system
 
@@ -233,6 +256,26 @@ Cloister's CA, and no access to any cluster.
   use the machine, and revoke a media when you are done. A machine that is online cannot be replaced.
 - Another network card makes a machine a new host.
 
+**An approval says that you trust the machine. It does not prove which system runs on it.** The boot server sees
+serial numbers and a token, and both can be read by any system on that machine that has the media in its drive.
+Your approval is the proof: give it for a machine you started from the media yourself. This matters most for a
+machine that ran a node:
+
+- Root on a node is root on the machine. As long as the old system runs it can do what the live system does:
+  enrol, say that the disk is erased, and ask for the next node's join data. That is why a release ends the
+  approval, and why the old cluster is the only one that gets the host back without you: its secrets were on that
+  machine already.
+- Take the stick out when the node runs, and revoke a media you do not need any more. Without a token the old system
+  cannot enrol at all.
+- A firewall on the node does not help: root on the node can change it. A rule outside the node does: if your nodes
+  run in another network than the one machines start in, let only the start network reach the boot server (TCP 30443
+  and 30080).
+- With a BMC the proof does not depend on you: the power is cut before the ISO goes into the drive, and the ISO's
+  token counts once. It holds as long as the machine obeys its BMC. Protect the firmware settings with a password,
+  so that a node cannot change what the machine starts from.
+- With `autoApprove` nobody vouches for anything: use it only for new machines, never while machines that ran nodes
+  can still reach the media. A host that ran a node does not get its approval back from its media.
+
 **Network starts are weaker.** Firmware and iPXE cannot check Cloister's certificate, so the first steps go over plain
 HTTP: somebody in the same network can change what the machine starts. Use it in a network you trust, such as one for
 management only. The token in a network start is good for one machine and 30 minutes. After the start, the agent uses
@@ -251,5 +294,8 @@ Cloister's CA is renewed every 9 years. Make new media after that: the old ones 
 | `this machine answered a moment ago from an earlier start` | Wait. After a quick restart it can come back after 3 minutes |
 | `Offline` | The machine is off or runs something else. Start it from the media |
 | `Failed` | Read the message of the host. It can be taken again after 10 minutes |
-| `Releasing` does not end | Start the machine from a media. If the media has ended or it was a network start, approve the host again: the approval was withdrawn |
+| `Releasing` does not end | Power the machine off and start it from a media. If the message asks for an approval, give it after that start |
+| `Available`, but only for one cluster | The host ran a node of that cluster. Power it off, start it from a media, then approve it again |
+| `this boot media was made for one start of one machine, and that start is over` | The machine started a second time from the ISO in its BMC's virtual drive. Ask for `boot-media` again, or take the ISO out |
+| `BMCReady` is false after `boot-media` | Read its message. The BMC must be able to cut the power (`ForceOff`) and have a virtual CD drive |
 | Deleting a host does not end | It still runs a node. Make its pool smaller first |

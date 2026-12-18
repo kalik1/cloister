@@ -17,11 +17,11 @@ import (
 
 // pick orders the hosts a machine of a cluster may take, the best first, and says why the others are not among
 // them.
-func pick(hosts []v1alpha1.Host, cluster string, p parameters, now time.Time) ([]*v1alpha1.Host, string) {
+func pick(hosts []v1alpha1.Host, claim v1alpha1.HostClaim, p parameters, now time.Time) ([]*v1alpha1.Host, string) {
 	var fit []*v1alpha1.Host
 	reasons := map[string]int{}
 	for i := range hosts {
-		if why := unfit(&hosts[i], cluster, p, now); why != "" {
+		if why := unfit(&hosts[i], claim, p, now); why != "" {
 			reasons[why]++
 		} else {
 			fit = append(fit, &hosts[i])
@@ -43,14 +43,14 @@ func pick(hosts []v1alpha1.Host, cluster string, p parameters, now time.Time) ([
 }
 
 // unfit is why a host cannot be taken, to be read after a number; empty when it can.
-func unfit(h *v1alpha1.Host, cluster string, p parameters, now time.Time) string {
+func unfit(h *v1alpha1.Host, claim v1alpha1.HostClaim, p parameters, now time.Time) string {
 	i := h.Status.Inventory
 	switch {
 	case !h.DeletionTimestamp.IsZero():
 		return "being deleted"
 	case h.Status.ClaimedBy != nil:
 		return "in use"
-	case h.Spec.ReservedFor != "" && h.Spec.ReservedFor != cluster:
+	case h.Spec.ReservedFor != "" && h.Spec.ReservedFor != claim.Cluster:
 		return "reserved for another cluster"
 	case !labels.SelectorFromSet(p.HostSelector).Matches(labels.Set(h.Labels)):
 		return "without the labels the pool asks for"
@@ -60,8 +60,10 @@ func unfit(h *v1alpha1.Host, cluster string, p parameters, now time.Time) string
 		return "still with an old node on the disk"
 	case i == nil || hoststate.Silent(h, now):
 		return "off or not started from a Cloister boot media"
-	case !h.Spec.Approved:
+	case !hoststate.MayErase(h):
 		return "waiting for approval"
+	case !hoststate.MayServe(h, hoststate.ClusterKey(claim)):
+		return "kept for the cluster whose node they ran, until somebody approves them again"
 	case i.CPUs < p.MinCPUs:
 		return fmt.Sprintf("with fewer than %d processors", p.MinCPUs)
 	case i.Memory.Cmp(p.minMemory) < 0:

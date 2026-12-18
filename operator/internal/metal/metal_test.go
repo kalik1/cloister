@@ -3,6 +3,7 @@ package metal
 import (
 	"context"
 	"errors"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -103,6 +104,9 @@ func TestPick(t *testing.T) {
 			`{}`, "ours", nil},
 		"a graphics card is not wasted": {hosts(freeHost("gpu", 4, "16Gi", func(h *v1alpha1.Host) { h.Status.Inventory.GPUs = []string{"NVIDIA"} }), freeHost("plain", 8, "32Gi", nil)),
 			`{}`, "plain", nil},
+		"its old cluster gets it back without a new approval": {hosts(freeHost("back", 4, "16Gi", func(h *v1alpha1.Host) {
+			h.Spec.Approved, h.Annotations = false, map[string]string{hoststate.AnnotationApprovedFor: "cloister-demo/demo"}
+		})), `{}`, "back", nil},
 		"by label": {hosts(freeHost("a", 4, "16Gi", nil), freeHost("b", 8, "32Gi", nil)), `{"hostSelector":{"size":"32Gi"}}`, "b", nil},
 		"none": {hosts(
 			freeHost("a", 4, "16Gi", func(h *v1alpha1.Host) { h.Spec.Approved = false }),
@@ -113,7 +117,10 @@ func TestPick(t *testing.T) {
 			freeHost("f", 4, "16Gi", func(h *v1alpha1.Host) { h.Spec.InstallDisk = "sdz" }),
 			freeHost("g", 4, "16Gi", func(h *v1alpha1.Host) { h.Spec.Hostname = "a b; reboot" }),
 			freeHost("h", 4, "8Gi", nil), freeHost("i", 4, "8Gi", nil),
-		), `{"minMemory":"16Gi"}`, "", []string{"1 waiting for approval", "1 reserved for another cluster", "1 in use", "1 off", "1 in maintenance", "no disk sdz", "hostname", "2 with less memory than 16Gi"}},
+			freeHost("j", 4, "16Gi", func(h *v1alpha1.Host) {
+				h.Spec.Approved, h.Annotations = false, map[string]string{hoststate.AnnotationApprovedFor: "cloister-other/demo"}
+			}),
+		), `{"minMemory":"16Gi"}`, "", []string{"1 waiting for approval", "1 kept for the cluster whose node they ran", "1 reserved for another cluster", "1 in use", "1 off", "1 in maintenance", "no disk sdz", "hostname", "2 with less memory than 16Gi"}},
 		"empty inventory": {nil, `{}`, "", []string{"the inventory is empty"}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -121,7 +128,7 @@ func TestPick(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			fit, why := pick(c.hosts, "demo", p, time.Now())
+			fit, why := pick(c.hosts, v1alpha1.HostClaim{Cluster: "demo", Namespace: "cloister-demo"}, p, time.Now())
 			if c.want != "" {
 				if len(fit) == 0 || fit[0].Name != c.want {
 					t.Errorf("got %v (%s)", fit, why)
@@ -262,6 +269,7 @@ func TestDriverRefusesWrongParameters(t *testing.T) {
 // fakeBMC writes down what it was asked.
 type fakeBMC struct {
 	asked []string
+	iso   string
 	err   error
 }
 
@@ -271,8 +279,11 @@ func (b *fakeBMC) PoweredOn(context.Context) (bool, error) { return true, nil }
 func (b *fakeBMC) On(context.Context) error                { return b.do("on") }
 func (b *fakeBMC) Off(context.Context) error               { return b.do("off") }
 func (b *fakeBMC) Reset(context.Context) error             { return b.do("reset") }
+func (b *fakeBMC) Eject(context.Context) error             { return b.do("eject") }
 func (b *fakeBMC) BootISO(_ context.Context, iso string) error {
-	return b.do("boot " + strings.Split(iso, "?")[0])
+	b.iso = iso
+	// The name of the start is different every time.
+	return b.do("boot " + iso[:strings.LastIndex(iso, "/")])
 }
 func (b *fakeBMC) String() string { return strings.Join(b.asked, ", ") }
 
@@ -311,7 +322,7 @@ func bmcObjects() []client.Object {
 
 func TestPowerRequests(t *testing.T) {
 	for what, want := range map[string]string{
-		"on": "on", "off": "off", "reset": "reset", "boot-media": "boot https://192.0.2.1:30443/media/rack.iso", "explode": "",
+		"on": "on", "off": "off", "reset": "reset", "boot-media": "boot https://192.0.2.1:30443/start/rack/one", "explode": "",
 	} {
 		t.Run(what, func(t *testing.T) {
 			h := freeHost("one", 8, "32Gi", func(h *v1alpha1.Host) {
@@ -343,25 +354,150 @@ func TestReleasedHostStartsFromTheMediaOnce(t *testing.T) {
 	old := metav1.NewTime(time.Now().Add(-time.Hour))
 	h := freeHost("one", 8, "32Gi", func(h *v1alpha1.Host) {
 		h.Spec.BMC = &v1alpha1.BMCSpec{Address: "https://bmc/redfish/v1/Systems/1", CredentialsSecretName: "bmc"}
-		hoststate.Claim(h, v1alpha1.HostClaim{Machine: "m1"})
+		hoststate.Claim(h, v1alpha1.HostClaim{Cluster: "demo", Namespace: "cloister-demo", Machine: "m1"})
 		hoststate.Installing(h, "sda")
 		hoststate.Written(h)
+		hoststate.Suspend(h)
 		hoststate.Release(h)
 		h.Status.LastSeen = &old
 	})
+	// Nobody had approved this one when it was given back.
 	stopped := h.DeepCopy()
-	stopped.Name, stopped.Spec.Approved = "two", false
+	stopped.Name, stopped.Annotations = "two", nil
 	c, b := cluster(t, append(bmcObjects(), h, stopped)...), &fakeBMC{}
 	r := hostController(c, b)
 	for range 3 {
 		reconcileHost(t, r, "one")
 		reconcileHost(t, r, "two")
 	}
-	if b.String() != "boot https://192.0.2.1:30443/media/rack.iso" {
-		t.Errorf("asked %q: one start for the approved host, none for the other", b)
+	if b.String() != "boot https://192.0.2.1:30443/start/rack/one" {
+		t.Errorf("asked %q: one start for the host that was approved, none for the other", b)
 	}
-	if p := get(t, c, "one").Status.Phase; p != v1alpha1.HostReleasing {
-		t.Errorf("phase %s", p)
+	got := get(t, c, "one")
+	if got.Status.Phase != v1alpha1.HostReleasing || got.Spec.Approved {
+		t.Errorf("phase %s, approved %v: only the machine's enrolment gives the approval back", got.Status.Phase, got.Spec.Approved)
+	}
+	// The link names the start the boot server waits for, and nothing else is signed.
+	record, err := hostrecord.Load(t.Context(), c, got)
+	if err != nil || record.Start == nil || !record.Start.Is(record.Start.Nonce, time.Now().Add(5*time.Hour)) {
+		t.Fatalf("record %+v, %v", record.Start, err)
+	}
+	link, err := url.Parse(b.iso)
+	if err != nil || link.Path != signedurl.StartPath("rack", "one", record.Start.Nonce) {
+		t.Errorf("link %s, %v", link.Path, err)
+	}
+	if err := signedurl.Verify(make([]byte, 32), link.Path, link.Query(), time.Now()); err != nil {
+		t.Errorf("the link is not signed: %v", err)
+	}
+	if record, _ := hostrecord.Load(t.Context(), c, get(t, c, "two")); record.Start != nil {
+		t.Error("a start was noted for a host that was not started")
+	}
+}
+
+// Once the node runs from its disk, nothing of Cloister stays in the virtual drive.
+func TestMediaLeavesTheDriveAfterTheInstallation(t *testing.T) {
+	h := freeHost("one", 8, "32Gi", func(h *v1alpha1.Host) {
+		h.Annotations = map[string]string{AnnotationPower: powerBootMedia}
+		h.Spec.BMC = &v1alpha1.BMCSpec{Address: "https://bmc/redfish/v1/Systems/1", CredentialsSecretName: "bmc"}
+	})
+	machine := &infrav1.CloisterMachine{ObjectMeta: metav1.ObjectMeta{Namespace: "cloister-demo", Name: "m1"}}
+	c, b := cluster(t, append(bmcObjects(), h, machine)...), &fakeBMC{}
+	r := hostController(c, b)
+	reconcileHost(t, r, "one")
+	reconcileHost(t, r, "one")
+	if b.String() != "boot https://192.0.2.1:30443/start/rack/one" {
+		t.Fatalf("asked %q", b)
+	}
+	got := get(t, c, "one")
+	hoststate.Claim(got, v1alpha1.HostClaim{Cluster: "demo", Namespace: "cloister-demo", Machine: "m1"})
+	hoststate.Installing(got, "sda")
+	if err := c.Status().Update(t.Context(), got); err != nil {
+		t.Fatal(err)
+	}
+	reconcileHost(t, r, "one")
+	if b.String() != "boot https://192.0.2.1:30443/start/rack/one" {
+		t.Fatalf("the media left while the live system still ran from it: %q", b)
+	}
+	got = get(t, c, "one")
+	hoststate.Written(got)
+	if err := c.Status().Update(t.Context(), got); err != nil {
+		t.Fatal(err)
+	}
+	// A controller that fails is asked again; one that did it is left alone.
+	b.err = errors.New("busy")
+	reconcileHost(t, r, "one")
+	if c := meta.FindStatusCondition(get(t, c, "one").Status.Conditions, hoststate.ConditionBMC); c.Status != metav1.ConditionFalse || !strings.Contains(c.Message, "take the boot media out") {
+		t.Errorf("condition %+v", c)
+	}
+	b.err = nil
+	for range 3 {
+		reconcileHost(t, r, "one")
+	}
+	if b.String() != "boot https://192.0.2.1:30443/start/rack/one, eject, eject" {
+		t.Errorf("asked %q", b)
+	}
+	if !meta.IsStatusConditionTrue(get(t, c, "one").Status.Conditions, hoststate.ConditionBMC) {
+		t.Error("the failure stays in the status after the media is out")
+	}
+}
+
+// The machine still runs its node when its pool gives it back: the approval must end before anybody sees it free.
+func TestReleaseSuspendsTheApproval(t *testing.T) {
+	ctx := t.Context()
+	c := cluster(t, freeHost("used", 8, "32Gi", nil), freeHost("untouched", 16, "64Gi", nil))
+	d := NewDriver(c, c, Options{})
+	for _, m := range []string{"m1", "m2"} {
+		if _, err := d.Ensure(ctx, node(t, m, `{}`)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	used := get(t, c, "used")
+	hoststate.Installing(used, "sda")
+	if err := c.Status().Update(ctx, used); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range []string{"m1", "m2"} {
+		if done, err := d.Delete(ctx, node(t, m, `{}`)); !done || err != nil {
+			t.Fatalf("delete %s: %v %v", m, done, err)
+		}
+	}
+	used = get(t, c, "used")
+	if used.Spec.Approved || used.Annotations[hoststate.AnnotationApprovedFor] != hoststate.ClusterKey(claimOf(node(t, "m1", `{}`))) {
+		t.Errorf("a host that got a node's data: approved %v, kept for %q", used.Spec.Approved, used.Annotations[hoststate.AnnotationApprovedFor])
+	}
+	if h := get(t, c, "untouched"); !h.Spec.Approved || len(h.Annotations) != 0 {
+		t.Errorf("a host that got nothing lost its approval: %+v", h.Spec)
+	}
+
+	// The same happens when the machine object vanished and the host controller takes the host back.
+	lost := freeHost("lost", 8, "32Gi", func(h *v1alpha1.Host) {
+		hoststate.Claim(h, v1alpha1.HostClaim{Cluster: "demo", Namespace: "cloister-demo", Machine: "gone"})
+		hoststate.Installing(h, "sda")
+		hoststate.Written(h)
+	})
+	status := *lost.Status.DeepCopy()
+	if err := c.Create(ctx, lost); err != nil {
+		t.Fatal(err)
+	}
+	lost.Status = status
+	if err := c.Status().Update(ctx, lost); err != nil {
+		t.Fatal(err)
+	}
+	r := hostController(c, &fakeBMC{})
+	reconcileHost(t, r, "lost")
+	if h := get(t, c, "lost"); h.Spec.Approved || h.Annotations[hoststate.AnnotationApprovedFor] != "cloister-demo/demo" || h.Status.ClaimedBy != nil {
+		t.Errorf("approved %v, kept for %q, claim %v", h.Spec.Approved, h.Annotations[hoststate.AnnotationApprovedFor], h.Status.ClaimedBy)
+	}
+
+	// A person approves it again: what the release left goes away.
+	h := get(t, c, "lost")
+	h.Spec.Approved = true
+	if err := c.Update(ctx, h); err != nil {
+		t.Fatal(err)
+	}
+	reconcileHost(t, r, "lost")
+	if h := get(t, c, "lost"); !h.Spec.Approved || len(h.Annotations) != 0 {
+		t.Errorf("after a new approval: %+v %v", h.Spec, h.Annotations)
 	}
 }
 

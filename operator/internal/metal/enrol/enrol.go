@@ -30,6 +30,9 @@ const (
 	// KindTicket is made for each start over the network and travels in plain HTTP. It lets a machine ask, no more:
 	// a person always approves it.
 	KindTicket Kind = "ticket"
+	// KindStart is in the ISO for one start of one host that Cloister makes through the baseboard controller. Only
+	// its first use proves something, and the host's record knows whether this is it.
+	KindStart Kind = "start"
 )
 
 // TicketLifetime is long enough for a slow network to load the live system.
@@ -40,9 +43,11 @@ var ErrToken = errors.New("this boot media's token is not valid here; make a new
 
 // Token is a parsed token. Until Verify has accepted it, nothing in it is true.
 type Token struct {
-	Kind    Kind
-	Media   string
-	Nonce   string
+	Kind  Kind
+	Media string
+	Nonce string
+	// Host a KindStart was made for.
+	Host    string
 	expires int64
 	mac     string
 }
@@ -57,6 +62,14 @@ func NewTicket(key []byte, media, uid string, now time.Time) string {
 	end := strconv.FormatInt(now.Add(TicketLifetime).Unix(), 10)
 	nonce := random(12)
 	return strings.Join([]string{"cloister.ticket", encode(media), end, nonce, sign(key, "ticket", media, uid, end, nonce)}, ".")
+}
+
+// NewNonce names one start.
+func NewNonce() string { return random(18) }
+
+// StartToken is the token for one start of one host.
+func StartToken(key []byte, media, uid, host, nonce string) string {
+	return strings.Join([]string{"cloister.start", encode(media), encode(host), nonce, sign(key, "start", media, uid, host, nonce)}, ".")
 }
 
 // Parse reads a token, to learn which BootMedia it claims to come from.
@@ -78,6 +91,12 @@ func Parse(s string) (Token, error) {
 		if t.expires, err = strconv.ParseInt(parts[3], 10, 64); err == nil {
 			return t, nil
 		}
+	case t.Kind == KindStart && len(parts) == 6:
+		t.Nonce = parts[4]
+		if host, err := base64.RawURLEncoding.DecodeString(parts[3]); err == nil {
+			t.Host = string(host)
+			return t, nil
+		}
 	}
 	return Token{}, ErrToken
 }
@@ -85,8 +104,11 @@ func Parse(s string) (Token, error) {
 // Verify checks the token against the BootMedia it names.
 func (t Token) Verify(key []byte, uid string, now time.Time) error {
 	want := sign(key, "media", t.Media, uid)
-	if t.Kind == KindTicket {
+	switch t.Kind {
+	case KindTicket:
 		want = sign(key, "ticket", t.Media, uid, strconv.FormatInt(t.expires, 10), t.Nonce)
+	case KindStart:
+		want = sign(key, "start", t.Media, uid, t.Host, t.Nonce)
 	}
 	if len(key) < 32 || uid == "" || !hmac.Equal([]byte(want), []byte(t.mac)) {
 		return ErrToken

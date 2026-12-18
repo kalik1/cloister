@@ -86,7 +86,7 @@ func (d *driver) Ensure(ctx context.Context, m infra.Machine) (infra.State, erro
 
 // claim takes the best free host. The write carries the version that was read, so two machines never get the same.
 func (d *driver) claim(ctx context.Context, m infra.Machine, p parameters, hosts []v1alpha1.Host) (*v1alpha1.Host, infra.State, error) {
-	fit, why := pick(hosts, m.Cluster, p, d.now())
+	fit, why := pick(hosts, claimOf(m), p, d.now())
 	if len(fit) == 0 {
 		return nil, infra.State{Reason: "NoFreeHost", Message: why, RequeueAfter: lookAgain}, nil
 	}
@@ -179,6 +179,16 @@ func addresses(h *v1alpha1.Host) []infrav1.MachineAddress {
 	return out
 }
 
+// suspend writes the first half of a release: the machine still runs its node, so the host's approval ends for
+// every other cluster before anybody can see it as free. A write that fails leaves a host that is still claimed.
+func suspend(ctx context.Context, c client.Client, h *v1alpha1.Host) error {
+	before := h.DeepCopy()
+	if !hoststate.Suspend(h) {
+		return nil
+	}
+	return c.Patch(ctx, h, client.MergeFromWithOptions(before, client.MergeFromWithOptimisticLock{}))
+}
+
 // Delete gives the host back. It does not wait for the old node to be erased: that needs the machine to start from
 // the media, which may take a person, and must not hold up the deletion of a cluster.
 func (d *driver) Delete(ctx context.Context, m infra.Machine) (bool, error) {
@@ -190,6 +200,12 @@ func (d *driver) Delete(ctx context.Context, m infra.Machine) (bool, error) {
 		h := &hosts.Items[i]
 		if !uses(h, m) {
 			continue
+		}
+		if err := suspend(ctx, d.client, h); err != nil {
+			if apierrors.IsConflict(err) {
+				return false, nil
+			}
+			return false, fmt.Errorf("end the approval of the host %s: %w", h.Name, err)
 		}
 		hoststate.Release(h)
 		hoststate.SetPhase(h, d.now())

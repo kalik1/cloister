@@ -62,6 +62,19 @@ func IPXEURL(key []byte, baseURL, media string, expires time.Time) (string, erro
 	return Sign(key, baseURL, IPXEPath(media), expires)
 }
 
+// StartPath is where the boot server serves the ISO for one start of one host.
+func StartPath(media, host, nonce string) string {
+	return "/start/" + media + "/" + host + "/" + nonce + ".iso"
+}
+
+// StartURL signs the link to that ISO, for a baseboard controller.
+func StartURL(key []byte, baseURL, media, host, nonce string, expires time.Time) (string, error) {
+	if !mediaName.MatchString(media) || !mediaName.MatchString(host) {
+		return "", fmt.Errorf("%q and %q are not the names of a BootMedia and a Host", media, host)
+	}
+	return Sign(key, baseURL, StartPath(media, host, nonce), expires)
+}
+
 // Sign makes a link to one path of the boot server.
 func Sign(key []byte, baseURL, path string, expires time.Time) (string, error) {
 	if len(key) < minKeyLength {

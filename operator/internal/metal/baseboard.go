@@ -14,6 +14,8 @@ import (
 
 	v1alpha1 "github.com/kalik1/cloister/operator/api/v1alpha1"
 	"github.com/kalik1/cloister/operator/internal/metal/address"
+	"github.com/kalik1/cloister/operator/internal/metal/enrol"
+	"github.com/kalik1/cloister/operator/internal/metal/hostrecord"
 	"github.com/kalik1/cloister/operator/internal/metal/hoststate"
 	"github.com/kalik1/cloister/operator/internal/metal/media"
 	"github.com/kalik1/cloister/operator/internal/metal/redfish"
@@ -25,6 +27,9 @@ const (
 	AnnotationPower = "cloister.magesgate.com/power"
 	// annotationMediaBoot is when Cloister last started the machine from the media on its own.
 	annotationMediaBoot = "cloister.magesgate.com/media-boot"
+	// annotationMediaInDrive is on a host from the moment Cloister puts an ISO into its virtual drive until it took
+	// the ISO out again.
+	annotationMediaInDrive = "cloister.magesgate.com/media-in-drive"
 
 	// Reasons of the condition BMCReady.
 	reasonAnswers       = "Answers"
@@ -40,7 +45,8 @@ const (
 	bootAgainAfter = 30 * time.Minute
 	// keepAnswer is how long the failure of a request stays in the status.
 	keepAnswer = 10 * time.Minute
-	// The controller reads the ISO over the network while the machine runs from it.
+	// The controller reads the ISO over the network while the machine runs from it. The start it was made for
+	// counts as long.
 	isoLifetime = 6 * time.Hour
 )
 
@@ -50,20 +56,28 @@ type controller interface {
 	On(ctx context.Context) error
 	Off(ctx context.Context) error
 	Reset(ctx context.Context) error
+	// BootISO cuts the power, puts the ISO into the virtual drive and starts the machine from it.
 	BootISO(ctx context.Context, iso string) error
+	Eject(ctx context.Context) error
 }
 
 func dialRedfish(address, user, password string, insecure bool) (controller, error) {
 	return redfish.New(address, user, password, insecure)
 }
 
-// baseboard reads the power state, does what a person asked for, and starts a released machine from the media. What
-// goes wrong with a controller is a condition of the host, not an error: asking again at once would not help.
+// baseboard reads the power state, does what a person asked for, starts a released machine from the media, and
+// takes the media out of an installed one. What goes wrong with a controller is a condition of the host, not an
+// error: asking again at once would not help.
 func (r *hostReconciler) baseboard(ctx context.Context, h *v1alpha1.Host) error {
 	asked := h.Annotations[AnnotationPower]
+	stamp := r.now().UTC().Format(time.RFC3339)
 	if asked != "" {
 		// The request goes away first: one that fails half way must not reset a machine again and again.
-		if err := r.annotate(ctx, h, AnnotationPower, ""); err != nil {
+		change := map[string]string{AnnotationPower: ""}
+		if asked == powerBootMedia && h.Spec.BMC != nil {
+			change[annotationMediaInDrive] = stamp
+		}
+		if err := r.annotate(ctx, h, change); err != nil {
 			return err
 		}
 	}
@@ -82,27 +96,40 @@ func (r *hostReconciler) baseboard(ctx context.Context, h *v1alpha1.Host) error 
 		return nil
 	}
 	if asked == "" && r.startForWipe(h) {
-		if err := r.annotate(ctx, h, annotationMediaBoot, r.now().UTC().Format(time.RFC3339)); err != nil {
+		if err := r.annotate(ctx, h, map[string]string{annotationMediaBoot: stamp, annotationMediaInDrive: stamp}); err != nil {
 			return err
 		}
 		asked = powerBootMedia
 	}
-	if asked != "" {
+	switch {
+	case asked != "":
 		if err := r.power(ctx, h, bmc, asked); err != nil {
 			setBMC(h, reasonRequestFailed, fmt.Errorf("%s: %w", asked, err))
 			return nil
 		}
-	} else if old := meta.FindStatusCondition(h.Status.Conditions, hoststate.ConditionBMC); old != nil &&
-		old.Reason == reasonRequestFailed && r.now().Sub(old.LastTransitionTime.Time) < keepAnswer {
-		return nil // a person has to be able to read what became of the request
+	case h.Annotations[annotationMediaInDrive] != "" && hoststate.InstallReason(h) == hoststate.ReasonWritten:
+		// The node runs from its disk now. What is root on it must find nothing in the drive.
+		if err := bmc.Eject(ctx); err != nil {
+			setBMC(h, reasonRequestFailed, fmt.Errorf("take the boot media out of the virtual drive: %w", err))
+			return nil
+		}
+		if err := r.annotate(ctx, h, map[string]string{annotationMediaInDrive: ""}); err != nil {
+			return err
+		}
+	default:
+		old := meta.FindStatusCondition(h.Status.Conditions, hoststate.ConditionBMC)
+		if old != nil && old.Reason == reasonRequestFailed && r.now().Sub(old.LastTransitionTime.Time) < keepAnswer {
+			return nil // a person has to be able to read what became of the request
+		}
 	}
 	setBMC(h, reasonAnswers, nil)
 	return nil
 }
 
-// startForWipe tells whether to start a machine from the media now, to erase the old node.
+// startForWipe tells whether to start a machine from the media now, to erase the old node. A host that nobody had
+// approved is left alone.
 func (r *hostReconciler) startForWipe(h *v1alpha1.Host) bool {
-	if !hoststate.MustWipe(h) || !h.Spec.Approved || !hoststate.Silent(h, r.now()) || !h.DeletionTimestamp.IsZero() {
+	if !hoststate.MustWipe(h) || !hoststate.MayErase(h) || !hoststate.Silent(h, r.now()) || !h.DeletionTimestamp.IsZero() {
 		return false
 	}
 	last, err := time.Parse(time.RFC3339, h.Annotations[annotationMediaBoot])
@@ -118,7 +145,7 @@ func (r *hostReconciler) power(ctx context.Context, h *v1alpha1.Host, bmc contro
 	case powerReset:
 		return bmc.Reset(ctx)
 	case powerBootMedia:
-		iso, err := r.mediaURL(ctx, h)
+		iso, err := r.startISO(ctx, h)
 		if err != nil {
 			return err
 		}
@@ -152,9 +179,11 @@ func (r *hostReconciler) connect(ctx context.Context, h *v1alpha1.Host) (control
 	return bmc, &on, nil
 }
 
-// mediaURL signs a link to the ISO of the media the host enrolled with, or of another one that is ready for its
-// architecture.
-func (r *hostReconciler) mediaURL(ctx context.Context, h *v1alpha1.Host) (string, error) {
+// startISO makes the ISO for one start of this host, and signs the link to it. The ISO is the one of the media the
+// host enrolled with, or of another one that is ready for its architecture, but with a token of its own: good for
+// this host and for one enrolment. The machine that shows it to the boot server was started by Cloister, from a
+// drive nothing else could read, so its word counts where the word of a machine that ran a node does not.
+func (r *hostReconciler) startISO(ctx context.Context, h *v1alpha1.Host) (string, error) {
 	list := &v1alpha1.BootMediaList{}
 	if err := r.client.List(ctx, list, client.InNamespace(h.Namespace)); err != nil {
 		return "", err
@@ -187,16 +216,23 @@ func (r *hostReconciler) mediaURL(ctx context.Context, h *v1alpha1.Host) (string
 	if err := r.live.Get(ctx, client.ObjectKey{Namespace: r.namespace, Name: signedurl.SecretName}, key); err != nil {
 		return "", fmt.Errorf("the boot server's signing key: %w", err)
 	}
-	return signedurl.ISOURL(key.Data[signedurl.SecretKey], urls.HTTPS, found.Name, r.now().Add(isoLifetime))
+	start := hostrecord.Start{Nonce: enrol.NewNonce(), Expires: r.now().Add(isoLifetime)}
+	// A start asked for earlier ends here: only the newest ISO counts.
+	if err := hostrecord.Change(ctx, r.client, h, func(record *hostrecord.Record) { record.Start = &start }); err != nil {
+		return "", fmt.Errorf("note the start of the host %s: %w", h.Name, err)
+	}
+	return signedurl.StartURL(key.Data[signedurl.SecretKey], urls.HTTPS, found.Name, h.Name, start.Nonce, start.Expires)
 }
 
-// annotate changes one annotation and keeps the status found so far. An empty value removes it.
-func (r *hostReconciler) annotate(ctx context.Context, h *v1alpha1.Host, key, value string) error {
+// annotate changes annotations in one write and keeps the status found so far. An empty value removes one.
+func (r *hostReconciler) annotate(ctx context.Context, h *v1alpha1.Host, change map[string]string) error {
 	next := h.DeepCopy()
-	if value == "" {
-		delete(next.Annotations, key)
-	} else {
-		metav1.SetMetaDataAnnotation(&next.ObjectMeta, key, value)
+	for key, value := range change {
+		if value == "" {
+			delete(next.Annotations, key)
+		} else {
+			metav1.SetMetaDataAnnotation(&next.ObjectMeta, key, value)
+		}
 	}
 	if err := r.client.Patch(ctx, next, client.MergeFromWithOptions(h, client.MergeFromWithOptimisticLock{})); err != nil {
 		return err
