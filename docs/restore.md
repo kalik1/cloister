@@ -41,7 +41,7 @@ Cloister then works through these steps. `status.phase` is `Restoring`, and `sta
 | Step | What happens | The cluster |
 |---|---|---|
 | Saving | The present state becomes a snapshot of its own, `before-restore-….db` | runs |
-| Checking | etcd's own tool reads the file. A damaged file ends the restore here | runs |
+| Checking | A snapshot that runs is waited for, since it may remove old files. Then etcd's own tool reads the file. A missing or damaged file ends the restore here | runs |
 | Stopping | The API server stops, then etcd | stopped |
 | Writing | Every etcd member gets the file and checks it. etcd starts, and the members are compared | stopped |
 | Starting | The API server starts | comes back |
@@ -67,6 +67,9 @@ old state, so Cloister replaces it: what is on its disk is lost. Nodes removed s
   that holds the state from before: the newest `before-restore-….db`. Ask for that file, or for the first one again,
   with the same annotation. The present state is not saved a second time. `status.etcd.restore.step` keeps the step
   the restore ended in, and the logs of the Jobs `<cluster>-restore-…` in the namespace `cloister-<cluster>` say more.
+  A restore of a cluster that is stopped this way can end early too, when its file is damaged for example. It is then
+  recorded as ended in Stopping, because the cluster is as stopped as before. The Jobs of the restore that failed are
+  removed before the next one offers its file, so that none of them writes to a member a second time.
 - *etcd does not answer.* Then its present state cannot be saved, and Cloister refuses. If you want to give that state
   up, say so after the name:
 

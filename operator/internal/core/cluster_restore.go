@@ -119,6 +119,8 @@ var restoreMessages = map[string]string{
 // Messages of a step that differ from the usual one.
 const (
 	messageCheckingStopped = "Checking the snapshot file. The cluster is stopped by the restore that failed before"
+	messageOldWriters      = "Waiting until what the restore before left behind is gone. Nothing is changed meanwhile"
+	messageSnapshotRuns    = "Waiting until no snapshot runs: one that ends removes old files, and the file to restore is read after that"
 	messageStartingEtcd    = "Starting etcd with the state of the snapshot. The API server is stopped"
 	messageComparing       = "Checking that every etcd member holds the same state. The API server is stopped"
 )
@@ -225,7 +227,17 @@ func (r *clusterRun) failRestore(ctx context.Context, rec *v1.RestoreRecord, etc
 	if err := r.removeSource(ctx); err != nil {
 		return err
 	}
+	// A Job that is left would fetch the file of the next restore and write beside that restore's own Job.
+	if _, err := r.removeWriters(ctx); err != nil {
+		return err
+	}
 	rec.Result, rec.CompletedAt = resultFailed, ptrTo(metav1.Now())
+	if (rec.Step == stepSaving || rec.Step == stepChecking) && scaledDown(etcd) {
+		// The restore before this one left the cluster stopped, and this one ended before its own stop. Nothing but a
+		// restore sets etcd to no members. The cluster is as stopped as before, and the step of a failed restore is
+		// what says so: without this the ordinary steps would start members that may be half written.
+		rec.Step = stepStopping
+	}
 	rec.Message = "The snapshot " + rec.Snapshot + " was not restored, and the cluster runs as before: " + why
 	if stoppedByRestore(rec) {
 		if err := r.removeRunning(ctx, "-verify"); err != nil {
@@ -267,18 +279,9 @@ func (r *clusterRun) scaleEtcd(ctx context.Context, etcd *appsv1.StatefulSet, re
 // saveBeforeRestore keeps the present state as a snapshot of its own, which the rotation leaves alone. The schedule
 // stops, so that it cannot remove the file that is about to be read.
 func (r *clusterRun) saveBeforeRestore(ctx context.Context, rec *v1.RestoreRecord) (bool, error) {
-	if err := r.suspendSnapshots(ctx); err != nil {
-		return false, err
-	}
-	l := &batchv1.JobList{}
-	if err := r.List(ctx, l, client.InNamespace(r.cpNS()), client.MatchingLabels(clusterLabels(r.hc.Name, roleSnapshot))); err != nil {
-		return false, err
-	}
 	name := restoreName(r.hc.Name, rec) + "-save"
-	for _, j := range l.Items {
-		if j.Name != name && snapshotRecord(&j).Result == resultRunning {
-			return false, nil
-		}
+	if quiet, err := r.snapshotsQuiet(ctx, name); err != nil || !quiet {
+		return false, err
 	}
 	rel, err := releaseFor(r.version())
 	if err != nil {
@@ -295,15 +298,71 @@ func (r *clusterRun) saveBeforeRestore(ctx context.Context, rec *v1.RestoreRecor
 	return true, r.readSnapshotList(ctx, name)
 }
 
-func (r *clusterRun) suspendSnapshots(ctx context.Context) error {
+// snapshotsQuiet stops the schedule and says when no snapshot Job runs but the one named. A snapshot ends with the
+// rotation, which removes old files: the file to restore is read only after the last of them. The round that stops
+// the schedule never says yes: a Job that the schedule started in the same moment is seen in the next one.
+func (r *clusterRun) snapshotsQuiet(ctx context.Context, except string) (bool, error) {
+	stopped, err := r.suspendSnapshots(ctx)
+	if err != nil || !stopped {
+		return false, err
+	}
+	l := &batchv1.JobList{}
+	if err := r.List(ctx, l, client.InNamespace(r.cpNS()), client.MatchingLabels(clusterLabels(r.hc.Name, roleSnapshot))); err != nil {
+		return false, err
+	}
+	for _, j := range l.Items {
+		if j.Name != except && snapshotRecord(&j).Result == resultRunning {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// suspendSnapshots stops the schedule. stopped: it was stopped already before this call, or there is none.
+func (r *clusterRun) suspendSnapshots(ctx context.Context) (stopped bool, err error) {
 	cron := &batchv1.CronJob{ObjectMeta: metav1.ObjectMeta{Name: snapshotName(r.hc.Name), Namespace: r.cpNS()}}
-	err := r.Get(ctx, client.ObjectKeyFromObject(cron), cron)
+	err = r.Get(ctx, client.ObjectKeyFromObject(cron), cron)
 	if err != nil || cron.Spec.Suspend != nil && *cron.Spec.Suspend {
-		return client.IgnoreNotFound(err)
+		return err == nil || absent(err), client.IgnoreNotFound(err)
 	}
 	old := cron.DeepCopy()
 	cron.Spec.Suspend = ptrTo(true)
-	return r.Patch(ctx, cron, client.MergeFrom(old), client.FieldOwner(v1.FieldOwner))
+	return false, r.Patch(ctx, cron, client.MergeFrom(old), client.FieldOwner(v1.FieldOwner))
+}
+
+// removeWriters removes the Jobs that write to etcd's members and have not ended, and says when none of their pods is
+// left. Such a Job keeps trying to fetch the file. The next restore offers its file under the same name, so the Job
+// of the restore before would fetch that, and write to a member with the old token beside the new Job.
+func (r *clusterRun) removeWriters(ctx context.Context) (gone bool, err error) {
+	writers := client.MatchingLabels(clusterLabels(r.hc.Name, roleRestore))
+	jobs := &batchv1.JobList{}
+	if err := r.List(ctx, jobs, client.InNamespace(r.cpNS()), writers); err != nil {
+		return false, err
+	}
+	gone = true
+	for i := range jobs.Items {
+		j := &jobs.Items[i]
+		if snapshotRecord(j).Result != resultRunning {
+			continue
+		}
+		gone = false
+		if j.DeletionTimestamp != nil {
+			continue
+		}
+		if err := r.Delete(ctx, j, client.PropagationPolicy(metav1.DeletePropagationBackground)); client.IgnoreNotFound(err) != nil {
+			return false, fmt.Errorf("remove the Job %s of a restore that failed: %w", j.Name, err)
+		}
+	}
+	pods := &corev1.PodList{}
+	if err := r.List(ctx, pods, client.InNamespace(r.cpNS()), writers); err != nil {
+		return false, err
+	}
+	for _, p := range pods.Items {
+		if p.Status.Phase != corev1.PodSucceeded && p.Status.Phase != corev1.PodFailed {
+			gone = false
+		}
+	}
+	return gone, nil
 }
 
 // loadSnapshot checks the file before anything is stopped, and gives the members a place to fetch it from: the
@@ -311,9 +370,19 @@ func (r *clusterRun) suspendSnapshots(ctx context.Context) error {
 // runs from it would not do: it goes on working (leases end), so that members who ask it one after the other get
 // different states.
 func (r *clusterRun) loadSnapshot(ctx context.Context, rec *v1.RestoreRecord, etcd *appsv1.StatefulSet) (bool, error) {
-	// Also without "Saving" before it.
-	if err := r.suspendSnapshots(ctx); err != nil {
+	// Only a restore that failed after its stop leaves any, and this is the first step of the one that follows it.
+	if gone, err := r.removeWriters(ctx); err != nil || !gone {
+		rec.Message = messageOldWriters
 		return false, err
+	}
+	// Also without "Saving" before it.
+	if quiet, err := r.snapshotsQuiet(ctx, ""); err != nil || !quiet {
+		rec.Message = messageSnapshotRuns
+		return false, err
+	}
+	rec.Message = restoreMessages[stepChecking]
+	if scaledDown(etcd) {
+		rec.Message = messageCheckingStopped
 	}
 	if err := r.applyEtcdCertificates(ctx); err != nil {
 		return false, err
