@@ -253,6 +253,14 @@ func wantsPublishing(s *corev1.Service) bool {
 
 func twinName(s *corev1.Service) string { return "lb-" + string(s.UID) }
 
+// nodeWorkloads selects the pods that are nodes of the cluster here: a node that is a pod, and the pod of a node
+// that is a virtual machine. Both have the node's own address, so a node port answers on them. The label is the one
+// the drivers put on everything they make for a node (nodeLabels in internal/infra). Selecting one kind of node
+// only would give the Service an address that nothing answers on in a cluster of the other kind.
+func nodeWorkloads(cluster string) map[string]string {
+	return map[string]string{v1.LabelCluster: cluster, "app.kubernetes.io/name": "cloister-node"}
+}
+
 // publishedService is the twin; nil while the Service has no node ports yet. loadBalancer is what gives addresses
 // here.
 func publishedService(cluster string, s *corev1.Service, loadBalancer string) *corev1.Service {
@@ -263,8 +271,7 @@ func publishedService(cluster string, s *corev1.Service, loadBalancer string) *c
 		},
 		Spec: corev1.ServiceSpec{
 			Type: corev1.ServiceTypeLoadBalancer, LoadBalancerSourceRanges: s.Spec.LoadBalancerSourceRanges,
-			// Virtual machines only: their pods have the node's address, and the label is on the pod as well.
-			Selector: map[string]string{v1.LabelCluster: cluster, v1.LabelRole: "node-vm"},
+			Selector: nodeWorkloads(cluster),
 		},
 	}
 	if loadBalancer == loadBalancerMetalLB {

@@ -137,7 +137,8 @@ spec:
                 properties:
                   loadBalancer:
                     description: LoadBalancer publishes the hosted cluster's LoadBalancer
-                      Services through this cluster (vm pools).
+                      Services through this cluster, on the nodes that are pods or
+                      virtual machines.
                     type: boolean
                   localStorage:
                     description: LocalStorage installs a StorageClass on the nodes'

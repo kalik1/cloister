@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -217,4 +218,28 @@ func TestWeakestIsolationWins(t *testing.T) {
 	if got != v1.IsolationSharedKernel {
 		t.Errorf("a cluster with a pod pool counts as %s", got)
 	}
+}
+
+// The autoscaler looks for nodes in the hosted cluster and for Machines in this one. One kubeconfig for both would
+// make it look for Cluster API in the hosted cluster, and stop.
+func TestAutoscalerLooksForMachinesHere(t *testing.T) {
+	for _, o := range autoscalerObjects(testCluster(), "v1.37.0") {
+		d, ok := o.(*appsv1.Deployment)
+		if !ok {
+			continue
+		}
+		pod := d.Spec.Template.Spec
+		args := pod.Containers[0].Args
+		if !slices.Contains(args, "--kubeconfig=/hosted/kubeconfig") || !slices.Contains(args, "--clusterapi-cloud-config-authoritative") {
+			t.Errorf("%v", args)
+		}
+		if slices.ContainsFunc(args, func(a string) bool { return strings.HasPrefix(a, "--cloud-config") }) {
+			t.Errorf("a second kubeconfig is given: %v", args)
+		}
+		if pod.AutomountServiceAccountToken != nil && !*pod.AutomountServiceAccountToken {
+			t.Error("without its ServiceAccount's token it cannot read the Machines here")
+		}
+		return
+	}
+	t.Error("no Deployment")
 }

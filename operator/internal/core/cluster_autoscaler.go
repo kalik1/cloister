@@ -53,7 +53,30 @@ func (r *clusterRun) applyAutoscaler(ctx context.Context, hosted client.Client) 
 	if err != nil {
 		return err
 	}
-	return apply(ctx, r.Client, autoscalerObjects(r.hc, rel.Autoscaler)...)
+	if err := apply(ctx, r.Client, autoscalerObjects(r.hc, rel.Autoscaler)...); err != nil {
+		return err
+	}
+	return r.reportAutoscaler(ctx)
+}
+
+// reportAutoscaler puts the autoscaler's own state in its line of the status. That line comes from what is installed
+// in the hosted cluster, which is only its rights there: the program runs here, and may fail here.
+func (r *clusterRun) reportAutoscaler(ctx context.Context) error {
+	d := &appsv1.Deployment{}
+	if err := r.Get(ctx, client.ObjectKey{Namespace: r.cpNS(), Name: autoscalerName(r.hc.Name)}, d); err != nil {
+		return err
+	}
+	if d.Status.ObservedGeneration >= d.Generation && d.Status.AvailableReplicas > 0 {
+		return nil
+	}
+	text := fmt.Sprintf("the autoscaler does not run: look at the pods of the Deployment %s in %s", d.Name, d.Namespace)
+	for i := range r.hc.Status.Addons {
+		if a := &r.hc.Status.Addons[i]; a.Name == addonAutoscaler && a.Ready {
+			a.Ready, a.Message = false, text
+			r.addonsCondition(nil)
+		}
+	}
+	return nil
 }
 
 // applyAutoscalerSecret keeps a token that ends on its own. The autoscaler reads the file again when it changes.
@@ -118,7 +141,9 @@ func autoscalerObjects(hc *v1.HostedCluster, image string) []client.Object {
 						Name: "autoscaler", Image: "registry.k8s.io/autoscaling/cluster-autoscaler:" + image,
 						Command: []string{"/cluster-autoscaler"},
 						Args: []string{
-							"--cloud-provider=clusterapi", "--kubeconfig=/hosted/kubeconfig",
+							// The kubeconfig is the hosted cluster's. Without the second flag the autoscaler would look for
+							// the Machines there too; with it, it finds them here, as its own ServiceAccount.
+							"--cloud-provider=clusterapi", "--kubeconfig=/hosted/kubeconfig", "--clusterapi-cloud-config-authoritative",
 							"--node-group-auto-discovery=clusterapi:namespace=" + ns + ",clusterName=" + hc.Name,
 							"--leader-elect=false", "--namespace=kube-system", "--status-config-map-name=cluster-autoscaler-status",
 							"--balance-similar-node-groups", "--skip-nodes-with-local-storage=false", "--v=2",

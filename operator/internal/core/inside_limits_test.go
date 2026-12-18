@@ -10,6 +10,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -103,7 +104,7 @@ func TestPublishedService(t *testing.T) {
 		}
 		sp := twin.Spec
 		if sp.LoadBalancerIP != "" || len(sp.ExternalIPs) != 0 || sp.ExternalTrafficPolicy != "" || sp.LoadBalancerClass != nil ||
-			sp.Selector[v1.LabelCluster] != "demo" || sp.Selector[v1.LabelRole] != "node-vm" || len(sp.LoadBalancerSourceRanges) != 1 {
+			sp.Selector[v1.LabelCluster] != "demo" || len(sp.Selector) != 2 || len(sp.LoadBalancerSourceRanges) != 1 {
 			t.Errorf("%s: %+v", balancer, sp)
 		}
 		if got := sp.AllocateLoadBalancerNodePorts; (got == nil) != (nodePorts == nil) || got != nil && *got {
@@ -240,6 +241,33 @@ func TestLoadBalancerStatus(t *testing.T) {
 	} {
 		if got := loadBalancerStatus(tc.done, tc.out, tc.refused); got.Message != tc.want || !got.Ready || got.Name != addonLoadBalancer {
 			t.Errorf("%s: %+v", name, got)
+		}
+	}
+}
+
+// A published Service must reach the nodes whatever they are made of.
+func TestPublishedServiceReachesEveryKindOfNode(t *testing.T) {
+	s := corev1.Service{
+		ObjectMeta: metav1.ObjectMeta{Name: "web", Namespace: "default", UID: "u1"},
+		Spec:       corev1.ServiceSpec{Type: corev1.ServiceTypeLoadBalancer, Ports: []corev1.ServicePort{{Port: 80, NodePort: 30510}}},
+	}
+	selector := labels.SelectorFromSet(publishedService("demo", &s, loadBalancerMetalLB).Spec.Selector)
+	// As nodeLabels in internal/infra writes them.
+	node := func(cluster, role string) labels.Set {
+		return labels.Set{v1.LabelCluster: cluster, v1.LabelPool: "workers", v1.LabelMachine: "workers-abc", v1.LabelRole: role, v1.LabelManaged: v1.ManagedBy, "app.kubernetes.io/name": "cloister-node"}
+	}
+	for name, c := range map[string]struct {
+		pod  labels.Set
+		want bool
+	}{
+		"a node that is a pod":             {node("demo", "node"), true},
+		"the pod of a virtual machine":     {node("demo", "node-vm"), true},
+		"a node of another cluster":        {node("other", "node"), false},
+		"a pod that only prepares a disk":  {labels.Set{v1.LabelCluster: "demo", "app": "containerized-data-importer"}, false},
+		"a pod with nothing of Cloister's": {labels.Set{"app": "web"}, false},
+	} {
+		if got := selector.Matches(c.pod); got != c.want {
+			t.Errorf("%s: selected %v, want %v", name, got, c.want)
 		}
 	}
 }

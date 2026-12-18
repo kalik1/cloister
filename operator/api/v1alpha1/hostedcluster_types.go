@@ -257,7 +257,7 @@ type AddonsSpec struct {
 	// +kubebuilder:default=true
 	// +optional
 	MetricsServer *bool `json:"metricsServer,omitempty"`
-	// LoadBalancer publishes the hosted cluster's LoadBalancer Services through this cluster (vm pools).
+	// LoadBalancer publishes the hosted cluster's LoadBalancer Services through this cluster, on the nodes that are pods or virtual machines.
 	// +optional
 	LoadBalancer bool `json:"loadBalancer,omitempty"`
 	// MaxLoadBalancers is how many Services are published at most: their addresses come from a pool that all share.
