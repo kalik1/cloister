@@ -1,8 +1,11 @@
 package core
 
 import (
+	"slices"
+	"strings"
 	"testing"
 
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	v1 "github.com/kalik1/cloister/operator/api/v1alpha1"
@@ -63,6 +66,64 @@ func TestClusterPhase(t *testing.T) {
 		hc.Status = v1.HostedClusterStatus{Version: c.version, VersionHistory: []v1.VersionRecord{{Version: c.target}}, Conditions: conditions(c.bad)}
 		if got, text := clusterPhase(hc, nil, c.err); got != c.want || text == "" {
 			t.Errorf("%s: %s (%s), want %s", name, got, text, c.want)
+		}
+	}
+}
+
+func TestOtherNetworksAreNamed(t *testing.T) {
+	pool := func(name, provider, parameters string, nodes int32) v1.NodePool {
+		p := testPool(provider)
+		p.Name, p.Status.Replicas = name, nodes
+		if parameters != "" {
+			p.Spec.Parameters = rawJSON(parameters)
+		}
+		return *p
+	}
+	hc := testCluster()
+	hc.Spec.Isolation.AllowedNetworks = []string{"lan/br0", "br1"}
+	got := otherNetworks(hc, []v1.NodePool{
+		pool("plain", v1.ProviderVM, "", 3),
+		pool("pods", v1.ProviderPod, `{"network":"lan/br0"}`, 3), // not a parameter of pods
+		pool("b", v1.ProviderVM, `{"network":"br1"}`, 0),
+		pool("a", v1.ProviderVM, `{"network":"lan/br0","cores":4}`, 2),
+		pool("refused", v1.ProviderVM, `{"network":"storage/x"}`, 0),
+		pool("from-before", v1.ProviderVM, `{"network":"storage/x"}`, 1),
+	})
+	want := []string{"pool a on lan/br0", "pool b on cloister-demo-nodes/br1", "pool from-before on storage/x"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %v", got)
+	}
+	if got := otherNetworks(testCluster(), []v1.NodePool{pool("plain", v1.ProviderVM, `{"cores":4}`, 3)}); len(got) != 0 {
+		t.Errorf("a cluster on the pod network: %v", got)
+	}
+}
+
+// "Isolated" must not be promised for nodes that no policy binds.
+func TestIsolatedSaysWhatItDoesNotCover(t *testing.T) {
+	onNetwork := testPool(v1.ProviderVM)
+	onNetwork.Spec.Parameters = rawJSON(`{"network":"lan/br0"}`)
+	off := false
+	for name, tc := range map[string]struct {
+		engine   string
+		policies *bool
+		pools    []v1.NodePool
+		status   metav1.ConditionStatus
+		reason   string
+		says     string
+	}{
+		"enforced":            {"Calico", nil, []v1.NodePool{*testPool(v1.ProviderVM)}, metav1.ConditionTrue, "Enforced", "Calico"},
+		"a pool on a network": {"Calico", nil, []v1.NodePool{*testPool(v1.ProviderPod), *onNetwork}, metav1.ConditionFalse, "OtherNetwork", "pool workers on lan/br0"},
+		"nothing enforces":    {"", nil, []v1.NodePool{*onNetwork}, metav1.ConditionFalse, "NoPolicyEngine", "Install"},
+		"turned off":          {"Calico", &off, []v1.NodePool{*onNetwork}, metav1.ConditionFalse, "TurnedOff", "is off"},
+	} {
+		hc := testCluster()
+		hc.Spec.Isolation = v1.IsolationSpec{NetworkPolicies: tc.policies, AllowedNetworks: []string{"lan/br0"}}
+		r := &clusterRun{ClusterReconciler: &ClusterReconciler{}, hc: hc, pools: tc.pools,
+			cfg: &v1.CloisterConfig{Status: v1.CloisterConfigStatus{Platform: v1.PlatformStatus{NetworkPolicyEngine: tc.engine}}}}
+		r.isolationCondition()
+		c := meta.FindStatusCondition(hc.Status.Conditions, v1.ConditionIsolated)
+		if c == nil || c.Status != tc.status || c.Reason != tc.reason || !strings.Contains(c.Message, tc.says) {
+			t.Errorf("%s: %+v", name, c)
 		}
 	}
 }
