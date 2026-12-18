@@ -12,6 +12,7 @@ import (
 	v1alpha1 "github.com/kalik1/cloister/operator/api/v1alpha1"
 	"github.com/kalik1/cloister/operator/internal/metal/enrol"
 	"github.com/kalik1/cloister/operator/internal/metal/hostrecord"
+	"github.com/kalik1/cloister/operator/internal/metal/hoststate"
 	"github.com/kalik1/cloister/operator/internal/metal/protocol"
 	"github.com/kalik1/cloister/operator/internal/metal/signedurl"
 )
@@ -100,6 +101,11 @@ func (s *server) authenticate(r *http.Request) (*v1alpha1.Host, hostrecord.Recor
 		return nil, hostrecord.Record{}, err
 	}
 	if !enrol.CheckCredential(secret, record.CredentialHash) || !h.DeletionTimestamp.IsZero() {
+		return nil, hostrecord.Record{}, denied
+	}
+	// What was given to a start of an installed machine ends with that node: for anything else the machine enrols
+	// again, and is looked at like every machine that comes back.
+	if record.DiskOnly && hoststate.InstallReason(h) != hoststate.ReasonWritten {
 		return nil, hostrecord.Record{}, denied
 	}
 	return h, record, nil

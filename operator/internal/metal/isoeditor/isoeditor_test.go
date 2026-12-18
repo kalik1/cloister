@@ -144,6 +144,34 @@ func unpack(t *testing.T, image *Image) []byte {
 	return got
 }
 
+// A kernel argument must stay one argument of one command, in every boot loader it reaches.
+func TestCheckKernelArguments(t *testing.T) {
+	for name, c := range map[string]struct {
+		arguments []string
+		ok        bool
+	}{
+		"none":                      {nil, true},
+		"a serial console":          {[]string{"console=tty0", "console=ttyS0,115200n8"}, true},
+		"a static address":          {[]string{"ip=192.0.2.5::192.0.2.1:255.255.255.0:rack-1:eno1:none", "rd.neednet=1"}, true},
+		"empty":                     {[]string{""}, false},
+		"two in one":                {[]string{"a b"}, false},
+		"a newline":                 {[]string{"a\nlinux /evil"}, false},
+		"the end of a command":      {[]string{"a;reboot"}, false},
+		"a variable":                {[]string{"a=${b}"}, false},
+		"iPXE: and then":            {[]string{"&&", "chain", "http://192.0.2.9/x.ipxe"}, false},
+		"iPXE: or else":             {[]string{"||", "chain", "http://192.0.2.9/x.ipxe"}, false},
+		"an operator inside a word": {[]string{"a=b&&c"}, false},
+		"a pipe":                    {[]string{"a|b"}, false},
+		"a redirection":             {[]string{"a>b"}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := CheckKernelArguments(c.arguments); (err == nil) != c.ok {
+				t.Errorf("error %v, want ok=%v", err, c.ok)
+			}
+		})
+	}
+}
+
 func TestCustomizeRefuses(t *testing.T) {
 	image, _ := testISO(t, coreosFiles())
 	for name, c := range map[string]struct {

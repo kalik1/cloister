@@ -20,6 +20,10 @@ const writeSeenAfter = 45 * time.Second
 // report takes what happened on a machine and answers with what it must do.
 func (s *server) report(ctx context.Context, h *v1alpha1.Host, record hostrecord.Record, q protocol.Report) (protocol.Instruction, error) {
 	var none protocol.Instruction
+	if record.DiskOnly {
+		// Nothing this machine says is written down: it may be anybody who knows the serial numbers of a node.
+		return instruct(h, record, nil), nil
+	}
 	if q.Event == protocol.EventWritten || q.Event == protocol.EventWiped {
 		// The event decides about a disk and about what comes next: it must be about the task the machine was given.
 		if record.Task == "" || q.Task != record.Task {

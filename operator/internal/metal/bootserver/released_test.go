@@ -39,7 +39,7 @@ func TestOldNodeGetsNoOtherClustersData(t *testing.T) {
 	auto := func(m *v1alpha1.BootMedia) { m.Spec.AutoApprove = true }
 	for name, c := range map[string]struct {
 		media func(*v1alpha1.BootMedia)
-		// early: the old node enrols while it still is a node, and keeps that credential over the release.
+		// early: the old node enrols while it still is a node, and tries to keep that credential over the release.
 		early bool
 		// eager: a person approves the host again before any machine came back.
 		eager bool
@@ -61,10 +61,17 @@ func TestOldNodeGetsNoOtherClustersData(t *testing.T) {
 			if c.eager {
 				l.approve(host, true)
 			}
-			if !c.early {
-				l.clock = l.clock.Add(time.Hour)
-				_, node = l.enrol(l.token("rack"), machine(1))
+			if c.early {
+				// What it got as a node was good for "start from your disk" only, and ended with the node.
+				if code, _ := l.call(protocol.PathReport, node, protocol.Report{}, nil); code != http.StatusUnauthorized {
+					t.Fatalf("the credential of the node still works after the release: %d", code)
+				}
+				if code, _ := l.call(protocol.PathReport, node, protocol.Report{Event: protocol.EventWiped, Task: "task-m1"}, nil); code != http.StatusUnauthorized {
+					t.Fatalf("the node's credential reported a wipe: %d", code)
+				}
 			}
+			l.clock = l.clock.Add(time.Hour)
+			_, node = l.enrol(l.token("rack"), machine(1))
 			if l.host(host).Spec.Approved {
 				t.Fatal("the host is still approved: the machine vouched for itself")
 			}

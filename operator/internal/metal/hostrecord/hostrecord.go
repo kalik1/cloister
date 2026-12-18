@@ -23,6 +23,9 @@ import (
 type Record struct {
 	// CredentialHash of the running live system. Empty: none may report.
 	CredentialHash string `json:"credentialHash,omitempty"`
+	// DiskOnly: the credential was given to a start of a machine that is installed already. It is good for being
+	// sent on to the disk and for nothing else, and it ends when the host is given back.
+	DiskOnly bool `json:"diskOnly,omitempty"`
 	// Task is the last installation's id, and Disk where it wrote: the only disk a release may erase.
 	Task string         `json:"task,omitempty"`
 	Disk *protocol.Disk `json:"disk,omitempty"`

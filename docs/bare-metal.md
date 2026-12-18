@@ -265,6 +265,8 @@ Cloister's CA, and no access to any cluster.
 - A machine is known by its UUID, serial number and network card. Somebody who holds a valid media and knows these
   values of an approved machine can pretend to be that machine while it is off. Give the approval shortly before you
   use the machine, and revoke a media when you are done. A machine that is online cannot be replaced.
+- A running node does not talk to the boot server, so somebody with a valid media can also enrol in its place. That
+  gets them one answer, "start from your disk", and changes nothing: not the host, not its addresses, not its node.
 - Another network card makes a machine a new host.
 
 **An approval says that you trust the machine. It does not prove which system runs on it.** The boot server sees

@@ -46,11 +46,13 @@ func (i *Image) Customize(ignition []byte, kernelArguments []string) (io.ReaderA
 	return &overlay{base: i.r, patches: patches}, nil
 }
 
-// CheckKernelArguments refuses what could end the boot loader's command and start another.
+// CheckKernelArguments refuses what could end the boot loader's command and start another. The arguments go into
+// the command lines of GRUB, ISOLINUX and iPXE, one after the other with spaces between: iPXE takes && and || as
+// the end of a command also when they are an argument of their own, and GRUB keeps & | < > for itself.
 func CheckKernelArguments(arguments []string) error {
 	for _, a := range arguments {
-		if strings.ContainsAny(a, " \t\r\n\"'\\{}$;#") || a == "" {
-			return fmt.Errorf("kernel argument %q: spaces, quotes and the signs \\ { } $ ; # cannot be used", a)
+		if strings.ContainsAny(a, " \t\r\n\"'\\{}$;#&|<>") || a == "" {
+			return fmt.Errorf("kernel argument %q: spaces, quotes and the signs \\ { } $ ; # & | < > cannot be used", a)
 		}
 	}
 	return nil

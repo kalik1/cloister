@@ -67,6 +67,7 @@ func (s *server) enrol(ctx context.Context, live *settings, q protocol.EnrolRequ
 	}
 
 	h := &v1alpha1.Host{}
+	installed := false
 	err = s.Client.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: name}, h)
 	switch {
 	case apierrors.IsNotFound(err) && own:
@@ -78,7 +79,7 @@ func (s *server) enrol(ctx context.Context, live *settings, q protocol.EnrolRequ
 	case err != nil:
 		return none, err
 	default:
-		if err := s.welcomeBack(ctx, p, h); err != nil {
+		if installed, err = s.welcomeBack(ctx, p, h); err != nil {
 			return none, err
 		}
 	}
@@ -93,13 +94,18 @@ func (s *server) enrol(ctx context.Context, live *settings, q protocol.EnrolRequ
 		if own {
 			r.Start = nil
 		}
-		r.CredentialHash = hash
+		r.CredentialHash, r.DiskOnly = hash, installed
 	})
 	if err != nil {
 		return none, err
 	}
 	if lost {
 		return none, startOver
+	}
+	if installed {
+		// The host of a node stays as it is: its addresses are the node's, whatever this machine says of itself.
+		s.Log.Info("an installed machine started from the media; it is sent on to its disk", "host", name, "media", p.media.Name, "kind", token.Kind)
+		return protocol.EnrolResponse{Host: name, Credential: secret}, nil
 	}
 	err = s.changeStatus(ctx, h, func(h *v1alpha1.Host) {
 		h.Status.Inventory = &inventory
@@ -169,26 +175,30 @@ func (s *server) create(ctx context.Context, p proof, name string) (*v1alpha1.Ho
 // prove little: whoever has a media and knows them could pose as the machine while it is off. And a machine that
 // ran a node may still run it: what it says about itself proves nothing. Only a start that Cloister made itself
 // through the baseboard controller needs no person.
-func (s *server) welcomeBack(ctx context.Context, p proof, h *v1alpha1.Host) error {
+//
+// installed tells that the machine has its node on the disk. A running node is silent here, so anybody with a token
+// and its serial numbers can enrol in its place: what they get is good for hearing "start from your disk", which is
+// all a node that started from the media by mistake needs, and changes nothing on the host.
+func (s *server) welcomeBack(ctx context.Context, p proof, h *v1alpha1.Host) (installed bool, err error) {
 	if !h.DeletionTimestamp.IsZero() {
-		return refuse(http.StatusConflict, "this host is being deleted; the machine enrols again in a moment")
+		return false, refuse(http.StatusConflict, "this host is being deleted; the machine enrols again in a moment")
 	}
 	record, err := hostrecord.Load(ctx, s.Client, h)
 	if err != nil {
-		return err
+		return false, err
 	}
 	own := p.start != ""
 	if own && (p.expired || !record.Start.Is(p.start, s.now())) {
-		return startOver
+		return false, startOver
 	}
 	// A machine that works now is not replaced. One that restarted waits here for the few minutes until its
 	// earlier start counts as gone.
-	if record.CredentialHash != "" && !hoststate.Silent(h, s.now()) {
-		return refuse(http.StatusConflict, "this machine answered a moment ago from an earlier start; it can enrol again after 3 minutes")
+	if record.CredentialHash != "" && !record.DiskOnly && !hoststate.Silent(h, s.now()) {
+		return false, refuse(http.StatusConflict, "this machine answered a moment ago from an earlier start; it can enrol again after 3 minutes")
 	}
 	reason := hoststate.InstallReason(h)
 	if reason == hoststate.ReasonWritten {
-		return nil // it only gets told to start from its disk
+		return true, nil
 	}
 	before, changed := h.DeepCopy(), false
 	switch {
@@ -202,14 +212,14 @@ func (s *server) welcomeBack(ctx context.Context, p proof, h *v1alpha1.Host) err
 	if changed {
 		if err := s.Client.Patch(ctx, h, client.MergeFromWithOptions(before, client.MergeFromWithOptimisticLock{})); err != nil {
 			if apierrors.IsConflict(err) {
-				return refuse(http.StatusConflict, "the host changed a moment ago; the machine enrols again in a moment")
+				return false, refuse(http.StatusConflict, "the host changed a moment ago; the machine enrols again in a moment")
 			}
-			return err
+			return false, err
 		}
 		s.Log.Info("approval changed", "host", h.Name, "media", p.media.Name, "approved", h.Spec.Approved,
 			"onlyFor", h.Annotations[hoststate.AnnotationApprovedFor], "expired", p.expired, "startedByCloister", own)
 	}
-	return nil
+	return false, nil
 }
 
 // changeStatus changes a Host's status on its newest version, with the phase that follows from it.
