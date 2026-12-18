@@ -68,6 +68,7 @@ type State struct {
     Provisioned bool; Addresses []infrav1.MachineAddress
     Workload string // Kind/ns/name
     Reason, Message string; Failed bool; RequeueAfter time.Duration
+    Lost bool // the node's disk is gone: the Machine is deleted and its MachineSet makes a new one
 }
 type Driver interface {
     Ensure(ctx context.Context, m Machine) (State, error)
