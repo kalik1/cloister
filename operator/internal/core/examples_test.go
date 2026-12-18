@@ -3,9 +3,13 @@ package core
 import (
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
+	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/yaml"
 
 	v1 "github.com/kalik1/cloister/operator/api/v1alpha1"
@@ -17,17 +21,35 @@ var exampleParameters = map[string]string{
 	"gcp.yaml": `{"image": "projects/my-project/global/images/cluster-api-ubuntu-2404-v1-36-8", "subnet": "nodes"}`,
 }
 
-// renderExample makes the two objects that Cloister would make from an example provider.
-func renderExample(t *testing.T, file string) (cluster, machines *unstructured.Unstructured) {
+// readExample reads an example file: the provider, and the role that gives the controller its rights on the
+// provider's kinds.
+func readExample(t *testing.T, file string) (*v1.NodeProvider, *rbacv1.ClusterRole) {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "examples", "providers", file))
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &v1.NodeProvider{}
-	if err := yaml.UnmarshalStrict(raw, p); err != nil {
-		t.Fatalf("%s is not a NodeProvider: %v", file, err)
+	docs, err := decodeYAML(raw)
+	if err != nil || len(docs) != 2 || docs[0].GetKind() != "NodeProvider" || docs[1].GetKind() != "ClusterRole" {
+		t.Fatalf("%s: %v, %d documents: a NodeProvider and a ClusterRole are expected", file, err, len(docs))
 	}
+	p, role := &v1.NodeProvider{}, &rbacv1.ClusterRole{}
+	for i, into := range []any{p, role} {
+		one, err := yaml.Marshal(docs[i].Object)
+		if err == nil {
+			err = yaml.UnmarshalStrict(one, into)
+		}
+		if err != nil {
+			t.Fatalf("%s, document %d: %v", file, i+1, err)
+		}
+	}
+	return p, role
+}
+
+// renderExample makes the two objects that Cloister would make from an example provider.
+func renderExample(t *testing.T, file string) (cluster, machines *unstructured.Unstructured) {
+	t.Helper()
+	p, _ := readExample(t, file)
 	if reason, why := providerProblem(p, &v1.CloisterConfig{}); reason != "" || p.Spec.Type != v1.ProviderClusterAPI || p.Spec.ClusterTemplate == nil {
 		t.Fatalf("%s: %s %s", file, reason, why)
 	}
@@ -64,6 +86,55 @@ func TestExampleProviders(t *testing.T) {
 		}
 		if spec, found, _ := unstructured.NestedMap(machines.Object, "spec", "template", "spec"); !found || spec["instanceType"] == "" {
 			t.Errorf("%s: the machine template has no machine: %v", file, machines.Object)
+		}
+	}
+}
+
+// may says whether the rules allow a verb on a resource of a group.
+func may(rules []rbacv1.PolicyRule, group, resource, verb string) bool {
+	for _, r := range rules {
+		if slices.Contains(r.APIGroups, group) && slices.Contains(r.Resources, resource) && slices.Contains(r.Verbs, verb) {
+			return true
+		}
+	}
+	return false
+}
+
+// A provider from outside brings kinds that the controller has no rights on. The example must bring those rights too,
+// in a role that Kubernetes adds to the controller's: without it no node is ever made. And not more than is used.
+func TestExampleProvidersBringTheControllersRights(t *testing.T) {
+	for file := range exampleParameters {
+		p, role := readExample(t, file)
+		if role.Labels["cloister.magesgate.com/aggregate-to-controller"] != "true" || role.AggregationRule != nil {
+			t.Errorf("%s: the ClusterRole %s is not added to the controller's role: labels %v", file, role.Name, role.Labels)
+		}
+		want := map[*v1.TemplateSpec][]string{
+			p.Spec.ClusterTemplate: {"create", "patch"},
+			p.Spec.MachineTemplate: {"get", "list", "create", "patch", "delete"},
+		}
+		granted := 0
+		for template, verbs := range want {
+			gv, err := schema.ParseGroupVersion(template.APIVersion)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resource := strings.ToLower(template.Kind) + "s"
+			for _, verb := range verbs {
+				granted++
+				if !may(role.Rules, gv.Group, resource, verb) {
+					t.Errorf("%s: the controller may not %s %s.%s", file, verb, resource, gv.Group)
+				}
+			}
+		}
+		given := 0
+		for _, r := range role.Rules {
+			given += len(r.APIGroups) * len(r.Resources) * len(r.Verbs)
+			if slices.Contains(r.Verbs, "*") || slices.Contains(r.Resources, "*") || slices.Contains(r.APIGroups, "*") || len(r.ResourceNames) > 0 || len(r.NonResourceURLs) > 0 {
+				t.Errorf("%s: the rule %+v is wider than what the controller does", file, r)
+			}
+		}
+		if given != granted {
+			t.Errorf("%s: the role gives %d rights, and the controller uses %d", file, given, granted)
 		}
 	}
 }

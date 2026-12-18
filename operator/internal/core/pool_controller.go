@@ -25,6 +25,11 @@ import (
 // PoolReconciler turns NodePools into Cluster API MachineDeployments.
 type PoolReconciler struct {
 	client.Client
+	// Reader reads straight from the API server. The machine templates are read with it: their kind may be another
+	// Cluster API provider's. Through the manager's client the first read of a kind starts a watch on it in every
+	// namespace. The controller has the right to such a kind in the namespaces of its clusters only, so that watch
+	// never starts, and the read waits for it without end.
+	Reader  client.Reader
 	Options Options
 	Events  events.EventRecorder
 }

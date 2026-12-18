@@ -96,3 +96,19 @@ spec:
         default: false
         x-cloister-advanced: true
         x-cloister-order: 5
+---
+# What the Cloister controller may do with this provider's kinds. Kubernetes adds these rules to the role that the
+# controller is given in the namespace of each hosted cluster, and nowhere else. Without them no node is ever made.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cloister-provider-gcp
+  labels:
+    cloister.magesgate.com/aggregate-to-controller: "true"
+rules:
+  - apiGroups: [infrastructure.cluster.x-k8s.io]
+    resources: [gcpclusters]
+    verbs: [create, patch]
+  - apiGroups: [infrastructure.cluster.x-k8s.io]
+    resources: [gcpmachinetemplates]
+    verbs: [get, list, create, patch, delete]

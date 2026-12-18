@@ -79,7 +79,7 @@ func SetupWithManager(mgr ctrl.Manager, o Options) error {
 	if err := (&ClusterReconciler{Client: mgr.GetClient(), Options: o, Events: events, Logs: logs}).setup(mgr); err != nil {
 		return fmt.Errorf("HostedCluster controller: %w", err)
 	}
-	if err := (&PoolReconciler{Client: mgr.GetClient(), Options: o, Events: events}).setup(mgr); err != nil {
+	if err := (&PoolReconciler{Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Options: o, Events: events}).setup(mgr); err != nil {
 		return fmt.Errorf("NodePool controller: %w", err)
 	}
 	return registerMetrics(mgr.GetClient())

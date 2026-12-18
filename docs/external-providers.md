@@ -42,6 +42,11 @@ Make another `NodeProvider` for another place.
 ## What you have to bring
 
 - **The provider itself**, installed in this cluster with its credentials, as its own documentation says.
+- **Rights for Cloister on the provider's kinds.** The controller may only touch the kinds it was told about. Each
+  example ends with a `ClusterRole` that carries the label `cloister.magesgate.com/aggregate-to-controller: "true"`:
+  Kubernetes adds its rules to the role the controller is given in the namespace of each hosted cluster. It needs
+  `create` and `patch` on the cluster kind, and `get`, `list`, `create`, `patch` and `delete` on the machine template
+  kind. Without it the pool stays without nodes, and its status says that the request was forbidden.
 - **A network the nodes can use.** The examples name an existing one, so the provider makes none. From it the nodes
   must reach the published address of the hosted API server, on its port and on the port of konnectivity. The
   endpoint type `LoadBalancer` or `NodePort` with an address that is reachable from the cloud is what fits.

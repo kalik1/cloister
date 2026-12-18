@@ -116,7 +116,8 @@ func (r *poolRun) ensureTemplate(ctx context.Context, u *unstructured.Unstructur
 	u.SetName(r.pool.Name + "-" + hex.EncodeToString(sum[:5]))
 	u.SetLabels(poolLabels(r.pool))
 	have := newObject(u.GroupVersionKind(), u.GetNamespace(), u.GetName())
-	err = r.Get(ctx, client.ObjectKeyFromObject(have), have)
+	// Straight from the API server: the kind may be another provider's. See PoolReconciler.Reader.
+	err = r.Reader.Get(ctx, client.ObjectKeyFromObject(have), have)
 	if !absent(err) {
 		return err
 	}
@@ -289,7 +290,7 @@ func (r *poolRun) collectTemplates(ctx context.Context, keep []*unstructured.Uns
 	}
 	for gvk := range kinds {
 		l := newList(gvk)
-		if err := r.List(ctx, l, client.InNamespace(p.Namespace), labels); err != nil {
+		if err := r.Reader.List(ctx, l, client.InNamespace(p.Namespace), labels); err != nil {
 			if absent(err) {
 				continue
 			}
