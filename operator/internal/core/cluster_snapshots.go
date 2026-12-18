@@ -13,6 +13,7 @@ import (
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -43,9 +44,26 @@ prune before-restore 3
 stat -c '%n %s' -- *.db | tee /dev/termination-log
 `
 
+// snapshotSpec is what the cluster asks for, with the values the API would fill in. The API fills them in only
+// when spec.etcd.snapshots is there at all. Without them, a snapshot asked for by hand on a cluster that never had
+// that part would get a volume of no size, and its rotation would keep no file.
+func snapshotSpec(hc *v1.HostedCluster) v1.SnapshotSpec {
+	s := hc.Spec.Etcd.Snapshots
+	if s.Schedule == "" {
+		s.Schedule = "0 */6 * * *"
+	}
+	if s.Keep < 1 {
+		s.Keep = 8
+	}
+	if s.Size.IsZero() {
+		s.Size = resource.MustParse("5Gi")
+	}
+	return s
+}
+
 // applySnapshots keeps the CronJob and its volume, starts a snapshot that was asked for, and reports the last one.
 func (r *clusterRun) applySnapshots(ctx context.Context) error {
-	s := r.hc.Spec.Etcd.Snapshots
+	s := snapshotSpec(r.hc)
 	name := snapshotName(r.hc.Name)
 	ask := r.hc.Annotations[v1.AnnotationSnapshotNow]
 	if !s.Enabled {
@@ -93,7 +111,7 @@ func (r *clusterRun) applySnapshotVolume(ctx context.Context, name string) error
 	if err == nil || !absent(err) {
 		return err // its size and class stay as they were made
 	}
-	s := r.hc.Spec.Etcd.Snapshots
+	s := snapshotSpec(r.hc)
 	pvc = &corev1.PersistentVolumeClaim{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: r.cpNS(), Labels: clusterLabels(r.hc.Name, roleSnapshot)},
 		Spec: corev1.PersistentVolumeClaimSpec{
@@ -160,7 +178,7 @@ func snapshotJob(hc *v1.HostedCluster, etcdTag, prefix, protect string) batchv1.
 				},
 				Containers: []corev1.Container{{
 					Name: "rotate", Image: toolsImage, Command: []string{"sh", "-c", rotateScript},
-					Env: []corev1.EnvVar{jobName, {Name: "KEEP", Value: strconv.Itoa(int(hc.Spec.Etcd.Snapshots.Keep))},
+					Env: []corev1.EnvVar{jobName, {Name: "KEEP", Value: strconv.Itoa(int(snapshotSpec(hc).Keep))},
 						{Name: "PREFIX", Value: prefix}, {Name: "PROTECT", Value: protect}},
 					Resources:       withDefaults(corev1.ResourceRequirements{}, "10m", "16Mi"),
 					SecurityContext: restrictedContainer(), VolumeMounts: mounts[:1],

@@ -122,8 +122,9 @@ func (r *clusterRun) joinReady(ctx context.Context, hosted client.Client) (bool,
 	return true, nil
 }
 
-// addCapacity adds a page of nodes to what people ask about: processors, memory and pods. Without nodes there is
-// nothing to show.
+// addCapacity adds a page of nodes to what people ask about: processors, memory and pods. It counts what a node
+// offers to pods (allocatable), not what its machine has: a node that is a pod sees the whole machine under it, and
+// offers only its own share. Without nodes there is nothing to show.
 func addCapacity(sum corev1.ResourceList, nodes []corev1.Node) corev1.ResourceList {
 	if len(nodes) == 0 {
 		return sum
@@ -132,7 +133,7 @@ func addCapacity(sum corev1.ResourceList, nodes []corev1.Node) corev1.ResourceLi
 	for _, name := range []corev1.ResourceName{corev1.ResourceCPU, corev1.ResourceMemory, corev1.ResourcePods} {
 		total := sum[name]
 		for _, n := range nodes {
-			total.Add(n.Status.Capacity[name])
+			total.Add(n.Status.Allocatable[name])
 		}
 		out[name] = total
 	}

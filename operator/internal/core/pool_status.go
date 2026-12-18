@@ -81,11 +81,20 @@ func machineStatus(m *unstructured.Unstructured) v1.MachineStatus {
 			wrong = c.Status == metav1.ConditionTrue
 		}
 		if wrong && c.Message != "" {
-			out.Message = strings.TrimPrefix(c.Message, "* ")
+			out.Message = plainMachineMessage(strings.TrimPrefix(c.Message, "* "))
 			break
 		}
 	}
 	return out
+}
+
+// plainMachineMessage says in plain words what Cluster API says with the names of its own fields, where people
+// meet it every time a node starts.
+func plainMachineMessage(text string) string {
+	if strings.HasPrefix(text, "Waiting for a Node with spec.providerID") {
+		return "It has not joined the cluster yet"
+	}
+	return text
 }
 
 func machineCondition(m *unstructured.Unstructured, kind string) metav1.Condition {
@@ -166,7 +175,7 @@ func poolPhase(p *v1.NodePool, hc *v1.HostedCluster, was v1.PoolPhase, err error
 			trouble = fmt.Sprintf(". %s: %s", m.Name, m.Message)
 		}
 	}
-	progress := fmt.Sprintf("%d of %d nodes are ready", st.ReadyReplicas, want)
+	progress := readyText(st.ReadyReplicas, want, "node", "nodes")
 	switch {
 	case st.UpToDateReplicas < st.Replicas:
 		return v1.PoolUpdating, fmt.Sprintf("Replacing nodes: %d of %d are up to date%s", st.UpToDateReplicas, want, trouble)

@@ -245,13 +245,13 @@ func (r *clusterRun) steps(ctx context.Context) error {
 	}
 	if !etcdReady {
 		r.waiting = true
-		r.condition(v1.ConditionEtcdReady, false, "Starting", "%d of %d etcd members are ready", hc.Status.Etcd.Ready, hc.Status.Etcd.Desired)
+		r.condition(v1.ConditionEtcdReady, false, "Starting", "%s", readyText(hc.Status.Etcd.Ready, hc.Status.Etcd.Desired, "etcd member", "etcd members"))
 		if tcp == nil || r.restarting() {
 			// Kamaji would only fail and back off without it.
 			return nil
 		}
 	} else {
-		r.condition(v1.ConditionEtcdReady, true, "Ready", "%d of %d etcd members are ready", hc.Status.Etcd.Ready, hc.Status.Etcd.Desired)
+		r.condition(v1.ConditionEtcdReady, true, "Ready", "%s", readyText(hc.Status.Etcd.Ready, hc.Status.Etcd.Desired, "etcd member", "etcd members"))
 	}
 	if err := r.applySnapshots(ctx); err != nil {
 		return err

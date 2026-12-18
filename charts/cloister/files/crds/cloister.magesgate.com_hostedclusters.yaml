@@ -769,7 +769,8 @@ spec:
                   - type: string
                   pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
                   x-kubernetes-int-or-string: true
-                description: Capacity of the hosted cluster's nodes.
+                description: 'What the nodes of the hosted cluster offer to pods:
+                  the sum of their allocatable.'
                 type: object
               certificates:
                 description: 'Certificates of the control plane and etcd: when they

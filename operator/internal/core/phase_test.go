@@ -1,11 +1,14 @@
 package core
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	v1 "github.com/kalik1/cloister/operator/api/v1alpha1"
@@ -49,24 +52,102 @@ func TestClusterPhase(t *testing.T) {
 		return out
 	}
 	for name, c := range map[string]struct {
+		was             v1.ClusterPhase
 		version, target string
 		bad             string
 		err             error
 		want            v1.ClusterPhase
 	}{
-		"runs":             {"v1.36.8", "v1.36.8", "", nil, v1.ClusterReady},
-		"being made":       {"", "v1.36.8", v1.ConditionEtcdReady, nil, v1.ClusterProvisioning},
-		"no engine yet":    {"", "v1.36.8", v1.ConditionEngineReady, nil, v1.ClusterPending},
-		"etcd is gone":     {"v1.36.8", "v1.36.8", v1.ConditionEtcdReady, nil, v1.ClusterDegraded},
-		"upgrading":        {"v1.36.8", "v1.37.0", "", nil, v1.ClusterUpgrading},
-		"refused at first": {"", "v1.36.8", "", errRefused, v1.ClusterFailed},
-		"refused later":    {"v1.36.8", "v1.36.8", "", errRefused, v1.ClusterDegraded},
+		"runs":             {v1.ClusterReady, "v1.36.8", "v1.36.8", "", nil, v1.ClusterReady},
+		"runs at last":     {v1.ClusterProvisioning, "v1.36.8", "v1.36.8", "", nil, v1.ClusterReady},
+		"being made":       {"", "", "v1.36.8", v1.ConditionEtcdReady, nil, v1.ClusterProvisioning},
+		"no engine yet":    {"", "", "v1.36.8", v1.ConditionEngineReady, nil, v1.ClusterPending},
+		"etcd is gone":     {v1.ClusterReady, "v1.36.8", "v1.36.8", v1.ConditionEtcdReady, nil, v1.ClusterDegraded},
+		"still gone":       {v1.ClusterDegraded, "v1.36.8", "v1.36.8", v1.ConditionEtcdReady, nil, v1.ClusterDegraded},
+		"upgrading":        {v1.ClusterReady, "v1.36.8", "v1.37.0", "", nil, v1.ClusterUpgrading},
+		"refused at first": {"", "", "v1.36.8", "", errRefused, v1.ClusterFailed},
+		"refused later":    {v1.ClusterReady, "v1.36.8", "v1.36.8", "", errRefused, v1.ClusterDegraded},
+		// The API server of a new cluster is up before nodes can join and before it answers every question: that is
+		// not a fault of a cluster that never ran.
+		"new, API server up, not all there": {v1.ClusterProvisioning, "v1.36.8", "v1.36.8", v1.ConditionControlPlaneReady, nil, v1.ClusterProvisioning},
+		"new, an error inside":              {v1.ClusterProvisioning, "v1.36.8", "v1.36.8", "", errors.New("no answer"), v1.ClusterProvisioning},
+		"after a failed start":              {v1.ClusterFailed, "v1.36.8", "v1.36.8", v1.ConditionEndpointReady, nil, v1.ClusterProvisioning},
+		"ran, an error inside":              {v1.ClusterReady, "v1.36.8", "v1.36.8", "", errors.New("no answer"), v1.ClusterDegraded},
 	} {
 		hc := testCluster()
-		hc.Status = v1.HostedClusterStatus{Version: c.version, VersionHistory: []v1.VersionRecord{{Version: c.target}}, Conditions: conditions(c.bad)}
+		hc.Status = v1.HostedClusterStatus{Phase: c.was, Version: c.version, VersionHistory: []v1.VersionRecord{{Version: c.target}}, Conditions: conditions(c.bad)}
 		if got, text := clusterPhase(hc, nil, c.err); got != c.want || text == "" {
 			t.Errorf("%s: %s (%s), want %s", name, got, text, c.want)
 		}
+	}
+}
+
+func TestReadyText(t *testing.T) {
+	for want, got := range map[string]string{
+		"0 of 1 node is ready":          readyText(0, 1, "node", "nodes"),
+		"1 of 1 node is ready":          readyText(1, 1, "node", "nodes"),
+		"1 of 3 nodes are ready":        readyText(1, 3, "node", "nodes"),
+		"0 of 0 nodes are ready":        readyText(0, 0, "node", "nodes"),
+		"3 of 3 etcd members are ready": readyText(3, 3, "etcd member", "etcd members"),
+	} {
+		if got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+}
+
+func TestPlainMachineMessage(t *testing.T) {
+	for text, want := range map[string]string{
+		"Waiting for a Node with spec.providerID cloister://demo/pods-abc to exist": "It has not joined the cluster yet",
+		"Node pods-abc is not ready": "Node pods-abc is not ready",
+	} {
+		if got := plainMachineMessage(text); got != want {
+			t.Errorf("%q: %q", text, got)
+		}
+	}
+}
+
+// A cluster whose spec has no snapshots part gets none of the API's defaults: a snapshot by hand must still get a
+// volume with a size, and keep its files.
+func TestSnapshotDefaults(t *testing.T) {
+	hc := testCluster()
+	hc.Spec.Etcd.Snapshots = v1.SnapshotSpec{}
+	if s := snapshotSpec(hc); s.Keep != 8 || s.Size.String() != "5Gi" || s.Schedule != "0 */6 * * *" || s.Enabled {
+		t.Errorf("%+v", s)
+	}
+	job := snapshotJob(hc, "3.6.8-0", "etcd", "")
+	var keep string
+	for _, c := range append(job.Template.Spec.InitContainers, job.Template.Spec.Containers...) {
+		for _, e := range c.Env {
+			if e.Name == "KEEP" {
+				keep = e.Value
+			}
+		}
+	}
+	if keep != "8" {
+		t.Errorf("the rotation keeps %q files", keep)
+	}
+	hc.Spec.Etcd.Snapshots = v1.SnapshotSpec{Enabled: true, Keep: 2, Size: resource.MustParse("1Gi"), Schedule: "0 3 * * *"}
+	if s := snapshotSpec(hc); s.Keep != 2 || s.Size.String() != "1Gi" || s.Schedule != "0 3 * * *" || !s.Enabled {
+		t.Errorf("what was asked for was changed: %+v", s)
+	}
+}
+
+func TestCapacityIsWhatNodesOffer(t *testing.T) {
+	node := func(cpu, allocatable string) corev1.Node {
+		return corev1.Node{Status: corev1.NodeStatus{
+			Capacity:    corev1.ResourceList{corev1.ResourceCPU: resource.MustParse(cpu), corev1.ResourcePods: resource.MustParse("110")},
+			Allocatable: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse(allocatable), corev1.ResourcePods: resource.MustParse("110")},
+		}}
+	}
+	// Two pods as nodes on a machine of 16 processors, one processor each.
+	sum := addCapacity(nil, []corev1.Node{node("16", "1")})
+	sum = addCapacity(sum, []corev1.Node{node("16", "1")})
+	if cpu, pods := sum[corev1.ResourceCPU], sum[corev1.ResourcePods]; cpu.String() != "2" || pods.String() != "220" {
+		t.Errorf("%s processors, %s pods", cpu.String(), pods.String())
+	}
+	if addCapacity(nil, nil) != nil {
+		t.Error("a cluster without nodes shows a capacity")
 	}
 }
 

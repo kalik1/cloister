@@ -152,10 +152,10 @@ func (r *clusterRun) controlPlaneConditions(endpointErr error) bool {
 		r.condition(v1.ConditionEndpointReady, true, "Published", "The API server is published at %s", st.Endpoint)
 	}
 	if !r.cp.Ready {
-		r.condition(v1.ConditionControlPlaneReady, false, firstOf(r.cp.Phase, "Provisioning"), "%d of %d control plane replicas are ready", r.cp.Replicas, r.hc.Spec.ControlPlane.Replicas)
+		r.condition(v1.ConditionControlPlaneReady, false, firstOf(r.cp.Phase, "Provisioning"), "%s", readyText(r.cp.Replicas, r.hc.Spec.ControlPlane.Replicas, "control plane replica", "control plane replicas"))
 		return false
 	}
-	r.condition(v1.ConditionControlPlaneReady, true, "Ready", "%d of %d control plane replicas are ready", r.cp.Replicas, r.hc.Spec.ControlPlane.Replicas)
+	r.condition(v1.ConditionControlPlaneReady, true, "Ready", "%s", readyText(r.cp.Replicas, r.hc.Spec.ControlPlane.Replicas, "control plane replica", "control plane replicas"))
 	return r.endpoint.Address != ""
 }
 
@@ -178,9 +178,9 @@ func (r *clusterRun) nodesCondition() {
 		r.condition(v1.ConditionNodesReady, true, "NoPools", "The cluster has no node pool yet")
 	case len(bad) > 0:
 		slices.Sort(bad)
-		r.condition(v1.ConditionNodesReady, false, "PoolsNotReady", "%d of %d nodes are ready. Not settled: %s", st.Nodes.Ready, st.Nodes.Desired, strings.Join(bad, ", "))
+		r.condition(v1.ConditionNodesReady, false, "PoolsNotReady", "%s. Not settled: %s", readyText(st.Nodes.Ready, st.Nodes.Desired, "node", "nodes"), strings.Join(bad, ", "))
 	default:
-		r.condition(v1.ConditionNodesReady, true, "Ready", "%d of %d nodes are ready", st.Nodes.Ready, st.Nodes.Desired)
+		r.condition(v1.ConditionNodesReady, true, "Ready", "%s", readyText(st.Nodes.Ready, st.Nodes.Desired, "node", "nodes"))
 	}
 }
 
@@ -204,10 +204,21 @@ func (r *clusterRun) finishStatus(before *v1.HostedCluster, stepErr error) {
 	}
 }
 
+// readyText counts in plain words: "0 of 1 node is ready", "2 of 3 nodes are ready".
+func readyText(ready, want int32, one, many string) string {
+	if want == 1 {
+		return fmt.Sprintf("%d of 1 %s is ready", ready, one)
+	}
+	return fmt.Sprintf("%d of %d %s are ready", ready, want, many)
+}
+
 // clusterPhase puts the cluster's state in one word and one sentence.
 func clusterPhase(hc *v1.HostedCluster, pools []v1.NodePool, err error) (v1.ClusterPhase, string) {
 	st := hc.Status
 	made := st.Version != ""
+	// ran: the cluster was ready once. Before that, a part that is not ready is still being made, not broken: the
+	// API server of a new cluster is up some seconds before nodes can join it.
+	ran := made && st.Phase != "" && st.Phase != v1.ClusterPending && st.Phase != v1.ClusterProvisioning && st.Phase != v1.ClusterFailed
 	bad := func(kind string) (string, bool) {
 		c := meta.FindStatusCondition(st.Conditions, kind)
 		if c == nil {
@@ -225,7 +236,7 @@ func clusterPhase(hc *v1.HostedCluster, pools []v1.NodePool, err error) (v1.Clus
 		return restorePhase(st, err)
 	case hc.Spec.Paused && err == nil:
 		return v1.ClusterPaused, "Paused: Cloister changes nothing in this cluster"
-	case err != nil && made:
+	case err != nil && ran:
 		return v1.ClusterDegraded, err.Error()
 	case isSpecError(err):
 		return v1.ClusterFailed, err.Error()
@@ -233,7 +244,7 @@ func clusterPhase(hc *v1.HostedCluster, pools []v1.NodePool, err error) (v1.Clus
 		return v1.ClusterProvisioning, err.Error()
 	}
 	if m, no := bad(v1.ConditionEngineReady); no {
-		if made {
+		if ran {
 			return v1.ClusterDegraded, m
 		}
 		return v1.ClusterPending, m
@@ -245,7 +256,7 @@ func clusterPhase(hc *v1.HostedCluster, pools []v1.NodePool, err error) (v1.Clus
 		case !no:
 		case upgrading:
 			return v1.ClusterUpgrading, fmt.Sprintf("The control plane moves to %s: %s", st.VersionHistory[0].Version, m)
-		case made:
+		case ran:
 			return v1.ClusterDegraded, m
 		default:
 			return v1.ClusterProvisioning, firstOf(m, "The control plane is being made")

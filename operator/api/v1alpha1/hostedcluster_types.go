@@ -335,7 +335,7 @@ type HostedClusterStatus struct {
 	Nodes ReplicaStatus `json:"nodes,omitempty"`
 	// +optional
 	Pools int32 `json:"pools,omitempty"`
-	// Capacity of the hosted cluster's nodes.
+	// What the nodes of the hosted cluster offer to pods: the sum of their allocatable.
 	// +optional
 	Capacity corev1.ResourceList `json:"capacity,omitempty"`
 	// Isolation is the weakest level among the pools.
