@@ -5,6 +5,10 @@
  * overwritten, while the operator's status writes do not get in the way.
  * Without the "before" object an update is a PUT.
  *
+ * A delete names the uid of the object the person saw (a precondition): an
+ * object made again under the same name meanwhile is another one, and the
+ * API server refuses to delete it.
+ *
  * A dry run checks the object against the CRD's schema, its rules and the
  * admission chain. What the operator finds out later (no free host, no
  * KubeVirt) is in the object's phase and conditions: the task's `until`
@@ -76,8 +80,22 @@ async function write(op: ChangeOp, obj: Obj, dryRun: boolean, before?: Obj | nul
       throw e;
     }
   }
-  return kdelete(pathOf(obj), undefined, q);
+  const uid = obj.metadata.uid;
+  try {
+    return await kdelete(pathOf(obj), uid ? deleteOnly(uid) : undefined, q);
+  } catch (e) {
+    const err = e as { status?: number; message?: string };
+    if (uid && err.status === 409 && /precondition/i.test(err.message ?? '')) {
+      const x = new Error(`Conflict - ${obj.kind ?? 'The object'} ${obj.metadata.name} was deleted and made again since this page read it. The one there now is another object: nothing was deleted. Look at it, then delete it if you still mean to`) as Error & { status?: number };
+      x.status = 409;
+      throw x;
+    }
+    throw e;
+  }
 }
+
+/** DeleteOptions that delete the object with this uid and no other of its name. */
+export const deleteOnly = (uid: string) => ({ kind: 'DeleteOptions', apiVersion: 'v1', preconditions: { uid } });
 
 /** The Secret as Cloister sends it: v1, no resourceVersion. */
 function secretBody(secret: Obj): Obj {

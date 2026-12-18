@@ -9,6 +9,7 @@ import TextField from '@mui/material/TextField';
 import yaml from 'js-yaml';
 import React from 'react';
 import { useCloister } from '../../api/context';
+import { deepEqual } from '../../model/patch';
 import { blocking, FieldProblem } from '../../model/poolSpec';
 import { parseProvider, providerProblems, Starter, STARTERS } from '../../model/schemaFormProvider';
 import { NodeProvider } from '../../model/types';
@@ -31,13 +32,18 @@ export function AddProvider() {
   const nav = useNav();
   const edit = nav.query.get('edit');
   if (edit && !v.providers.loaded) return <Loading label="Reading the provider…" />;
-  return <ProviderEditor existing={edit ? v.providers.items.find(p => p.metadata.name === edit) : undefined} />;
+  return <ProviderEditor key={edit ?? ''} live={edit ? v.providers.items.find(p => p.metadata.name === edit) : undefined} />;
 }
 
-function ProviderEditor({ existing }: { existing?: NodeProvider }) {
+function ProviderEditor({ live }: { live?: NodeProvider }) {
   const t = useTokens();
   const v = useCloister();
   const nav = useNav();
+  // The provider as it was read when the editor opened: the text below was made from it, so the change is
+  // counted from it. From the live one, what somebody else changed meanwhile would count as the user's own
+  // edit back to the old value, and be written over theirs.
+  const [existing] = React.useState(live);
+  const changedMeanwhile = !!existing && !!live && live.metadata.resourceVersion !== existing.metadata.resourceVersion && !deepEqual(live.spec, existing.spec);
   const [text, setText] = React.useState(existing ? clean(existing) : '');
   const file = React.useRef<HTMLInputElement>(null);
   const { provider, error } = React.useMemo(() => parseProvider(text), [text]);
@@ -66,6 +72,11 @@ function ProviderEditor({ existing }: { existing?: NodeProvider }) {
   const open = async (f: File | undefined) => f && setText(await f.text());
   return (
     <Page title={existing ? `Edit ${existing.spec.displayName}` : 'Add a provider'} subtitle="One object describes it: the kinds it makes, the settings people fill in, and what separates its nodes from this cluster.">
+      {changedMeanwhile && (
+        <Notice tone="warn" title="Somebody changed this provider while you were editing">
+          Your changes are applied on top of theirs. A field that both of you changed is refused when you apply: open the editor again to start from what is there now.
+        </Notice>
+      )}
       {!existing && (
         <Panel title="Start from">
           <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))', gap: 2 }}>

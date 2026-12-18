@@ -17,7 +17,7 @@ vi.mock('./client', () => {
     kput: rec('PUT'),
     kmerge: rec('MERGE'),
     kjsonpatch: rec('JSONPATCH'),
-    kdelete: (path: string, _b?: unknown, query?: Record<string, string>) => rec('DELETE')(path, undefined, query),
+    kdelete: rec('DELETE'),
     objPath: (apiVersion: string, plural: string, name?: string, namespace?: string) => `/${apiVersion.includes('/') ? 'apis' : 'api'}/${apiVersion}${namespace ? `/namespaces/${namespace}` : ''}/${plural}${name ? `/${name}` : ''}`,
   };
 });
@@ -74,6 +74,36 @@ describe('writeSecretKeys', () => {
     calls.answer = m => (m === 'POST' ? conflict() : {});
     await applyChange('update', secret);
     expect(calls.list.map(c => c.method)).toEqual(['POST', 'MERGE']);
+  });
+});
+
+describe('a delete (only the object the person saw)', () => {
+  const pool = (uid?: string) => ({ apiVersion: 'cloister.magesgate.com/v1alpha1', kind: 'NodePool', metadata: { name: 'workers', namespace: 'cloister-demo', uid } });
+  const path = '/apis/cloister.magesgate.com/v1alpha1/namespaces/cloister-demo/nodepools/workers';
+
+  it('names the uid as a precondition, in the dry run too', async () => {
+    await applyChange('delete', pool('uid-seen'), true);
+    await applyChange('delete', pool('uid-seen'));
+    const body = { kind: 'DeleteOptions', apiVersion: 'v1', preconditions: { uid: 'uid-seen' } };
+    expect(calls.list).toEqual([
+      { method: 'DELETE', path, body, query: { dryRun: 'All' } },
+      { method: 'DELETE', path, body, query: undefined },
+    ]);
+  });
+
+  it('an object without a uid (never read) is deleted by name', async () => {
+    await applyChange('delete', pool());
+    expect(calls.list).toEqual([{ method: 'DELETE', path, body: undefined, query: undefined }]);
+  });
+
+  it('says that another object has the name now, and that nothing was deleted', async () => {
+    calls.answer = () => Object.assign(new Error('Conflict - Operation cannot be fulfilled on NodePool.cloister.magesgate.com "workers": the UID in the precondition (uid-seen) does not match the UID in record (uid-new). The object might have been deleted and then recreated'), { status: 409 });
+    await expect(applyChange('delete', pool('uid-seen'))).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/NodePool workers was deleted and made again.*nothing was deleted/) });
+  });
+
+  it('another conflict keeps the words of the API server', async () => {
+    calls.answer = () => Object.assign(new Error('Conflict - the object has been modified'), { status: 409 });
+    await expect(applyChange('delete', pool('uid-seen'))).rejects.toThrow('the object has been modified');
   });
 });
 

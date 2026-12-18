@@ -52,6 +52,11 @@ describe('a change of several objects that stops at a refused step', () => {
       throw Object.assign(new Error('not found'), { status: 404 });
     });
     expect(gone).toBeNull();
+    // Another object has the name now: the one the person confirmed is gone, the new one is not touched.
+    const seen = { ...pool('x', false), metadata: { ...pool('x', false).metadata, uid: 'uid-seen' } };
+    const other = { ...seen, metadata: { ...seen.metadata, uid: 'uid-new' } };
+    expect(await rebuildStep({ op: 'delete', before: seen }, async () => other)).toBeNull();
+    expect((await rebuildStep({ op: 'delete', before: seen }, async () => seen))?.before?.metadata.uid).toBe('uid-seen');
     const create = { op: 'create' as const, after: pool('new', true) };
     expect(await rebuildStep(create, async () => live)).toBe(create);
   });

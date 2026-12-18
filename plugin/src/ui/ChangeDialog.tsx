@@ -193,14 +193,20 @@ export function refusedWords(f: StepsRefused, steps: ChangeStep[], words: (i: nu
 /**
  * A remaining step rebuilt from the live object: an update gets the same
  * edit applied to the object as it is now; a delete of an object that is
- * gone is done (null). Creates and Secrets (never read) stay as they are.
+ * gone is done (null), also when another object has its name now: the
+ * person confirmed the one they saw, and only that one (its uid) is
+ * deleted. Creates and Secrets (never read) stay as they are.
  */
 export async function rebuildStep(st: ChangeStep, read: (path: string) => Promise<Obj> = p => kget(p)): Promise<ChangeStep | null> {
   const obj = objOf(st);
   if (!obj || obj.kind === 'Secret' || st.op === 'create') return st;
   try {
     const live = await read(pathOf(obj));
-    if (st.op === 'delete') return { ...st, before: { ...obj, metadata: { ...obj.metadata, uid: live.metadata?.uid ?? obj.metadata.uid } } };
+    if (st.op === 'delete') {
+      const [seen, now] = [obj.metadata.uid, live.metadata?.uid];
+      if (seen && now && seen !== now) return null;
+      return { ...st, before: { ...obj, metadata: { ...obj.metadata, uid: seen ?? now } } };
+    }
     return st.before && st.after ? { ...st, before: live, after: reapplyEdit(st.before, st.after, live) } : st;
   } catch (e) {
     if ((e as { status?: number }).status === 404 && st.op === 'delete') return null;

@@ -1,9 +1,16 @@
 /*
  * JSON Patch (RFC 6902) from an object before and after an edit, with a
- * "test" before every replace and remove: the API server applies the change
- * only if the edited fields still hold the values the user saw. Unlike a
- * PUT with the resourceVersion, an unrelated write meanwhile (the operator
- * writes a cluster's status all the time) does not make it fail; a concurrent change to the same fields does.
+ * "test" before every replace, remove and add: the API server applies the
+ * change only if the edited fields still hold the values the user saw.
+ * Unlike a PUT with the resourceVersion, an unrelated write meanwhile (the
+ * operator writes a cluster's status all the time) does not make it fail; a
+ * concurrent change to the same fields does.
+ *
+ * An "add" of a field that was not there replaces whatever is there now
+ * (RFC 6902, 4.1), a whole map included. So it comes after a test that the
+ * field is still missing: a test for null, which the API server's patcher
+ * (evanphx/json-patch) passes for a missing member of an object that
+ * exists, and fails for a member with a value.
  */
 
 import { cleanForDiff, HIDDEN_ANNOTATIONS } from './diff';
@@ -36,7 +43,7 @@ export function jsonPatch(before: unknown, after: unknown, base = ''): PatchOp[]
       const inB = Object.prototype.hasOwnProperty.call(before, k);
       const inA = Object.prototype.hasOwnProperty.call(after, k);
       if (inB && !inA) ops.push({ op: 'test', path: p, value: before[k] }, { op: 'remove', path: p });
-      else if (!inB && inA) ops.push({ op: 'add', path: p, value: after[k] });
+      else if (!inB && inA) ops.push({ op: 'test', path: p, value: null }, { op: 'add', path: p, value: after[k] });
       else ops.push(...jsonPatch(before[k], after[k], p));
     }
     return ops;
@@ -69,7 +76,20 @@ export function updatePatch(before: Obj, after: Obj): PatchOp[] {
 
 const unesc = (k: string) => k.replace(/~1/g, '/').replace(/~0/g, '~');
 
-/** A copy of `obj` with the add, replace and remove ops of a JSON Patch applied ("test" ops are skipped). */
+/** `add` laid over `now`: its fields are set, the other fields of `now` stay. */
+function merged(now: unknown, add: unknown): unknown {
+  if (!isObj(now) || !isObj(add)) return JSON.parse(JSON.stringify(add));
+  const out: Record<string, unknown> = { ...now };
+  for (const [k, v] of Object.entries(add)) out[k] = merged(now[k], v);
+  return out;
+}
+
+/**
+ * A copy of `obj` with the add, replace and remove ops of a JSON Patch
+ * applied ("test" ops are skipped). An "add" of a group onto a group that is
+ * there now (made by somebody else since the edit was read) sets its fields
+ * and keeps theirs: the edit added fields, it removed none.
+ */
 export function applyOps<T>(obj: T, ops: PatchOp[]): T {
   const root: any = JSON.parse(JSON.stringify(obj ?? {}));
   for (const o of ops) {
@@ -85,7 +105,7 @@ export function applyOps<T>(obj: T, ops: PatchOp[]): T {
     if (o.op === 'remove') {
       if (Array.isArray(node)) node.splice(Number(last), 1);
       else delete node[last];
-    } else node[last] = JSON.parse(JSON.stringify(o.value));
+    } else node[last] = o.op === 'add' ? merged(node[last], o.value) : JSON.parse(JSON.stringify(o.value));
   }
   return root as T;
 }
