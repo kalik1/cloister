@@ -54,6 +54,11 @@ it touches the old data. When etcd runs again, Cloister asks every member for th
 give the same hash at the same revision does the API server start. If not, the restore ends as failed and the cluster
 stays stopped: an etcd whose members differ would answer differently from one request to the next.
 
+**Revisions only grow.** Programs that watch the cluster remember the last revision they saw. So the restored state
+starts above every revision the cluster has given out: above the one after the last restore, which is kept in
+`status.etcd.restoredRevision`, and by a thousand for every second since 1970 above that or above the snapshot's own.
+That holds whichever file is restored, and in whatever order.
+
 **Nodes.** A node that was there when the snapshot was taken connects again. A node that joined later is unknown to the
 old state, so Cloister replaces it: what is on its disk is lost. Nodes removed since then disappear from the list.
 

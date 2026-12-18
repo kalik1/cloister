@@ -387,6 +387,10 @@ type EtcdStatus struct {
 	// Restore is the last restore of a snapshot, or the one that runs.
 	// +optional
 	Restore *RestoreRecord `json:"restore,omitempty"`
+	// RestoredRevision is the revision etcd had after the last restore whose members agreed. The next restore starts
+	// above it: clients must never see a revision that is lower than one they saw before.
+	// +optional
+	RestoredRevision int64 `json:"restoredRevision,omitempty"`
 }
 
 // SnapshotFile is an etcd snapshot on the cluster's snapshot volume.

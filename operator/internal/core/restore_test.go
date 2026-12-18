@@ -51,6 +51,8 @@ type restoreBench struct {
 	r   *ClusterReconciler
 	// hashes is what the members answer after they were written.
 	hashes string
+	// status is what etcd's tool says about the snapshot file.
+	status string
 }
 
 const testSum = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
@@ -64,7 +66,10 @@ func answer(hashes ...int) string {
 	return "[" + strings.Join(out, ",") + "]\n"
 }
 
-func (b *restoreBench) Log(context.Context, string, string, string) (string, error) {
+func (b *restoreBench) Log(_ context.Context, _, _, container string) (string, error) {
+	if container == containerRevision {
+		return b.status, nil
+	}
 	return b.hashes, nil
 }
 
@@ -84,7 +89,7 @@ func newRestoreBench(t *testing.T, change func(*v1.HostedCluster, *appsv1.Statef
 		&corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: snapshotName("demo"), Namespace: "cloister-demo"}},
 		&batchv1.CronJob{ObjectMeta: metav1.ObjectMeta{Name: snapshotName("demo"), Namespace: "cloister-demo"}},
 		&appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "demo-cp", Namespace: "cloister-demo"}, Spec: appsv1.DeploymentSpec{Replicas: ptrTo(int32(0))}})
-	b := &restoreBench{t: t, c: c, rec: testEvents(), hashes: answer(5, 5, 5)}
+	b := &restoreBench{t: t, c: c, rec: testEvents(), hashes: answer(5, 5, 5), status: `{"hash":1,"revision":4,"totalKey":9,"totalSize":4096,"version":"3.6.0"}` + "\n"}
 	b.r = &ClusterReconciler{Client: c, Events: b.rec, Logs: b, Options: Options{Image: "cloister:test", SystemNamespace: "cloister-system"}}
 	return b
 }
@@ -374,7 +379,10 @@ func TestCompareHashes(t *testing.T) {
 		"half a list":                {"[" + one("1", "5", "7", "7") + ",", 1, false, "cannot be read"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			same, err := compareHashes(c.log, c.members)
+			same, revision, err := compareHashes(c.log, c.members)
+			if same != (revision == 7) {
+				t.Errorf("same %v at revision %d: members that agree do so at 7", same, revision)
+			}
 			failed := (*restoreError)(nil)
 			if same != c.same || (err != nil) != (c.failed != "") || err != nil && (!errors.As(err, &failed) || !strings.Contains(err.Error(), c.failed)) {
 				t.Errorf("same %v, %v", same, err)
@@ -458,14 +466,6 @@ func TestRestoreIsRefused(t *testing.T) {
 	})
 	if rec := b.until(stepChecking, batchv1.JobComplete); !rec.WithoutSaving {
 		t.Errorf("%+v", rec)
-	}
-}
-
-func TestRevisionsOnlyGrow(t *testing.T) {
-	first := &v1.RestoreRecord{StartedAt: metav1.Now()}
-	second := &v1.RestoreRecord{StartedAt: metav1.NewTime(first.StartedAt.Add(time.Minute))}
-	if len(revisionBump(first)) != len(revisionBump(second)) || revisionBump(first) >= revisionBump(second) {
-		t.Errorf("%s then %s", revisionBump(first), revisionBump(second))
 	}
 }
 

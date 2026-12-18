@@ -410,8 +410,8 @@ func (r *clusterRun) loadSnapshot(ctx context.Context, rec *v1.RestoreRecord, et
 	if err := r.Get(ctx, client.ObjectKeyFromObject(job), have); err != nil {
 		return false, client.IgnoreNotFound(err)
 	}
-	sum, err := r.snapshotSum(ctx, job.Name)
-	return sum != "" && have.Status.Ready != nil && *have.Status.Ready > 0, err
+	_, known, err := r.offered(ctx, job.Name)
+	return known && have.Status.Ready != nil && *have.Status.Ready > 0, err
 }
 
 func etcdImage(etcd *appsv1.StatefulSet) string { return etcd.Spec.Template.Spec.Containers[0].Image }
@@ -511,16 +511,18 @@ func (r *clusterRun) writeJobs(ctx context.Context, rec *v1.RestoreRecord, etcd 
 		}
 		return false, &restoreError{text: fmt.Sprintf("the Job %s is gone while etcd runs, so nobody knows what that member holds", restoreMemberJobName(r.hc.Name, rec, missing[0]))}
 	}
-	sum, err := r.snapshotSum(ctx, restoreName(r.hc.Name, rec)+"-source")
-	if err != nil || sum == "" {
+	file, known, err := r.offered(ctx, restoreName(r.hc.Name, rec)+"-source")
+	if err != nil || !known {
 		return false, err
 	}
+	// The same for every member, also for a Job that is made in a later round: nothing in it changes before all are written.
+	bump := revisionBump(rec, r.hc.Status.Etcd.RestoredRevision, file.Revision)
 	own, err := r.ownImage(ctx)
 	if err != nil {
 		return false, err
 	}
 	for _, i := range missing {
-		job := restoreMemberJob(r.hc, rec, etcdImage(etcd), own, sum, i, members)
+		job := restoreMemberJob(r.hc, rec, etcdImage(etcd), own, file.Sum, bump, i, members)
 		if err := r.Create(ctx, job); err != nil && !apierrors.IsAlreadyExists(err) {
 			return false, err
 		}

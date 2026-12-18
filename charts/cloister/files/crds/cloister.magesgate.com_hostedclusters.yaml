@@ -941,6 +941,12 @@ spec:
                     - snapshot
                     - startedAt
                     type: object
+                  restoredRevision:
+                    description: |-
+                      RestoredRevision is the revision etcd had after the last restore whose members agreed. The next restore starts
+                      above it: clients must never see a revision that is lower than one they saw before.
+                    format: int64
+                    type: integer
                   snapshots:
                     description: Snapshots are the files that can be restored, the
                       newest first.

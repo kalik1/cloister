@@ -20,8 +20,9 @@ const restorePort = 8443
 
 // Containers whose words the controller reads.
 const (
-	containerSum    = "sum"
-	containerHashes = "hashes"
+	containerRevision = "revision"
+	containerSum      = "sum"
+	containerHashes   = "hashes"
 )
 
 // restoreName is the start of the names of everything that one restore makes.
@@ -36,11 +37,18 @@ func restoreSourceHost(cluster string) string {
 	return restoreSource(cluster) + "." + v1.ControlPlaneNamespace(cluster) + ".svc"
 }
 
-// revisionBump moves the restored revisions past every one that clients have seen: a watch that goes on from a newer
-// revision than etcd has would stay silent. It grows faster than any cluster writes, so a second restore is ahead of
-// the first one too.
-func revisionBump(rec *v1.RestoreRecord) string {
-	return strconv.FormatInt(rec.StartedAt.Unix()*1000, 10)
+// revisionBump is how far the revisions of a snapshot are moved up. Clients must never be given a revision below one
+// they have seen: a watch that goes on from a newer revision than etcd has would stay silent.
+//
+// step is a thousand for every second since 1970, far more than a cluster writes in its life. A snapshot plus step is
+// above everything that followed the snapshot, as long as no restore came in between. A restore did the same before,
+// though: restored is the revision etcd had after the last one, and 0 for a cluster that never had one. A snapshot
+// from before it is first lifted to restored. One from after it holds that already, which is why its own revision
+// is asked for: lifted by restored + step whatever it holds, the revision would double with every restore of a new
+// snapshot, and 63 bits end after some twenty.
+func revisionBump(rec *v1.RestoreRecord, restored, snapshot int64) int64 {
+	step := rec.StartedAt.Unix() * 1000
+	return max(restored-snapshot, 0) + step
 }
 
 func restoreSourceService(cluster string) *corev1.Service {
@@ -83,14 +91,17 @@ func (o ownImage) container(name string, mounts []corev1.VolumeMount, args ...st
 }
 
 // restoreSourceJob offers the snapshot file to the members, as it is on the volume: every member must start from
-// the same bytes. Before that, etcd's own tool refuses a damaged file, and the checksum the members will ask for is
-// written where the controller reads it.
+// the same bytes. Before that, etcd's own tool refuses a damaged file and says which revision the file holds, and the
+// checksum the members will ask for is written where the controller reads it.
 func restoreSourceJob(hc *v1.HostedCluster, rec *v1.RestoreRecord, etcdImage string, own ownImage) *batchv1.Job {
 	const file = "/snapshots/"
 	work := corev1.VolumeMount{Name: "work", MountPath: "/work"}
 	snapshots := corev1.VolumeMount{Name: "snapshots", MountPath: "/snapshots", ReadOnly: true}
 	check := etcdContainer("check", etcdImage, []corev1.VolumeMount{work, snapshots},
 		"etcdutl", "snapshot", "restore", file+rec.Snapshot, "--data-dir=/work/check")
+	// Its answer is read by readRevision.
+	revision := etcdContainer(containerRevision, etcdImage, []corev1.VolumeMount{snapshots},
+		"etcdutl", "snapshot", "status", file+rec.Snapshot, "--write-out=json")
 	sum := own.container(containerSum, []corev1.VolumeMount{snapshots}, "sum", "--file="+file+rec.Snapshot, "--result="+corev1.TerminationMessagePathDefault)
 	serve := own.container("serve", []corev1.VolumeMount{snapshots, {Name: "server", MountPath: "/etc/etcd/server", ReadOnly: true}},
 		"serve", "--file="+file+rec.Snapshot, fmt.Sprintf("--listen=:%d", restorePort),
@@ -101,7 +112,7 @@ func restoreSourceJob(hc *v1.HostedCluster, rec *v1.RestoreRecord, etcdImage str
 		ProbeHandler:  corev1.ProbeHandler{TCPSocket: &corev1.TCPSocketAction{Port: intstr.FromInt32(restorePort)}},
 		PeriodSeconds: 3, TimeoutSeconds: 5, FailureThreshold: 3, SuccessThreshold: 1,
 	}
-	job := restoreJob(hc, restoreName(hc.Name, rec)+"-source", roleRestoreSource, []corev1.Container{check, sum}, serve,
+	job := restoreJob(hc, restoreName(hc.Name, rec)+"-source", roleRestoreSource, []corev1.Container{check, revision, sum}, serve,
 		corev1.Volume{Name: "snapshots", VolumeSource: corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: snapshotName(hc.Name)}}},
 		secretVolume("server", etcdServerSecret(hc.Name)))
 	job.Spec.Template.Spec.ImagePullSecrets = own.Secrets
@@ -113,9 +124,9 @@ func restoreMemberJobName(cluster string, rec *v1.RestoreRecord, member int) str
 }
 
 // restoreMemberJob replaces the data of one member. Every member gets the same file (the checksum says so), the same
-// revision and the same list of members. The old data goes only after the file has arrived whole. The token is new
+// revision (bump is what revisionBump says) and the same list of members. The old data goes only after the file has arrived whole. The token is new
 // with every restore: members of this one can never join what is left of an earlier state.
-func restoreMemberJob(hc *v1.HostedCluster, rec *v1.RestoreRecord, etcdImage string, own ownImage, sum string, member int, members int32) *batchv1.Job {
+func restoreMemberJob(hc *v1.HostedCluster, rec *v1.RestoreRecord, etcdImage string, own ownImage, sum string, bump int64, member int, members int32) *batchv1.Job {
 	work := corev1.VolumeMount{Name: "work", MountPath: "/work"}
 	data := corev1.VolumeMount{Name: "data", MountPath: "/var/lib/etcd"}
 	name := fmt.Sprintf("%s-%d", etcdName(hc.Name), member)
@@ -130,7 +141,7 @@ func restoreMemberJob(hc *v1.HostedCluster, rec *v1.RestoreRecord, etcdImage str
 		"etcdutl", "snapshot", "restore", "/work/snapshot.db", "--data-dir=/var/lib/etcd/data",
 		"--name="+name, "--initial-cluster="+etcdInitialCluster(hc.Name, members), "--initial-cluster-token="+restoreName(hc.Name, rec),
 		"--initial-advertise-peer-urls=https://"+etcdMemberHost(hc.Name, member)+":2380",
-		"--bump-revision="+revisionBump(rec), "--mark-compacted")
+		"--bump-revision="+strconv.FormatInt(bump, 10), "--mark-compacted")
 	job := restoreJob(hc, restoreMemberJobName(hc.Name, rec, member), roleRestore, []corev1.Container{fetch, clean}, write,
 		corev1.Volume{Name: "data", VolumeSource: corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: "data-" + name}}},
 		secretVolume("client", etcdClientSecret(hc.Name)))
