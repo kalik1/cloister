@@ -32,7 +32,16 @@ type policyInput struct {
 	KubernetesAPI []string
 	// NodePorts the hosted cluster publishes through this cluster.
 	NodePorts []int32
+	// Issuer are the addresses of the cluster's identity provider, if it has one.
+	Issuer []string
+	// Ingress is the address at which Traefik publishes this cluster's ingress. Empty: there is no Traefik.
+	Ingress string
 }
+
+// traefikPods are the pods of k4all's ingress, in whatever namespace. traefikHTTPS is the name of their HTTPS port.
+var traefikPods = metav1.LabelSelector{MatchLabels: map[string]string{"app.kubernetes.io/name": "traefik"}}
+
+const traefikHTTPS = "websecure"
 
 // networkPolicies are every policy of the two namespaces. Everything is closed both ways, then opened one by one.
 func networkPolicies(in policyInput) []*networkingv1.NetworkPolicy {
@@ -79,17 +88,14 @@ func controlPlanePolicy(in policyInput, ns string) *networkingv1.NetworkPolicy {
 			{From: []networkingv1.NetworkPolicyPeer{
 				namespacePeer(in.SystemNamespace), namespacePeer("capi-system"), namespacePeer("capi-kubeadm-bootstrap-system"),
 				namespacePeer("kamaji-system"), podPeer(roleSelector(in.Cluster, roleAutoscaler)),
-				{NamespaceSelector: &metav1.LabelSelector{}, PodSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"app.kubernetes.io/name": "traefik"}}},
+				{NamespaceSelector: &metav1.LabelSelector{}, PodSelector: ptrTo(traefikPods)},
 			}, Ports: tcpPorts(e.Port)},
 		}
 	}
 	etcd := networkingv1.NetworkPolicyEgressRule{To: []networkingv1.NetworkPolicyPeer{podPeer(roleSelector(in.Cluster, roleEtcd))}, Ports: tcpPorts(2379)}
 	egress := []networkingv1.NetworkPolicyEgressRule{etcd}
 	if in.Spec.ControlPlane.OIDC != nil {
-		// The API server fetches the identity provider's keys. It may be anywhere, also in this cluster.
-		egress = append(egress, networkingv1.NetworkPolicyEgressRule{
-			To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "0.0.0.0/0", Except: []string{linkLocal}}}}, Ports: tcpPorts(oidcPort(in.Spec.ControlPlane.OIDC.IssuerURL)),
-		})
+		egress = append(egress, oidcEgress(in)...)
 	}
 	return policy(in.Cluster, ns, "control-plane", controlPlaneSelector(in.Cluster), ingress, egress)
 }
@@ -229,6 +235,10 @@ func (r *clusterRun) applyPolicies(ctx context.Context) error {
 	in := policyInput{
 		Cluster: r.hc.Name, Spec: r.hc.Spec, Management: r.platform().ManagementCIDRs, Endpoint: r.endpoint,
 		SystemNamespace: r.Options.SystemNamespace, NodePorts: r.publishedPorts,
+	}
+	in.Issuer = r.issuerAddresses(ctx)
+	if r.platform().Traefik {
+		in.Ingress = r.platform().NodeAddress
 	}
 	var err error
 	if in.KubernetesAPI, err = kubernetesAddresses(ctx, r.Client); err != nil {

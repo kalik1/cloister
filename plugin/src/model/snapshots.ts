@@ -14,11 +14,16 @@ export interface SnapshotRun {
   tookMs: number | null;
   state: PhaseWord;
   message?: string;
-  /** Asked for by a person, not by the plan. */
-  manual: boolean;
+  /** Who wanted it: the plan, a person, or a restore that saves the present state first. */
+  by: 'plan' | 'person' | 'restore';
 }
 
 export const isSnapshotJob = (j: Obj) => j.metadata.labels?.[LABELS.role] === 'etcd-snapshot' || j.spec?.template?.metadata?.labels?.[LABELS.role] === 'etcd-snapshot';
+
+/** The operator names the Job that saves the state before a restore "<cluster>-restore-<id>-save". */
+const BEFORE_RESTORE = /-restore-[a-z0-9]+-save$/;
+
+export const ASKED_BY = { plan: 'The plan', person: 'A person', restore: 'A restore, to save the state before it' } as const;
 
 export function snapshotRuns(jobs: Obj[]): SnapshotRun[] {
   return jobs
@@ -35,7 +40,7 @@ export function snapshotRuns(jobs: Obj[]): SnapshotRun[] {
         tookMs: start !== null && end !== null ? end - start : null,
         state: bad ? { tone: 'err', word: 'Failed' } : good ? { tone: 'ok', word: 'Saved' } : { tone: 'move', word: 'Running' },
         message: bad?.message,
-        manual: !j.metadata.ownerReferences?.some(r => r.kind === 'CronJob'),
+        by: j.metadata.ownerReferences?.some(r => r.kind === 'CronJob') ? 'plan' : BEFORE_RESTORE.test(j.metadata.name) ? 'restore' : 'person',
       };
     })
     .sort((a, b) => (b.at ?? 0) - (a.at ?? 0));

@@ -97,11 +97,13 @@ describe('snapshots and certificates', () => {
     const runs = snapshotRuns([
       job('old', { startTime: '2026-12-17T00:00:00Z', completionTime: '2026-12-17T00:00:30Z', conditions: [{ type: 'Complete', status: 'True' }] }, { ownerReferences: [{ kind: 'CronJob', name: 'x' }] }),
       job('new', { startTime: '2026-12-17T06:00:00Z', conditions: [{ type: 'Failed', status: 'True', message: 'No space left', lastTransitionTime: '2026-12-17T06:01:00Z' }] }),
+      job('a-restore-tq7vja-save', { startTime: '2026-12-17T07:00:00Z', completionTime: '2026-12-17T07:00:05Z', conditions: [{ type: 'Complete', status: 'True' }] }),
       { metadata: { name: 'something-else' } },
     ]);
-    expect(runs.map(r => [r.name, r.state.word, r.manual, r.tookMs])).toEqual([
-      ['new', 'Failed', true, 60_000],
-      ['old', 'Saved', false, 30_000],
+    expect(runs.map(r => [r.name, r.state.word, r.by, r.tookMs])).toEqual([
+      ['a-restore-tq7vja-save', 'Saved', 'restore', 5_000],
+      ['new', 'Failed', 'person', 60_000],
+      ['old', 'Saved', 'plan', 30_000],
     ]);
   });
 

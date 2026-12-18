@@ -10,7 +10,7 @@ import { useClusterRights } from '../../api/permissions';
 import { podLog, useClaimsIn, useJobsIn, usePodsIn } from '../../api/podData';
 import { dateTime, ms, spanWords, upperFirst } from '../../model/format';
 import { namespacesOf } from '../../model/names';
-import { snapshotPlan, snapshotRuns } from '../../model/snapshots';
+import { ASKED_BY, snapshotPlan, snapshotRuns } from '../../model/snapshots';
 import { LABELS, Obj } from '../../model/types';
 import { clusterHref } from '../../shell/nav';
 import { DataTable } from '../../ui/DataTable';
@@ -99,7 +99,7 @@ export function BackupsTab({ c, pools }: TabProps) {
                 { id: 'at', header: 'Started', sort: r => r.at ?? 0, cell: r => <span title={r.name}>{dateTime(r.at, v.now)}</span> },
                 { id: 'state', header: 'Result', sort: r => r.state.word, cell: r => <StateLabel tone={r.state.tone} title={r.message}>{r.state.word}</StateLabel> },
                 { id: 'took', header: 'Took', cell: r => (r.tookMs !== null ? spanWords(r.tookMs) : '—'), minWidth: 480 },
-                { id: 'why', header: 'Asked by', cell: r => (r.manual ? 'A person' : 'The plan'), minWidth: 560 },
+                { id: 'why', header: 'Asked by', cell: r => ASKED_BY[r.by], minWidth: 560 },
                 {
                   id: 'log',
                   header: '',

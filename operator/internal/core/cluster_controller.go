@@ -35,9 +35,12 @@ type ClusterReconciler struct {
 	Events  events.EventRecorder
 	// Logs reads the answer of the check that ends a restore.
 	Logs LogReader
+	// Resolve finds the addresses of a cluster's identity provider. Nil: the name service of this process.
+	Resolve Resolver
 
 	clients hostedClients
 	addons  addonMemory
+	issuers issuerMemory
 }
 
 func (r *ClusterReconciler) setup(mgr ctrl.Manager) error {
