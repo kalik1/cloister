@@ -38,6 +38,7 @@ export function ActivityStrip() {
               gap: 1.25,
               alignItems: 'flex-start',
               textAlign: 'left',
+              fontFamily: 'inherit',
               background: t.band,
               color: t.bandText,
               border: `1px solid ${t.bandEdge}`,

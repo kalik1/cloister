@@ -145,7 +145,7 @@ describe('buttons', () => {
   });
   it('counts in words', () => {
     expect(poolCountWords({ ...pool(), status: { readyReplicas: 2 } })).toBe('2 of 3 nodes ready');
-    expect(poolCountWords({ ...pool(), status: { readyReplicas: 3 } })).toBe('3 nodes ready');
+    expect(poolCountWords({ ...pool(), status: { readyReplicas: 3 } })).toBe('3 of 3 nodes ready');
     expect(poolCountWords(pool({ replicas: 0 }))).toBe('No nodes');
   });
 });

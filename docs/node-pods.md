@@ -84,6 +84,29 @@ no module to load. The files were asked for their permissions, not written to. T
   tested. If the aim is a kernel of its own, the `vm` provider is the way.
 - The volume's file system must support ID-mapped mounts: ext4, xfs, btrfs do. NFS does not.
 
+## When a host is drained
+
+A node pod is a managed pod: its controller is the Secret with the node's bootstrap data, `<node>-bootstrap` in the same
+namespace. An owner has to be in the pod's namespace, and Cloister's own object for the node is in the control plane's.
+So `kubectl drain` does not ask for `--force`, and neither does k4all before it upgrades a host. Cloister makes and
+deletes that Secret together with the node. Do not delete it by hand: Kubernetes then deletes the pod too.
+
+What happens to a node whose pod is evicted, deleted or ended by the host depends on its disk:
+
+| The pool has | What happens |
+|---|---|
+| no storage class | The disk is an `emptyDir` and goes with the pod, the node's identity with it. Cloister deletes the node's Machine, and Cluster API makes a new node with a new name. `kubectl drain` wants `--delete-emptydir-data` for such a pod. |
+| `storageClassName` | The volume stays. Cloister makes the pod again and it goes on as the same node, with its pods. A volume that is tied to one host keeps the pod waiting until that host is back. |
+
+This needs no person and no health check: it also works when the pool's health check is off, or stops because too many
+nodes are down. It waits while the cluster is paused, and until a node is a minute old, so that a host that ends every
+pod at once does not make new ones without a pause.
+
+The hosted cluster is not told before: its pods on that node stop with it, as when a machine loses power, and start
+again elsewhere. Budgets for disruptions inside the hosted cluster are not asked. To move a node gently, replace it from
+Cloister first; that drains it. The new pod needs room on another host. If this is the only host, it waits until the
+host takes pods again.
+
 ## What the hosted cluster has to know
 
 - **Calico with VXLAN** works. The port is 14789 and not 4789: Calico on this cluster drops packets of its own VXLAN

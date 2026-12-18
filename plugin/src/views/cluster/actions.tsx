@@ -9,6 +9,7 @@ import React from 'react';
 import { ClusterRights } from '../../api/permissions';
 import { count, listWords } from '../../model/format';
 import { namespacesOf, titleOf } from '../../model/names';
+import { restoreRuns } from '../../model/restore';
 import { Host, HostedCluster, NodePool } from '../../model/types';
 import { ANNOTATIONS } from '../../model/types';
 import { previewChange } from '../../ui/ChangeDialog';
@@ -25,11 +26,11 @@ export function editReason(c: HostedCluster, rights: Pick<ClusterRights, 'edit'>
 }
 
 /** Why a snapshot cannot be taken now, or null. */
-export function snapshotReason(c: HostedCluster, rights: Pick<ClusterRights, 'edit'>): string | null {
-  const r = editReason(c, rights);
-  if (r) return r;
-  if (!c.spec.etcd?.snapshots?.enabled) return 'Turn on etcd snapshots first: they need a volume to be kept on';
+export function snapshotReason(c: HostedCluster, rights: Pick<ClusterRights, 'ask'>): string | null {
+  if (c.metadata.deletionTimestamp) return DELETING_REASON;
+  if (rights.ask === false) return 'Your role cannot take snapshots of this cluster (cloister-operator)';
   if (c.spec.paused) return 'The cluster is paused: resume it first';
+  if (restoreRuns(c)) return 'A snapshot is being restored now';
   if (c.status?.etcd?.lastSnapshot?.result === 'Running') return 'A snapshot is being taken now';
   if (!c.status?.etcd?.ready) return 'etcd is not ready';
   return null;
@@ -83,8 +84,9 @@ export function snapshotNow(c: HostedCluster) {
     action: 'Take the snapshot',
     consequences: [
       'It holds every object of the hosted cluster: Deployments, Secrets, ConfigMaps, custom resources. It does not hold the data of its volumes.',
-      `It is kept on a volume in ${namespacesOf(c).cp}, next to the planned ones; the oldest beyond ${c.spec.etcd?.snapshots?.keep ?? 8} are removed.`,
+      `It is kept on a volume in ${namespacesOf(c).cp}${c.spec.etcd?.snapshots?.enabled || c.status?.etcd?.snapshots?.length ? '' : `, made now (${c.spec.etcd?.snapshots?.size ?? '5Gi'})`}. The last ${c.spec.etcd?.snapshots?.keep ?? 8} are kept.`,
     ],
+    until: { type: 'run', ...target(c), path: 'status.etcd.lastSnapshot', stamp: 'time', before: c.status?.etcd?.lastSnapshot?.time },
   });
 }
 

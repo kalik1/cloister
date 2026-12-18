@@ -46,7 +46,7 @@ export function Page({
                 {title}
               </Typography>
             )}
-            {subtitle && <Typography sx={{ color: t.muted, fontSize: t.type.body, mt: 0.25, maxWidth: '75ch' }}>{subtitle}</Typography>}
+            {subtitle && <Typography sx={{ color: t.muted, fontSize: t.type.body, mt: 0.25, maxWidth: '75ch', textWrap: 'pretty' }}>{subtitle}</Typography>}
           </Box>
           {actions && <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>{actions}</Box>}
         </Box>
@@ -59,6 +59,11 @@ export function Page({
 /** Responsive columns of panels (not a grid of identical cards: panels differ). */
 export function Columns({ min = 320, gap = 2, children, sx }: { min?: number; gap?: number; children: React.ReactNode; sx?: BoxProps['sx'] }) {
   return <Box sx={{ display: 'grid', gridTemplateColumns: `repeat(auto-fit, minmax(min(${min}px, 100%), 1fr))`, gap, alignItems: 'start', ...sx }}>{children}</Box>;
+}
+
+/** Panels under each other: one column of <Columns/>, when panels of different heights would leave holes in its rows. */
+export function Stack({ children }: { children: React.ReactNode }) {
+  return <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>{children}</Box>;
 }
 
 /* ---------------------------------------------------------------- panel */

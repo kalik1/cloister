@@ -60,6 +60,7 @@ function Badge() {
           py: 0.5,
           mx: 0.5,
           borderRadius: '4px',
+          fontFamily: 'inherit',
           fontSize: '0.875rem',
           fontWeight: 500,
           color: 'inherit',

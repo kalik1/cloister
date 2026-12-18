@@ -192,14 +192,41 @@ describe('control plane and backups', () => {
     expect(await screen.findByText('The pods of its control plane cannot be read')).toBeTruthy();
   });
 
-  it('shows the plan of the snapshots, the runs, and says there is no restore', async () => {
+  it('shows the plan of the snapshots and the runs', async () => {
     const job = { metadata: { name: 'demo-etcd-snapshots-1', labels: { 'cloister.magesgate.com/role': 'etcd-snapshot' }, ownerReferences: [{ kind: 'CronJob', name: 'x' }] }, status: { startTime: '2026-12-17T06:00:00Z', completionTime: '2026-12-17T06:00:20Z', conditions: [{ type: 'Complete', status: 'True' }] } };
     answer(/jobs$/, list('Job', [job]));
     answer(/cloister-demo\/pods$/, list('Pod', []));
     open('demo/backups');
     expect(screen.getByText('Every 6 hours at 00 past (UTC)')).toBeTruthy();
     expect(within(await screen.findByRole('table', { name: 'Snapshot runs' })).getByText('The plan')).toBeTruthy();
-    expect(screen.getByText(/Cloister does not restore them for you yet/)).toBeTruthy();
+  });
+
+  const FILE = { name: 'etcd-20261217T100000Z.db', time: '2026-12-17T10:00:00Z', sizeBytes: 12_000_000 };
+  const withFile = (etcd: object = {}) => ({ data: fixtureData({ clusters: [hostedCluster('demo', {}, { etcd: { desired: 1, ready: 1, snapshots: [FILE], ...etcd } })] }) });
+
+  it('restores a snapshot after the name is typed, and says first what is lost', async () => {
+    open('demo/backups', withFile());
+    fireEvent.click(within(await screen.findByRole('table', { name: 'Snapshots' })).getByRole('button', { name: /^Restore the snapshot of / }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.textContent).toContain('in the last 2 hours is lost');
+    expect(dialog.textContent).toContain('restore-snapshot: etcd-20261217T100000Z.db');
+    const go = within(dialog).getByRole('button', { name: 'Restore' }) as HTMLButtonElement;
+    expect(go.disabled).toBe(true);
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Type demo to confirm' }), { target: { value: 'demo' } });
+    await waitFor(() => expect(go.disabled).toBe(false));
+  });
+
+  it('shows the step of the restore that runs, and takes no other meanwhile', async () => {
+    open('demo/backups', withFile({ restore: { snapshot: FILE.name, startedAt: '2026-12-17T11:59:00Z', result: 'Running', step: 'Writing', message: 'Writing the snapshot' } }));
+    expect(within(screen.getByRole('list', { name: 'Steps of the restore' })).getByText('Write it to every etcd member').closest('li')!.getAttribute('aria-current')).toBe('step');
+    expect((within(await screen.findByRole('table', { name: 'Snapshots' })).getByRole('button', { name: /Restore/ }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('an operator may take snapshots, not restore them', async () => {
+    allow(/adminkubeconfig/);
+    open('demo/backups', withFile());
+    await waitFor(() => expect((screen.getByRole('button', { name: /^Restore/ }) as HTMLButtonElement).disabled).toBe(true));
+    expect((screen.getByRole('button', { name: 'Take one now' }) as HTMLButtonElement).disabled).toBe(false);
   });
 });
 

@@ -10,13 +10,13 @@ import React from 'react';
 import { useCloister } from '../../api/context';
 import { bytes } from '../../model/format';
 import { byHand, hardwareWords, hostReasons, hostTimeline, installTarget, modelWords, ownLabels, TimelineStep, waitsForApproval } from '../../model/hosts';
-import { conditionTone, hostPhase } from '../../model/phase';
+import { conditionTone, hostConditionTone, hostPhase } from '../../model/phase';
 import { quantity } from '../../model/schemaForm';
 import { condition, Host, SYSTEM_NAMESPACE } from '../../model/types';
 import { ListProblem, Loading } from '../../shell/Gate';
 import { clusterHref, hostHref, hrefFor, mediaHref, poolHref, useNav } from '../../shell/nav';
 import { CodeBlock } from '../../ui/Copy';
-import { Action, Band, Columns, Empty, KV, LinkAction, Mono, Notice, Page, Panel, Progress, RLink, When } from '../../ui/kit';
+import { Action, Band, Columns, Empty, KV, LinkAction, Mono, Notice, Page, Panel, Progress, RLink, Stack, When } from '../../ui/kit';
 import { Chip, Glyph, StateLabel } from '../../ui/Mark';
 import { bandPrimaryButton, STATE } from '../../ui/tokens';
 import { useTokens } from '../../ui/useTokens';
@@ -146,93 +146,97 @@ function Machine({ h }: { h: Host }) {
   return (
     <>
       <Columns min={420}>
-        <Panel title="Disks">
-          {target.problem && (
-            <Notice tone="warn" sx={{ mb: 1.5 }}>
-              {target.problem}
-            </Notice>
-          )}
-          <Disks host={h} />
-          {!target.chosen && target.disk && h.status?.phase !== 'Joined' && <Box sx={{ fontSize: t.type.small, color: t.muted, mt: 1 }}>Nobody chose a disk: Cloister takes the smallest empty one of 20 GB or more, and one with data only when there is no other. Choose another under Edit.</Box>}
-        </Panel>
-        <Panel title="Who uses it">
-          <KV
-            rows={[
-              ['Cluster', claim ? <RLink to={clusterHref(claim.cluster)}>{claim.cluster}</RLink> : 'None'],
-              claim ? ['Pool', <RLink key="p" to={poolHref(claim.cluster, claim.pool)}>{claim.pool}</RLink>] : null,
-              ['Kept for', h.spec?.reservedFor ?? 'Any cluster'],
-              ['Name of the node', <Mono key="n">{h.spec?.hostname || h.metadata.name}</Mono>],
-              ['Labels', labels.length ? <Box key="l" sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>{labels.map(([k, x]) => <Chip key={k} tone="idle">{`${k}=${x}`}</Chip>)}</Box> : 'None: pools choose hosts by label'],
-              ['When released', h.spec?.wipeOnRelease === false ? 'Its disk is left as it is' : 'Its disk is erased'],
-              h.status?.bootMedia ? ['Booted with', <RLink key="m" to={mediaHref(h.status.bootMedia)}>{h.status.bootMedia}</RLink>] : null,
-            ]}
-          />
-        </Panel>
-        <Panel title="Hardware">
-          {i ? (
+        <Stack>
+          <Panel title="Disks">
+            {target.problem && (
+              <Notice tone="warn" sx={{ mb: 1.5 }}>
+                {target.problem}
+              </Notice>
+            )}
+            <Disks host={h} />
+            {!target.chosen && target.disk && h.status?.phase !== 'Joined' && <Box sx={{ fontSize: t.type.small, color: t.muted, mt: 1 }}>Nobody chose a disk: Cloister takes the smallest empty one of 20 GB or more, and one with data only when there is no other. Choose another under Edit.</Box>}
+          </Panel>
+          <Panel title="Hardware">
+            {i ? (
+              <KV
+                rows={[
+                  ['Model', modelWords(h)],
+                  i.serialNumber ? ['Serial number', <Mono key="s">{i.serialNumber}</Mono>] : null,
+                  ['CPU', [i.cpus ? `${i.cpus} threads` : '', i.cpuModel].filter(Boolean).join(', ') || '—'],
+                  ['Memory', bytes(quantity(i.memory))],
+                  ['Architecture', i.architecture ?? '—'],
+                  ['Firmware', i.firmware ?? '—'],
+                  i.gpus?.length ? ['GPUs', i.gpus.join(', ')] : null,
+                  i.systemUUID ? ['UUID', <Mono key="u">{i.systemUUID}</Mono>] : null,
+                ]}
+              />
+            ) : (
+              <Box sx={{ color: t.muted }}>It has not told its hardware yet. That takes a minute after it booted the media.</Box>
+            )}
+          </Panel>
+          <Panel title="Remote control (BMC)">
+            {h.spec?.bmc ? (
+              <KV
+                rows={[
+                  ['Address', <Mono key="a">{h.spec.bmc.address}</Mono>],
+                  ['Power', h.status?.poweredOn === undefined ? 'Not known' : h.status.poweredOn ? 'On' : 'Off'],
+                  ['Connection', <StateLabel key="c" tone={conditionTone(bmc)} wrap>{bmc ? (bmc.status === 'True' ? 'It answers' : bmc.message || 'It does not answer') : 'Not tried yet'}</StateLabel>],
+                  h.spec.bmc.insecureSkipVerify ? ['Certificate', 'Not checked'] : null,
+                ]}
+              />
+            ) : (
+              <Box>
+                {hostReasons(h).power} With it Cloister can turn the machine on and off, and boot the media when it is released, with nobody at the machine.
+                <Box sx={{ mt: 1 }}>
+                  <LinkAction to={hostHref(h.metadata.name, 'edit')}>Add it</LinkAction>
+                </Box>
+              </Box>
+            )}
+          </Panel>
+        </Stack>
+        <Stack>
+          <Panel title="Who uses it">
             <KV
               rows={[
-                ['Model', modelWords(h)],
-                i.serialNumber ? ['Serial number', <Mono key="s">{i.serialNumber}</Mono>] : null,
-                ['CPU', [i.cpus ? `${i.cpus} threads` : '', i.cpuModel].filter(Boolean).join(', ') || '—'],
-                ['Memory', bytes(quantity(i.memory))],
-                ['Architecture', i.architecture ?? '—'],
-                ['Firmware', i.firmware ?? '—'],
-                i.gpus?.length ? ['GPUs', i.gpus.join(', ')] : null,
-                i.systemUUID ? ['UUID', <Mono key="u">{i.systemUUID}</Mono>] : null,
+                ['Cluster', claim ? <RLink to={clusterHref(claim.cluster)}>{claim.cluster}</RLink> : 'None'],
+                claim ? ['Pool', <RLink key="p" to={poolHref(claim.cluster, claim.pool)}>{claim.pool}</RLink>] : null,
+                ['Kept for', h.spec?.reservedFor ?? 'Any cluster'],
+                ['Name of the node', <Mono key="n">{h.spec?.hostname || h.metadata.name}</Mono>],
+                ['Labels', labels.length ? <Box key="l" sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>{labels.map(([k, x]) => <Chip key={k} tone="idle">{`${k}=${x}`}</Chip>)}</Box> : 'None: pools choose hosts by label'],
+                ['When released', h.spec?.wipeOnRelease === false ? 'Its disk is left as it is' : 'Its disk is erased'],
+                h.status?.bootMedia ? ['Booted with', <RLink key="m" to={mediaHref(h.status.bootMedia)}>{h.status.bootMedia}</RLink>] : null,
               ]}
-            />
-          ) : (
-            <Box sx={{ color: t.muted }}>It has not told its hardware yet. That takes a minute after it booted the media.</Box>
-          )}
-        </Panel>
-        <Panel title="Network">
-          {(i?.nics ?? []).map(n => (
-            <Box key={n.name} sx={{ mb: 1 }}>
-              <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'baseline' }}>
-                <Mono>{n.name}</Mono>
-                <StateLabel tone={n.linkUp ? 'ok' : 'idle'}>{n.linkUp ? `Connected${n.speedMbps ? `, ${n.speedMbps >= 1000 ? `${n.speedMbps / 1000} Gbit/s` : `${n.speedMbps} Mbit/s`}` : ''}` : 'No cable'}</StateLabel>
-              </Box>
-              <Box sx={{ fontSize: t.type.small, color: t.muted }}>
-                <Mono>{[n.mac, ...(n.addresses ?? [])].join(', ')}</Mono>
-              </Box>
-            </Box>
-          ))}
-          {!i?.nics?.length && <Box sx={{ color: t.muted }}>No network card reported.</Box>}
-          <Box sx={{ mt: 1 }}>{h.spec?.network ? <>As a node it has the fixed address <Mono>{h.spec.network.address}</Mono>.</> : 'As a node it asks DHCP for its address.'}</Box>
-        </Panel>
-        <Panel title="Remote control (BMC)">
-          {h.spec?.bmc ? (
-            <KV
-              rows={[
-                ['Address', <Mono key="a">{h.spec.bmc.address}</Mono>],
-                ['Power', h.status?.poweredOn === undefined ? 'Not known' : h.status.poweredOn ? 'On' : 'Off'],
-                ['Connection', <StateLabel key="c" tone={conditionTone(bmc)} wrap>{bmc ? (bmc.status === 'True' ? 'It answers' : bmc.message || 'It does not answer') : 'Not tried yet'}</StateLabel>],
-                h.spec.bmc.insecureSkipVerify ? ['Certificate', 'Not checked'] : null,
-              ]}
-            />
-          ) : (
-            <Box>
-              {hostReasons(h).power} With it Cloister can turn the machine on and off, and boot the media when it is released, with nobody at the machine.
-              <Box sx={{ mt: 1 }}>
-                <LinkAction to={hostHref(h.metadata.name, 'edit')}>Add it</LinkAction>
-              </Box>
-            </Box>
-          )}
-        </Panel>
-        {!!h.status?.conditions?.length && (
-          <Panel title="Conditions">
-            <KV
-              rows={h.status.conditions.map(c => [
-                c.type,
-                <StateLabel key={c.type} tone={conditionTone(c)} wrap>
-                  {c.status === 'True' ? 'Yes' : c.status === 'False' ? 'No' : 'Not known'}
-                  {c.message ? `. ${c.message}` : ''}
-                </StateLabel>,
-              ])}
             />
           </Panel>
-        )}
+          <Panel title="Network">
+            {(i?.nics ?? []).map(n => (
+              <Box key={n.name} sx={{ mb: 1 }}>
+                <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'baseline' }}>
+                  <Mono>{n.name}</Mono>
+                  <StateLabel tone={n.linkUp ? 'ok' : 'idle'}>{n.linkUp ? `Connected${n.speedMbps ? `, ${n.speedMbps >= 1000 ? `${n.speedMbps / 1000} Gbit/s` : `${n.speedMbps} Mbit/s`}` : ''}` : 'No cable'}</StateLabel>
+                </Box>
+                <Box sx={{ fontSize: t.type.small, color: t.muted }}>
+                  <Mono>{[n.mac, ...(n.addresses ?? [])].join(', ')}</Mono>
+                </Box>
+              </Box>
+            ))}
+            {!i?.nics?.length && <Box sx={{ color: t.muted }}>No network card reported.</Box>}
+            <Box sx={{ mt: 1 }}>{h.spec?.network ? <>As a node it has the fixed address <Mono>{h.spec.network.address}</Mono>.</> : 'As a node it asks DHCP for its address.'}</Box>
+          </Panel>
+          {!!h.status?.conditions?.length && (
+            <Panel title="Conditions">
+              <KV
+                rows={h.status.conditions.map(c => [
+                  c.type,
+                  <StateLabel key={c.type} tone={hostConditionTone(h, c)} wrap>
+                    {c.status === 'True' ? 'Yes' : c.status !== 'False' ? 'Not known' : hostConditionTone(h, c) === 'move' ? 'Not yet' : 'No'}
+                    {c.message ? `. ${c.message}` : ''}
+                  </StateLabel>,
+                ])}
+              />
+            </Panel>
+          )}
+        </Stack>
       </Columns>
       <Panel title="What happened">
         <Events lines={events.lines} error={events.error} now={v.now} />

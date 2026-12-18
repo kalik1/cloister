@@ -112,7 +112,9 @@ func TestVMParameters(t *testing.T) {
 		`{"memory":"lots"}`:                  "not a quantity",
 		`{"diskSize":"2Gi"}`:                 "at least 8Gi",
 		`{"volumeMode":"File"}`:              "neither Filesystem nor Block",
-		`{"network":"br0"}`:                  "namespace/name",
+		`{"network":"br0"}`:                  "",
+		`{"network":"a/b,c/d"}`:              "namespace/name",
+		`{"network":"a/b@eth1"}`:             "namespace/name",
 		`{"network":"a/b"}`:                  "",
 		`{"evictionStrategy":"Evict"}`:       "neither None nor LiveMigrate",
 		`{"evictionStrategy":"LiveMigrate"}`: "needs a network",
@@ -143,7 +145,7 @@ func TestVMState(t *testing.T) {
 	for name, tc := range map[string]struct {
 		vm, vmi     string
 		provisioned bool
-		failed      bool
+		lost        bool
 		reason      string
 		message     string
 	}{
@@ -152,7 +154,7 @@ func TestVMState(t *testing.T) {
 		"new":          {`{}`, ``, false, false, "Creating", "not looked"},
 		"importing":    {`{"status":{"printableStatus":"Provisioning"}}`, ``, false, false, "Provisioning", "disk is being made"},
 		"no room":      {`{"status":{"printableStatus":"ErrorUnschedulable","conditions":[{"type":"Ready","status":"False","message":"Insufficient memory"}]}}`, ``, false, false, "ErrorUnschedulable", "No host has room for the VM: Insufficient memory"},
-		"ended":        {`{"spec":{"runStrategy":"Once"},"status":{"printableStatus":"Stopped"}}`, `{"status":{"phase":"Failed"}}`, false, true, "Ended", "must be replaced"},
+		"ended":        {`{"spec":{"runStrategy":"Once"},"status":{"printableStatus":"Stopped"}}`, `{"status":{"phase":"Failed"}}`, false, true, "Ended", "its disk with it"},
 		"stopped":      {`{"spec":{"runStrategy":"Always"},"status":{"printableStatus":"Stopped"}}`, `{"status":{"phase":"Failed"}}`, false, false, "Stopped", "is stopped"},
 		"unknown word": {`{"status":{"printableStatus":"Dancing"}}`, ``, false, false, "Dancing", "The VM is Dancing"},
 	} {
@@ -162,7 +164,7 @@ func TestVMState(t *testing.T) {
 				vmi = object(newObject(kindVMI, "ns", "n1"), tc.vmi)
 			}
 			st := vmState(object(newObject(kindVM, "ns", "n1"), tc.vm), vmi)
-			if st.Provisioned != tc.provisioned || st.Failed != tc.failed || st.Reason != tc.reason || !strings.Contains(st.Message, tc.message) {
+			if st.Provisioned != tc.provisioned || st.Lost != tc.lost || st.Failed || st.Reason != tc.reason || !strings.Contains(st.Message, tc.message) {
 				t.Errorf("got %+v", st)
 			}
 			if tc.provisioned {
@@ -220,7 +222,7 @@ func TestVMDriverLifecycle(t *testing.T) {
 		t.Fatalf("second delete: %v %v", done, err)
 	}
 	m.Object.Status.Initialization.Provisioned = ptr.To(true)
-	if st, err := d.Ensure(ctx, m); err != nil || !st.Failed {
+	if st, err := d.Ensure(ctx, m); err != nil || !st.Lost {
 		t.Errorf("a lost VM must not come back empty: %+v %v", st, err)
 	}
 }

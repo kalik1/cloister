@@ -41,8 +41,10 @@ type State struct {
 	Workload string
 	// Reason (CamelCase) and Message explain a machine that is not provisioned.
 	Reason, Message string
-	// Failed: waiting does not help; the machine must be replaced or its pool changed.
-	Failed       bool
+	// Failed: waiting does not help, and another machine would end the same way: the pool or the host must change.
+	Failed bool
+	// Lost: the node's disk is gone. Only a new machine helps, and Cluster API is made to bring one.
+	Lost         bool
 	RequeueAfter time.Duration
 }
 

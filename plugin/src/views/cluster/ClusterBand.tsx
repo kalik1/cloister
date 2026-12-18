@@ -10,10 +10,11 @@ import Typography from '@mui/material/Typography';
 import React from 'react';
 import { useCloister } from '../../api/context';
 import { useClusterRights } from '../../api/permissions';
-import { count } from '../../model/format';
+import { count, nodesOf } from '../../model/format';
 import { isolationSentence, layers, LEVEL_WORDS } from '../../model/isolation';
 import { titleOf } from '../../model/names';
-import { clusterPhase } from '../../model/phase';
+import { awaitedNodes, clusterPhase } from '../../model/phase';
+import { plain } from '../../model/plain';
 import { HostedCluster, NodePool } from '../../model/types';
 import { currentVersion, proposedTarget, upgradeTargets } from '../../model/version';
 import { useGatewayReason } from '../../shell/Gate';
@@ -33,6 +34,7 @@ export function upgradeReason(c: HostedCluster, offered: string[], edit: string 
   if (edit) return edit;
   if (c.spec.paused) return 'The cluster is paused: resume it first';
   if (c.status?.phase === 'Upgrading') return 'It is being upgraded now';
+  if (c.status?.phase === 'Restoring') return 'A snapshot is being restored now';
   if (!upgradeTargets(currentVersion(c), offered).length) return `${currentVersion(c)} is the newest version Cloister offers for it`;
   return null;
 }
@@ -89,6 +91,8 @@ export function ClusterBand({ c, pools }: { c: HostedCluster; pools: NodePool[] 
   const next = proposedTarget(upgradeTargets(currentVersion(c), offered));
   const wall = isolationSentence(layers(c, pools, v.providers.items, v.config?.status?.platform), plan.level);
   const nodes = c.status?.nodes;
+  // With some nodes ready it can run things already.
+  const awaited = !!awaitedNodes(c) && !nodes?.ready;
   // Until it is up, the page of its creation says more than any tab here.
   const starting = !c.metadata.deletionTimestamp && (!c.status?.phase || c.status.phase === 'Pending' || c.status.phase === 'Provisioning');
   const noUpgrade = upgradeReason(c, offered, editReason(c, rights));
@@ -124,7 +128,7 @@ export function ClusterBand({ c, pools }: { c: HostedCluster; pools: NodePool[] 
               <Glyph tone={ph.tone} size={11} />
             </Box>
             <Box sx={{ fontSize: t.type.body, maxWidth: '75ch', overflowWrap: 'anywhere' }}>
-              <strong>{ph.word}.</strong> {c.status?.message}
+              <strong>{ph.word}.</strong>{awaited && ' Its API server answers, but nothing can run in it before a node is ready.'} {!awaited && plain(c.status?.message)}
               {starting && (
                 <Box component="span" sx={{ ml: 0.75, '& a': { color: t.bandText, textDecoration: 'underline' } }}>
                   <RLink to={hrefFor('create', name)}>Follow each step</RLink>
@@ -159,7 +163,7 @@ export function ClusterBand({ c, pools }: { c: HostedCluster; pools: NodePool[] 
                     )}
                   </>,
                 ],
-                ['Nodes', nodes ? <>{nodes.ready} of {count(nodes.desired, 'node')} ready, in {count(pools.length || c.status?.pools || 0, 'pool')}</> : 'None yet'],
+                ['Nodes', nodes ? `${nodesOf(nodes.ready, nodes.desired)} ready, in ${count(pools.length || c.status?.pools || 0, 'pool')}` : 'None yet'],
                 ['Separated by', plan.level ? <>{LEVEL_WORDS[plan.level]}. {wall}</> : wall],
               ]}
             />

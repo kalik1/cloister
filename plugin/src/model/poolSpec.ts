@@ -5,7 +5,7 @@
  * changes behind the buttons (scale, pause, replace all, upgrade).
  */
 
-import { count, spanWords } from './format';
+import { count, nodesOf, spanWords } from './format';
 import { cpNamespace } from './names';
 import { SchemaProblem, validate,Values } from './schemaForm';
 import { ANNOTATIONS, API_GROUP, API_VERSION, HostedCluster, NodePool, NodePoolSpec, NodeProvider, RolloutSpec, Taint } from './types';
@@ -316,5 +316,5 @@ export function poolCountWords(p: NodePool): string {
   const want = p.spec.replicas ?? 1;
   const ready = p.status?.readyReplicas ?? 0;
   if (!want && !ready) return 'No nodes';
-  return ready === want ? `${count(ready, 'node')} ready` : `${ready} of ${count(want, 'node')} ready`;
+  return `${nodesOf(ready, want)} ready`;
 }

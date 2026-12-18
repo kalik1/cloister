@@ -4,7 +4,7 @@ import Box from '@mui/material/Box';
 import React from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import { useCloister } from '../../api/context';
-import { count } from '../../model/format';
+import { nodesOf } from '../../model/format';
 import { LEVEL_WORDS } from '../../model/isolation';
 import { titleOf } from '../../model/names';
 import { clusterPhase } from '../../model/phase';
@@ -55,7 +55,7 @@ export function PlanCard({ c, pools, size = 116 }: { c: HostedCluster; pools: No
         <Glyph tone={ph.tone} size={9} /> {ph.word}
       </Box>
       <Box sx={{ fontSize: t.type.small, color: t.bandMuted, ...tabular }}>
-        {currentVersion(c)}, {nodes ? `${nodes.ready}/${nodes.desired} nodes` : count(0, 'node')}
+        {currentVersion(c)}, {nodes ? nodesOf(nodes.ready, nodes.desired) : 'no nodes'}
         {plan.level && <Box>{LEVEL_WORDS[plan.level]}</Box>}
       </Box>
     </Box>

@@ -224,6 +224,17 @@ type IsolationSpec struct {
 	// AllowSharedKernel accepts pools whose nodes share this cluster's kernel (the pod provider).
 	// +optional
 	AllowSharedKernel bool `json:"allowSharedKernel,omitempty"`
+	// AllowedNetworks are the additional networks (NetworkAttachmentDefinitions, "namespace/name") that node VMs may
+	// be attached to. NetworkPolicies do not bind such a network, so whoever may make pools cannot choose one freely:
+	// a pool with another network is refused.
+	// +optional
+	// +listType=set
+	AllowedNetworks []string `json:"allowedNetworks,omitempty"`
+	// AllowedRuntimeClasses are the RuntimeClasses of this cluster that node pods may name. A RuntimeClass can loosen
+	// what holds a pod, and bring it onto hosts that are reserved: a pool with another one is refused.
+	// +optional
+	// +listType=set
+	AllowedRuntimeClasses []string `json:"allowedRuntimeClasses,omitempty"`
 	// Quota caps what the cluster's nodes may take here, whatever its pools ask for.
 	// +optional
 	Quota QuotaSpec `json:"quota,omitempty"`
@@ -249,6 +260,11 @@ type AddonsSpec struct {
 	// LoadBalancer publishes the hosted cluster's LoadBalancer Services through this cluster (vm pools).
 	// +optional
 	LoadBalancer bool `json:"loadBalancer,omitempty"`
+	// MaxLoadBalancers is how many Services are published at most: their addresses come from a pool that all share.
+	// +kubebuilder:default=10
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	MaxLoadBalancers *int32 `json:"maxLoadBalancers,omitempty"`
 	// LocalStorage installs a StorageClass on the nodes' own disks.
 	// +optional
 	LocalStorage bool `json:"localStorage,omitempty"`

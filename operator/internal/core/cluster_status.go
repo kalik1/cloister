@@ -188,6 +188,8 @@ func clusterPhase(hc *v1.HostedCluster, pools []v1.NodePool, err error) (v1.Clus
 			return v1.ClusterDeleting, err.Error()
 		}
 		return v1.ClusterDeleting, st.Message
+	case st.Etcd.Restore != nil && st.Etcd.Restore.Result == resultRunning:
+		return restorePhase(st, err)
 	case hc.Spec.Paused && err == nil:
 		return v1.ClusterPaused, "Paused: Cloister changes nothing in this cluster"
 	case err != nil && made:

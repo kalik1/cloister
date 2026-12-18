@@ -25,13 +25,13 @@ const DAY = 86_400_000;
 export function upgradeChecks(c: HostedCluster, pools: NodePool[], target: UpgradeTarget, now: number): UpgradeCheck[] {
   const out: UpgradeCheck[] = [];
   const phase = c.status?.phase;
-  if (phase === 'Ready') out.push({ id: 'state', tone: 'ok', text: 'The cluster is ready.' });
+  if (phase === 'Ready') out.push({ id: 'state', tone: 'ok', text: 'The control plane is ready.' });
   else out.push({ id: 'state', tone: phase === 'Degraded' ? 'warn' : 'err', text: phase === 'Degraded' ? `The cluster is degraded: ${c.status?.message ?? 'see its summary'} Better repair it first.` : 'Wait until the cluster is ready.', tab: 'summary' });
   const old = poolSkews(pools, c, target.version).filter(s => s.blocks);
   if (old.length) out.push({ id: 'skew', tone: 'err', text: `${old.length === 1 ? 'Pool' : 'Pools'} ${listWords(old.map(s => s.pool.metadata.name))} would be too old for ${target.version}. Upgrade ${old.length === 1 ? 'it' : 'them'} first.`, tab: 'nodes' });
   else if (pools.length) out.push({ id: 'skew', tone: 'ok', text: `The nodes can work with ${target.version}.` });
   const busy = pools.filter(p => poolPhase(p).tone === 'move');
-  if (busy.length) out.push({ id: 'busy', tone: 'warn', text: `${listWords(busy.map(p => p.metadata.name))} ${busy.length === 1 ? 'is' : 'are'} changing now. The upgrade waits for nothing: better let ${busy.length === 1 ? 'it' : 'them'} finish.`, tab: 'nodes' });
+  if (busy.length) out.push({ id: 'busy', tone: 'warn', text: `${listWords(busy.map(p => p.metadata.name))} ${busy.length === 1 ? 'is' : 'are'} changing now. Let ${busy.length === 1 ? 'it' : 'them'} finish first: an upgrade does not wait, and replaces the same nodes again.`, tab: 'nodes' });
   const last = c.status?.etcd?.lastSnapshot;
   const at = last?.result === 'Succeeded' ? ms(last.time) : null;
   if (at !== null && now - at < DAY) out.push({ id: 'snapshot', tone: 'ok', text: `The last etcd snapshot is ${spanWords(now - at)} old.` });

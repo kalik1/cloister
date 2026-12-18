@@ -115,12 +115,12 @@ export function bytes(n: number | null | undefined): string {
 export function parseQuantity(q: string | number | null | undefined): number | null {
   if (q === null || q === undefined) return null;
   if (typeof q === 'number') return q;
-  const m = /^([0-9.]+)([KMGTPE]i?|[mkMGTPE])?$/.exec(q.trim());
+  const m = /^([0-9.]+)([KMGTPE]i?|[numkMGTPE])?$/.exec(q.trim());
   if (!m) return null;
   const v = parseFloat(m[1]);
   const u = m[2] ?? '';
   const bin: Record<string, number> = { Ki: 2 ** 10, Mi: 2 ** 20, Gi: 2 ** 30, Ti: 2 ** 40, Pi: 2 ** 50, Ei: 2 ** 60 };
-  const dec: Record<string, number> = { m: 1e-3, k: 1e3, K: 1e3, M: 1e6, G: 1e9, T: 1e12, P: 1e15, E: 1e18 };
+  const dec: Record<string, number> = { n: 1e-9, u: 1e-6, m: 1e-3, k: 1e3, K: 1e3, M: 1e6, G: 1e9, T: 1e12, P: 1e15, E: 1e18 };
   return v * (bin[u] ?? dec[u] ?? 1);
 }
 
@@ -128,6 +128,9 @@ export function parseQuantity(q: string | number | null | undefined): number | n
 export function count(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
+
+/** "1 of 3 nodes", "0 of 1 node": how many of those wanted are ready, written the same everywhere. */
+export const nodesOf = (ready: number, desired: number): string => `${ready} of ${count(desired, 'node')}`;
 
 /** "a, b and c". */
 export function listWords(items: string[], last = 'and'): string {

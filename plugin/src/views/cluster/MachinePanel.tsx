@@ -9,6 +9,7 @@ import { cores } from '../../model/capacity';
 import { bytes } from '../../model/format';
 import { LifeStep, lifeSteps, liveNode, machineWord } from '../../model/machines';
 import { Tone } from '../../model/phase';
+import { plain } from '../../model/plain';
 import { machineAskRefusal } from '../../model/poolSpec';
 import { HostedCluster, MachineStatus, NodePool, Obj } from '../../model/types';
 import { podState, usesOf } from '../../model/workloads';
@@ -122,7 +123,7 @@ export function MachinePanel({ c, pool, m, node }: { c: HostedCluster; pool: Nod
               ['Runs as', w ? <Mono>{`${w.namespace}/${w.name}`}</Mono> : 'Nothing yet'],
               ['Version', m.version || '—'],
               ['Settings', m.upToDate ? 'As the pool asks' : 'Older than the pool asks: it will be replaced'],
-              m.message ? ['Says', m.message] : null,
+              m.message ? ['Says', plain(m.message)] : null,
             ]}
           />
         </Box>

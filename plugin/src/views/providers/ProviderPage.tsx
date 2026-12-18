@@ -13,7 +13,7 @@ import { NodeProvider } from '../../model/types';
 import { ListProblem, Loading } from '../../shell/Gate';
 import { hrefFor, newPoolHref, poolHref, useNav } from '../../shell/nav';
 import { CodeBlock } from '../../ui/Copy';
-import { Action, Columns, Empty, KV, LinkAction, Mono, Notice, Page, Panel, RLink } from '../../ui/kit';
+import { Action, Columns, Empty, KV, LinkAction, Mono, Notice, Page, Panel, RLink, Stack } from '../../ui/kit';
 import { StateLabel } from '../../ui/Mark';
 import { useTokens } from '../../ui/useTokens';
 import { More } from '../pools/controls';
@@ -121,25 +121,43 @@ export function ProviderPage({ name }: { name: string }) {
         </Notice>
       )}
       <Columns min={360}>
-        <Panel title="About">
-          <KV
-            rows={[
-              ['State', <StateLabel key="s" tone={ph.tone}>{ph.word}</StateLabel>],
-              ['Comes from', p.spec.type === 'BuiltIn' ? 'Cloister itself' : 'Added here, through Cluster API'],
-              ['Name', <Mono key="n">{p.metadata.name}</Mono>],
-              p.spec.docsURL && /^https?:\/\//.test(p.spec.docsURL)
-                ? [
-                    'Documentation',
-                    <Link key="d" href={p.spec.docsURL} target="_blank" rel="noreferrer">
-                      {p.spec.docsURL}
-                    </Link>,
-                  ]
-                : null,
-              p.spec.clusterTemplate ? ['Makes for a cluster', <Mono key="c">{p.spec.clusterTemplate.kind}</Mono>] : null,
-              p.spec.machineTemplate ? ['Makes for a node', <Mono key="m">{p.spec.machineTemplate.kind}</Mono>] : null,
-            ]}
-          />
-        </Panel>
+        <Stack>
+          <Panel title="About">
+            <KV
+              rows={[
+                ['State', <StateLabel key="s" tone={ph.tone}>{ph.word}</StateLabel>],
+                ['Comes from', p.spec.type === 'BuiltIn' ? 'Cloister itself' : 'Added here, through Cluster API'],
+                ['Name', <Mono key="n">{p.metadata.name}</Mono>],
+                p.spec.docsURL && /^https?:\/\//.test(p.spec.docsURL)
+                  ? [
+                      'Documentation',
+                      <Link key="d" href={p.spec.docsURL} target="_blank" rel="noreferrer">
+                        {p.spec.docsURL}
+                      </Link>,
+                    ]
+                  : null,
+                p.spec.clusterTemplate ? ['Makes for a cluster', <Mono key="c">{p.spec.clusterTemplate.kind}</Mono>] : null,
+                p.spec.machineTemplate ? ['Makes for a node', <Mono key="m">{p.spec.machineTemplate.kind}</Mono>] : null,
+              ]}
+            />
+          </Panel>
+          <Panel title="Pools that use it">
+            {pools.length ? (
+              <KV
+                rows={pools.map(x => [
+                  <RLink key="l" to={poolHref(x.spec.clusterName, x.metadata.name)}>
+                    {x.spec.clusterName}/{x.metadata.name}
+                  </RLink>,
+                  <StateLabel key="s" tone={poolPhase(x).tone}>
+                    {poolPhase(x).word}, {poolCountWords(x)}
+                  </StateLabel>,
+                ])}
+              />
+            ) : (
+              <Box sx={{ color: t.muted }}>None yet.</Box>
+            )}
+          </Panel>
+        </Stack>
         <Panel title="What it needs">
           <Requirements p={p} />
         </Panel>
@@ -147,22 +165,6 @@ export function ProviderPage({ name }: { name: string }) {
           <LevelChip level={p.spec.isolation?.level} />
           <Box sx={{ mt: 1 }}>{LEVEL_MEANING[p.spec.isolation?.level]}</Box>
           {p.spec.isolation?.summary && <Box sx={{ color: t.muted, mt: 0.5 }}>{p.spec.isolation.summary}</Box>}
-        </Panel>
-        <Panel title="Pools that use it">
-          {pools.length ? (
-            <KV
-              rows={pools.map(x => [
-                <RLink key="l" to={poolHref(x.spec.clusterName, x.metadata.name)}>
-                  {x.spec.clusterName}/{x.metadata.name}
-                </RLink>,
-                <StateLabel key="s" tone={poolPhase(x).tone}>
-                  {poolPhase(x).word}, {poolCountWords(x)}
-                </StateLabel>,
-              ])}
-            />
-          ) : (
-            <Box sx={{ color: t.muted }}>None yet.</Box>
-          )}
         </Panel>
       </Columns>
       <Panel title="Its form">

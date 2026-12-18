@@ -193,7 +193,7 @@ func TestMachineProblems(t *testing.T) {
 	t.Run("a lost node stays provisioned", func(t *testing.T) {
 		w := newWorld()
 		w.machine.Status.Initialization.Provisioned = ptr.To(true)
-		m, _, err := w.run(t, &fakeDriver{state: State{Failed: true, Reason: "WorkloadGone"}}, 1)
+		m, _, err := w.run(t, &fakeDriver{state: State{Lost: true, Reason: "WorkloadGone"}}, 1)
 		if err != nil || readyReason(m) != "WorkloadGone" || !ptr.Deref(m.Status.Initialization.Provisioned, false) {
 			t.Errorf("%v %+v", err, m.Status)
 		}

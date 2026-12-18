@@ -46,7 +46,12 @@ export type Until =
   /** The object exists. */
   | { type: 'exists'; kind: string; namespace?: string; name: string }
   /** A field (a dotted path, "status.version") holds a value; `failed`: phases that end the wait. */
-  | { type: 'field'; kind: string; namespace?: string; name: string; path: string; value: unknown; failed?: string[] };
+  | { type: 'field'; kind: string; namespace?: string; name: string; path: string; value: unknown; failed?: string[] }
+  /**
+   * A run that an annotation asks for, with its record {result, message} in the status. `before`: the record's time
+   * when it was asked, so that an older run does not count. The annotation gone without a new record: it was refused.
+   */
+  | { type: 'run'; kind: string; namespace?: string; name: string; path: string; stamp: string; before?: string; annotation?: string };
 
 export interface Task {
   id: string;
@@ -217,6 +222,17 @@ export function checkUntil(u: Until, get: Lookup, elapsedMs: number): UntilResul
       const ph: string = o.status?.phase ?? '';
       if (u.failed?.includes(ph)) return { status: 'failed', message: statusReason(o) ?? phaseWords(ph) };
       return { status: 'running', message: statusReason(o) };
+    }
+    case 'run': {
+      if (o === undefined) return null;
+      if (o === null) return missing(30_000);
+      const run = at(o, u.path) as { result?: string; message?: string; [k: string]: unknown } | undefined;
+      if (!run || run[u.stamp] === u.before) {
+        const refused = u.annotation && !o.metadata.annotations?.[u.annotation] && elapsedMs > 15_000;
+        return refused ? { status: 'failed', message: 'Cloister did not take it: the events of the cluster say why' } : { status: 'running', message: 'Waiting for Cloister to see the request' };
+      }
+      if (run.result === 'Running') return { status: 'running', message: run.message };
+      return run.result === 'Failed' ? { status: 'failed', message: run.message || 'It failed' } : { status: 'done', message: run.message || 'Done' };
     }
     case 'gone':
       if (o === null) return { status: 'done', message: 'Deleted' };

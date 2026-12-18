@@ -7,6 +7,7 @@ import { useCloister } from '../../api/context';
 import { useClusterRights } from '../../api/permissions';
 import { count } from '../../model/format';
 import { poolPhase } from '../../model/phase';
+import { plain } from '../../model/plain';
 import { poolCountWords, scaleRefusal } from '../../model/poolSpec';
 import { summaryRows } from '../../model/schemaForm';
 import { NodePool } from '../../model/types';
@@ -58,7 +59,7 @@ export function PoolList() {
       header: 'State',
       sort: p => RANK.indexOf(poolPhase(p).tone),
       cell: p => (
-        <StateLabel tone={poolPhase(p).tone} title={p.status?.message}>
+        <StateLabel tone={poolPhase(p).tone} title={plain(p.status?.message)}>
           {poolPhase(p).word}
         </StateLabel>
       ),

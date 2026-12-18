@@ -3,6 +3,7 @@
 import Box from '@mui/material/Box';
 import React from 'react';
 import { useCloister } from '../../api/context';
+import { nodesOf } from '../../model/format';
 import { clusterLevel, LEVEL_WORDS, LEVELS } from '../../model/isolation';
 import { titleOf } from '../../model/names';
 import { clusterPhase } from '../../model/phase';
@@ -52,7 +53,7 @@ export function ClusterTable({ clusters, empty }: { clusters: HostedCluster[]; e
         );
       },
     },
-    { id: 'nodes', header: 'Nodes', sort: c => c.status?.nodes?.desired ?? 0, cell: c => `${c.status?.nodes?.ready ?? 0} of ${c.status?.nodes?.desired ?? 0} ready` },
+    { id: 'nodes', header: 'Nodes', sort: c => c.status?.nodes?.desired ?? 0, cell: c => nodesOf(c.status?.nodes?.ready ?? 0, c.status?.nodes?.desired ?? 0) },
     {
       id: 'wall',
       header: 'Separated by',

@@ -1,7 +1,6 @@
 /*
- * Backups: the etcd snapshots, their plan, the runs still known here, and
- * what they do not cover. There is no restore button because Cloister has
- * no restore: the tab says so and how it is done by hand.
+ * Backups: the etcd snapshots there are and the way back to one, their
+ * plan, the runs still known here, and what they do not cover.
  */
 
 import Box from '@mui/material/Box';
@@ -9,7 +8,7 @@ import React from 'react';
 import { useCloister } from '../../api/context';
 import { useClusterRights } from '../../api/permissions';
 import { podLog, useClaimsIn, useJobsIn, usePodsIn } from '../../api/podData';
-import { count, dateTime, ms, spanWords, upperFirst } from '../../model/format';
+import { dateTime, ms, spanWords, upperFirst } from '../../model/format';
 import { namespacesOf } from '../../model/names';
 import { snapshotPlan, snapshotRuns } from '../../model/snapshots';
 import { LABELS, Obj } from '../../model/types';
@@ -22,8 +21,9 @@ import { useTokens } from '../../ui/useTokens';
 import type { TabProps } from '.';
 import { editReason, snapshotNow, snapshotReason } from './actions';
 import { LogDialog } from './LogDialog';
+import { RestorePanel, SnapshotFiles } from './restore';
 
-export function BackupsTab({ c }: TabProps) {
+export function BackupsTab({ c, pools }: TabProps) {
   const t = useTokens();
   const v = useCloister();
   const name = c.metadata.name;
@@ -41,29 +41,33 @@ export function BackupsTab({ c }: TabProps) {
   const edit = editReason(c, rights);
   return (
     <>
+      <RestorePanel c={c} />
       {!s?.enabled && (
-        <Notice tone="warn" title="etcd snapshots are off" action={<LinkAction to={clusterHref(name, 'edit')} reason={edit}>Turn them on</LinkAction>}>
-          If its etcd volume is lost, everything the cluster knows is lost: every Deployment, Secret and ConfigMap.
+        <Notice title="No snapshots are planned" action={<LinkAction to={clusterHref(name, 'edit')} reason={edit}>Plan them</LinkAction>}>
+          You can take one by hand at any moment. Without any, a mistake inside the cluster or the loss of its etcd volume takes every Deployment, Secret and ConfigMap with it.
         </Notice>
       )}
+      <SnapshotFiles
+        c={c}
+        pools={pools}
+        rights={rights}
+        take={
+          <Action icon="mdi:camera-outline" onClick={() => snapshotNow(c)} reason={snapshotReason(c, rights)}>
+            Take one now
+          </Action>
+        }
+      />
       <Columns min={380}>
-        <Panel
-          title="Plan"
-          actions={
-            <Action icon="mdi:camera-outline" onClick={() => snapshotNow(c)} reason={snapshotReason(c, rights)}>
-              Take one now
-            </Action>
-          }
-        >
+        <Panel title="Plan">
           <KV
             labelWidth={130}
             rows={[
-              ['Runs', plan ? upperFirst(plan.words) : 'Off'],
+              ['Runs', plan ? upperFirst(plan.words) : 'Only when a person asks'],
               plan ? ['Next', c.spec.paused ? 'Not while the cluster is paused' : plan.next.length ? <When at={plan.next[0]} now={v.now} /> : '—'] : null,
               ['Last', last ? <StateLabel wrap tone={last.result === 'Succeeded' ? 'ok' : last.result === 'Failed' ? 'err' : 'move'} title={last.message}>{last.result === 'Succeeded' ? 'Saved' : last.result === 'Failed' ? 'Failed' : 'Running'} <When at={last.time} now={v.now} /></StateLabel> : 'None yet'],
               last?.result === 'Failed' && last.message ? ['Why', last.message] : null,
-              ['Keeps', s?.enabled ? `The last ${count(s.keep ?? 8, 'snapshot')}` : '—'],
-              ['Volume', volume ? <>{volume.status?.capacity?.storage ?? volume.spec?.resources?.requests?.storage} on {volume.spec?.storageClassName ?? 'the default storage'}, <Mono>{volume.metadata.name}</Mono></> : s?.enabled ? 'Made with the first snapshot' : '—'],
+              ['Keeps', `The last ${s?.keep ?? 8}, and the state before the last 3 restores`],
+              ['Volume', volume ? <>{volume.status?.capacity?.storage ?? volume.spec?.resources?.requests?.storage} on {volume.spec?.storageClassName ?? 'the default storage'}, <Mono>{volume.metadata.name}</Mono></> : 'Made with the first snapshot'],
             ]}
           />
           <Box sx={{ mt: 1.5 }}>
@@ -79,7 +83,6 @@ export function BackupsTab({ c }: TabProps) {
             <li>
               They are kept on a volume next to the cluster, in <Mono>{ns}</Mono>. Deleting the cluster, or losing this cluster's storage, loses them too: copy the ones that matter to another place.
             </li>
-            <li>Cloister does not restore them for you yet. A person restores one with etcdutl into a new etcd volume, with the cluster paused.</li>
           </Box>
         </Panel>
       </Columns>
@@ -123,7 +126,7 @@ export function BackupsTab({ c }: TabProps) {
                 </Empty>
               }
             />
-            <Box sx={{ px: 2, py: 1, fontSize: t.type.small, color: t.muted, borderTop: `1px solid ${t.rule}` }}>Only the last runs are remembered here. The log of a run ends with the list of the snapshots on the volume.</Box>
+            <Box sx={{ px: 2, py: 1, fontSize: t.type.small, color: t.muted, borderTop: `1px solid ${t.rule}` }}>Only the last runs are remembered here. The log of a run says what it did.</Box>
           </>
         )}
       </Panel>

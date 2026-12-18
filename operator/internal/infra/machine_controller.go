@@ -113,10 +113,10 @@ func (r *machineReconciler) reconcile(ctx context.Context, obj *infrav1.Cloister
 	} else if reason != "" {
 		return wait("InvalidBootstrapData", reason)
 	}
-	return r.ensure(ctx, obj, driver, m)
+	return r.ensure(ctx, obj, owner, driver, m)
 }
 
-func (r *machineReconciler) ensure(ctx context.Context, obj *infrav1.CloisterMachine, driver Driver, m Machine) (ctrl.Result, error) {
+func (r *machineReconciler) ensure(ctx context.Context, obj *infrav1.CloisterMachine, owner *unstructured.Unstructured, driver Driver, m Machine) (ctrl.Result, error) {
 	st, err := driver.Ensure(ctx, m)
 	var invalid *invalidError
 	if errors.As(err, &invalid) {
@@ -145,6 +145,9 @@ func (r *machineReconciler) ensure(ctx context.Context, obj *infrav1.CloisterMac
 	reason := st.Reason
 	if reason == "" {
 		reason = "Provisioning"
+	}
+	if st.Lost {
+		return r.replace(ctx, obj, owner, reason, st.Message)
 	}
 	setReady(&obj.Status.Conditions, obj.Generation, false, reason, st.Message)
 	if st.Failed {

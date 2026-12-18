@@ -21,13 +21,13 @@ import type { TabProps } from '.';
 import { editReason } from './actions';
 
 /** The add-ons as their makers write them; another one keeps its name. */
-const ADDON_WORDS: Record<string, string> = { coredns: 'CoreDNS', calico: 'Calico', metallb: 'MetalLB' };
+const ADDON_WORDS: Record<string, string> = { access: 'Access rights', coredns: 'CoreDNS', calico: 'Calico', metallb: 'MetalLB' };
 
 function ConditionsPanel({ c }: { c: HostedCluster }) {
   const t = useTokens();
   const v = useCloister();
   const [settings] = useSettings();
-  const rows = conditionRows(c);
+  const rows = conditionRows(c, v.now);
   return (
     <Panel title="How it is built, step by step" dense>
       <Box component="ol" sx={{ listStyle: 'none', m: 0, p: 0 }}>
@@ -49,12 +49,12 @@ function ConditionsPanel({ c }: { c: HostedCluster }) {
                 )}
               </Box>
               <Box sx={{ fontSize: t.type.small, color: t.muted, maxWidth: '75ch', overflowWrap: 'anywhere' }}>
-                {r.condition ? (r.tone === 'ok' ? r.means : r.condition.message || r.means) : `${r.state}.`}
+                {r.condition ? (r.tone === 'ok' ? r.means : r.says || r.means) : `${r.state}.`}
                 {r.tone === 'warn' && r.look && <Box sx={{ color: t.text }}>{r.look}</Box>}
               </Box>
             </Box>
             <Box sx={{ textAlign: 'right', fontSize: t.type.small, color: t.muted }}>
-              {r.tone === 'warn' && r.tab ? <LinkAction to={clusterHref(c.metadata.name, r.tab)}>Look</LinkAction> : <When at={r.condition?.lastTransitionTime} now={v.now} />}
+              {(r.tone === 'warn' || r.tone === 'move') && r.tab ? <LinkAction to={clusterHref(c.metadata.name, r.tab)}>Look</LinkAction> : <When at={r.condition?.lastTransitionTime} now={v.now} />}
             </Box>
           </Box>
         ))}
@@ -129,6 +129,8 @@ function PartsPanel({ c }: { c: HostedCluster }) {
   const t = useTokens();
   const addons = c.status?.addons ?? [];
   const cap = c.status?.capacity ?? {};
+  const v = useCloister();
+  const tone = conditionRows(c, v.now).find(r => r.type === 'AddonsReady')?.tone;
   return (
     <Panel title="Inside">
       <KV
@@ -149,9 +151,11 @@ function PartsPanel({ c }: { c: HostedCluster }) {
               <span>
                 {ADDON_WORDS[a.name] ?? a.name} <Box component="span" sx={{ color: t.muted, fontSize: t.type.small }}>{a.version}</Box>
               </span>
-              <StateLabel tone={a.ready ? 'ok' : 'warn'} title={a.message}>
-                {a.ready ? 'Ready' : 'Not ready'}
+              <Box component="span" sx={{ flex: 'none' }}>
+              <StateLabel tone={a.ready ? 'ok' : tone === 'move' ? 'move' : 'warn'} title={a.message}>
+                {a.ready ? 'Ready' : tone === 'move' ? 'Starting' : 'Not ready'}
               </StateLabel>
+              </Box>
             </Box>
           ))}
         </Box>

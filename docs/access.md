@@ -22,7 +22,7 @@ The chart installs three ClusterRoles. Nobody has one until you bind it. They ar
 | Look inside a hosted cluster, without Secrets | yes | yes | yes |
 | Make, change, scale and delete node pools; take snapshots | | yes | yes |
 | Get a read-only kubeconfig | | yes | yes |
-| Work inside a hosted cluster as its administrator | | | yes |
+| Work inside a hosted cluster as its administrator; restore a snapshot | | | yes |
 | Get an administrator kubeconfig or a join token | | | yes |
 | Make, change and delete clusters; hosts and boot media | | | yes |
 
@@ -57,6 +57,7 @@ spec:
 RBAC cannot protect one field of an object, so the chart adds an admission policy (`cloister-hostedcluster-spec`):
 
 - only an administrator of the cluster can change its `spec`. An operator can ask for a snapshot, and no more;
+- only an administrator of the cluster can [restore a snapshot](restore.md);
 - only somebody who can make clusters can change `spec.isolation` and `spec.controlPlane`, which protect this cluster.
 
 ## Who you are inside

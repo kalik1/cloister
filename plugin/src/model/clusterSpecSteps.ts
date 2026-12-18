@@ -5,7 +5,8 @@
  * its message says what it waits for.
  */
 
-import { count, ms } from './format';
+import { ms, nodesOf } from './format';
+import { plain } from './plain';
 import { Condition, condition, HostedCluster, NodePool } from './types';
 
 export type StepState = 'done' | 'running' | 'waiting' | 'problem';
@@ -52,9 +53,9 @@ function poolStep(p: NodePool): CreationStep {
   return {
     id: `pool/${p.metadata.name}`,
     title: `Nodes: ${p.metadata.name}`,
-    text: want ? `${ready} of ${count(want, 'node')} ready` : 'No nodes wanted',
+    text: want ? `${nodesOf(ready, want)} ready` : 'No nodes wanted',
     state: done ? 'done' : blocked ? 'problem' : 'waiting',
-    message: done ? undefined : (blocked ? p.status?.message : busy?.message || p.status?.message) || undefined,
+    message: done ? undefined : plain(blocked ? p.status?.message : busy?.message || p.status?.message) || undefined,
   };
 }
 

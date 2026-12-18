@@ -35,14 +35,20 @@ const (
 	roleControlPlane = "control-plane"
 	roleEtcd         = "etcd"
 	roleSnapshot     = "etcd-snapshot"
-	roleAutoscaler   = "autoscaler"
-	roleNode         = "node"
+	// roleRestoreSource serves a snapshot to the members, roleRestore writes it to one of them.
+	roleRestoreSource = "etcd-restore-source"
+	roleRestore       = "etcd-restore"
+	roleAutoscaler    = "autoscaler"
+	roleNode          = "node"
 )
 
-func tcpName(cluster string) string        { return cluster + "-cp" }
-func dataStoreName(cluster string) string  { return "cloister-" + cluster }
-func etcdName(cluster string) string       { return cluster + "-etcd" }
-func snapshotName(cluster string) string   { return cluster + "-etcd-snapshots" }
+func tcpName(cluster string) string       { return cluster + "-cp" }
+func dataStoreName(cluster string) string { return "cloister-" + cluster }
+func etcdName(cluster string) string      { return cluster + "-etcd" }
+
+// snapshotName is short: the name of a CronJob has at most 52 characters, and a cluster's may have 40.
+func snapshotName(cluster string) string { return cluster + "-snapshots" }
+
 func autoscalerName(cluster string) string { return cluster + "-autoscaler" }
 
 // clusterLabels are on every object of a hosted cluster.

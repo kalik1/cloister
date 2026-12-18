@@ -9,9 +9,10 @@ import React from 'react';
 import { useCloister } from '../../api/context';
 import { HostedList, useHostedList } from '../../api/gateway';
 import { useClusterRights } from '../../api/permissions';
-import { count } from '../../model/format';
+import { count, nodesOf } from '../../model/format';
 import { liveNode, machineWord } from '../../model/machines';
 import { poolPhase } from '../../model/phase';
+import { plain } from '../../model/plain';
 import { MachineStatus, NodePool, Obj } from '../../model/types';
 import { poolTarget } from '../../model/version';
 import { useGatewayReason } from '../../shell/Gate';
@@ -44,7 +45,7 @@ function MachineTable({ cluster, pool, nodes, empty }: { cluster: string; pool: 
       cell: m => {
         const w = machineWord(m, nodeOf(m));
         return (
-          <StateLabel tone={w.tone} title={m.message}>
+          <StateLabel tone={w.tone} title={plain(m.message)}>
             {w.word}
           </StateLabel>
         );
@@ -99,7 +100,7 @@ export function NodesTab({ c, pools, item }: TabProps) {
         const ph = poolPhase(p);
         const provider = v.providers.items.find(x => x.metadata.name === p.spec.provider);
         const st = p.status;
-        const size = p.spec.autoscaling ? `between ${p.spec.autoscaling.min} and ${p.spec.autoscaling.max} nodes` : count(p.spec.replicas ?? 1, 'node');
+        const size = p.spec.autoscaling ? `${nodesOf(st?.readyReplicas ?? 0, p.spec.replicas ?? p.spec.autoscaling.min)} ready, between ${p.spec.autoscaling.min} and ${p.spec.autoscaling.max} by the load` : `${nodesOf(st?.readyReplicas ?? 0, p.spec.replicas ?? 1)} ready`;
         return (
           <Panel
             key={p.metadata.name}
@@ -108,7 +109,7 @@ export function NodesTab({ c, pools, item }: TabProps) {
             actions={
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, py: 0.5, flexWrap: 'wrap' }}>
                 <LevelChip level={provider?.spec.isolation.level} />
-                <StateLabel tone={ph.tone} title={st?.message}>
+                <StateLabel tone={ph.tone} title={plain(st?.message)}>
                   {ph.word}
                 </StateLabel>
                 <PoolMenu pool={p} />
@@ -116,8 +117,8 @@ export function NodesTab({ c, pools, item }: TabProps) {
             }
           >
             <Box sx={{ px: 2, py: 1, fontSize: t.type.small, color: t.muted, borderBottom: `1px solid ${t.rule}`, overflowWrap: 'anywhere' }}>
-              {provider?.spec.displayName ?? p.spec.provider}, {size}, {st?.readyReplicas ?? 0} ready, {poolTarget(p, c)}
-              {p.spec.kubernetesVersion ? ' (kept at this version)' : ''}. {ph.tone !== 'ok' && st?.message}
+              {provider?.spec.displayName ?? p.spec.provider}, {size}, {poolTarget(p, c)}
+              {p.spec.kubernetesVersion ? ' (kept at this version)' : ''}. {ph.tone !== 'ok' && plain(st?.message)}
             </Box>
             <MachineTable
               cluster={name}
@@ -125,7 +126,7 @@ export function NodesTab({ c, pools, item }: TabProps) {
               nodes={nodes}
               empty={
                 <Empty icon="mdi:server-outline" title="No node yet">
-                  {st?.message || 'The pool makes them once the control plane answers.'}
+                  {plain(st?.message) || 'The pool makes them once the control plane answers.'}
                 </Empty>
               }
             />

@@ -13,6 +13,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	infrav1 "github.com/kalik1/cloister/operator/api/infrastructure/v1alpha1"
+	v1 "github.com/kalik1/cloister/operator/api/v1alpha1"
 )
 
 // vmDriver runs nodes as KubeVirt virtual machines.
@@ -45,8 +46,20 @@ func (d *vmDriver) Ensure(ctx context.Context, m Machine) (State, error) {
 	case !absent(err):
 		return State{}, fmt.Errorf("read the VM: %w", err)
 	case ptr.Deref(m.Object.Status.Initialization.Provisioned, false):
-		return State{Failed: true, Reason: "WorkloadGone", Message: "The VM was deleted, and the node's disk with it: the node must be replaced"}, nil
+		return State{Lost: true, Reason: "WorkloadGone", Message: "The VM was deleted, and the node's disk with it"}, nil
 	default:
+		if p.Network != "" {
+			refusal, err := askCluster(ctx, d.live, m, func(hc *v1.HostedCluster) (err error) {
+				p.Network, err = CheckNetwork(hc, p.Network)
+				return err
+			})
+			if err != nil {
+				return State{}, err
+			}
+			if refusal != "" {
+				return State{Reason: "NetworkNotAllowed", Message: refusal, RequeueAfter: time.Minute}, nil
+			}
+		}
 		if err := d.create(ctx, m, p); err != nil {
 			return State{}, err
 		}
@@ -161,8 +174,8 @@ func vmState(vm, vmi *unstructured.Unstructured) State {
 		}
 		// A VM without a volume runs once: its disk is gone when it ends.
 		if phase := str(vmi, "status", "phase"); str(vm, "spec", "runStrategy") == runOnce && (phase == "Succeeded" || phase == "Failed") {
-			st.Failed, st.Reason = true, "Ended"
-			st.Message = "The VM ended, and its disk with it (there is no storage class): the node must be replaced"
+			st.Lost, st.Reason = true, "Ended"
+			st.Message = "The VM ended, and its disk with it (there is no storage class)"
 		}
 		return st
 	}

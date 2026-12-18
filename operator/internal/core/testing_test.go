@@ -1,8 +1,11 @@
 package core
 
 import (
+	"context"
+	"encoding/json"
 	"testing"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -11,6 +14,7 @@ import (
 	"k8s.io/client-go/tools/events"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	infrav1 "github.com/kalik1/cloister/operator/api/infrastructure/v1alpha1"
 	v1 "github.com/kalik1/cloister/operator/api/v1alpha1"
@@ -29,7 +33,25 @@ func testClient(t *testing.T, objs ...client.Object) client.Client {
 		s.AddKnownTypeWithName(gvk, &unstructured.Unstructured{})
 		s.AddKnownTypeWithName(gvk.GroupVersion().WithKind(gvk.Kind+"List"), &unstructured.UnstructuredList{})
 	}
-	return fake.NewClientBuilder().WithScheme(s).WithObjects(objs...).WithStatusSubresource(&v1.HostedCluster{}, &v1.NodePool{}).Build()
+	return fake.NewClientBuilder().WithScheme(s).WithObjects(objs...).WithStatusSubresource(&v1.HostedCluster{}, &v1.NodePool{}).
+		WithInterceptorFuncs(interceptor.Funcs{Apply: applyOnce}).Build()
+}
+
+// applyOnce stands in for server-side apply, which the fake API server cannot do for a mix of typed and other kinds:
+// an object that is there already stays as it is.
+func applyOnce(ctx context.Context, c client.WithWatch, obj runtime.ApplyConfiguration, _ ...client.ApplyOption) error {
+	raw, err := json.Marshal(obj)
+	if err != nil {
+		return err
+	}
+	u := &unstructured.Unstructured{}
+	if err := u.UnmarshalJSON(raw); err != nil {
+		return err
+	}
+	if err := c.Create(ctx, u); !apierrors.IsAlreadyExists(err) {
+		return err
+	}
+	return nil
 }
 
 func testEvents() *events.FakeRecorder { return events.NewFakeRecorder(50) }

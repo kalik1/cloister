@@ -156,6 +156,13 @@ spec:
                       - configMapName
                       type: object
                     type: array
+                  maxLoadBalancers:
+                    default: 10
+                    description: 'MaxLoadBalancers is how many Services are published
+                      at most: their addresses come from a pool that all share.'
+                    format: int32
+                    minimum: 0
+                    type: integer
                   metricsServer:
                     default: true
                     type: boolean
@@ -631,6 +638,23 @@ spec:
                     items:
                       type: string
                     type: array
+                  allowedNetworks:
+                    description: |-
+                      AllowedNetworks are the additional networks (NetworkAttachmentDefinitions, "namespace/name") that node VMs may
+                      be attached to. NetworkPolicies do not bind such a network, so whoever may make pools cannot choose one freely:
+                      a pool with another network is refused.
+                    items:
+                      type: string
+                    type: array
+                    x-kubernetes-list-type: set
+                  allowedRuntimeClasses:
+                    description: |-
+                      AllowedRuntimeClasses are the RuntimeClasses of this cluster that node pods may name. A RuntimeClass can loosen
+                      what holds a pod, and bring it onto hosts that are reserved: a pool with another one is refused.
+                    items:
+                      type: string
+                    type: array
+                    x-kubernetes-list-type: set
                   blockedCIDRs:
                     description: |-
                       BlockedCIDRs are more networks the nodes may not reach (the LAN, storage). The management cluster's

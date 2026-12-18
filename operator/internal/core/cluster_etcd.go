@@ -4,7 +4,7 @@ import (
 	"context"
 	"crypto/x509"
 	"fmt"
-	"strings"
+	"strconv"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -54,9 +54,9 @@ func (r *clusterRun) applyEtcd(ctx context.Context) (ready bool, err error) {
 		return false, err
 	}
 	replicas := r.hc.Spec.Etcd.Replicas
-	if err == nil && have.Spec.Replicas != nil && *have.Spec.Replicas != replicas {
+	if made := etcdMembers(have); err == nil && made != replicas {
 		// A new member must be announced to the others first; changing the count alone breaks the quorum.
-		return false, &specError{Field: "etcd.replicas", Text: fmt.Sprintf("etcd was made with %d members and their number cannot change: set it back", *have.Spec.Replicas)}
+		return false, &specError{Field: "etcd.replicas", Text: fmt.Sprintf("etcd was made with %d members and their number cannot change: set it back", made)}
 	}
 	objs := []client.Object{etcdService(r.hc.Name), etcdStatefulSet(r.hc, rel.Etcd, r.etcdStorageClass(have), have)}
 	if replicas > 1 {
@@ -99,14 +99,14 @@ func (r *clusterRun) applyEtcdCertificates(ctx context.Context) error {
 		}
 		r.event(corev1.EventTypeNormal, "EtcdCAIssued", "Issue", "Made or renewed the CA of the cluster's etcd")
 	}
-	server := []string{"localhost"}
+	server := []string{"localhost", restoreSourceHost(name)}
 	for i := range maxEtcdMembers {
 		server = append(server, etcdMemberHost(name, i))
 	}
 	both := []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth}
 	for secret, spec := range map[string]leafSpec{
 		etcdServerSecret(name): {CommonName: etcdName(name), DNSNames: server, Usages: both},
-		etcdPeerSecret(name):   {CommonName: etcdName(name) + "-peer", DNSNames: server[1:], Usages: both},
+		etcdPeerSecret(name):   {CommonName: etcdName(name) + "-peer", DNSNames: server[2:], Usages: both},
 		// Kamaji makes a user per control plane with this one: it must be root.
 		etcdClientSecret(name): {CommonName: "root", Usages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}},
 	} {
@@ -204,7 +204,8 @@ func etcdStatefulSet(hc *v1.HostedCluster, tag, storageClass string, have *appsv
 		claim.Spec.StorageClassName = &storageClass
 	}
 	return &appsv1.StatefulSet{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: v1.ControlPlaneNamespace(hc.Name), Labels: labels},
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: v1.ControlPlaneNamespace(hc.Name), Labels: labels,
+			Annotations: map[string]string{annotationMembers: strconv.Itoa(int(replicas))}},
 		Spec: appsv1.StatefulSetSpec{
 			ServiceName: name, Replicas: &replicas,
 			// All at once: a first member alone has no quorum and never becomes ready.
@@ -231,10 +232,6 @@ func etcdStatefulSet(hc *v1.HostedCluster, tag, storageClass string, have *appsv
 }
 
 func etcdArgs(cluster string, replicas int32, size resource.Quantity) []string {
-	var initial []string
-	for i := range int(replicas) {
-		initial = append(initial, fmt.Sprintf("%s-%d=https://%s:2380", etcdName(cluster), i, etcdMemberHost(cluster, i)))
-	}
 	self := fmt.Sprintf("$(POD_NAME).%s.%s.svc", etcdName(cluster), v1.ControlPlaneNamespace(cluster))
 	return []string{
 		"--name=$(POD_NAME)",
@@ -244,7 +241,7 @@ func etcdArgs(cluster string, replicas int32, size resource.Quantity) []string {
 		"--listen-peer-urls=https://0.0.0.0:2380",
 		"--initial-advertise-peer-urls=https://" + self + ":2380",
 		"--listen-metrics-urls=http://0.0.0.0:2381",
-		"--initial-cluster=" + strings.Join(initial, ","),
+		"--initial-cluster=" + etcdInitialCluster(cluster, replicas),
 		"--initial-cluster-token=" + dataStoreName(cluster),
 		"--initial-cluster-state=new",
 		"--client-cert-auth=true",

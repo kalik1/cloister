@@ -17,6 +17,10 @@ rules:
   - apiGroups: [infrastructure.cloister.magesgate.com]
     resources: [cloisterclusters/status, cloistercontrolplanes/status, cloistermachines/status]
     verbs: [patch]
+  # Which networks and runtime classes may the nodes of a cluster use?
+  - apiGroups: [cloister.magesgate.com]
+    resources: [hostedclusters]
+    verbs: [get]
   - apiGroups: [cluster.x-k8s.io]
     resources: [clusters, machines]
     verbs: [get, list, watch]
@@ -68,6 +72,10 @@ rules:
   - apiGroups: [kubevirt.io]
     resources: [virtualmachines]
     verbs: [create, patch, delete]
+  # A node that lost its disk: its Machine is deleted, and the MachineSet makes a new one.
+  - apiGroups: [cluster.x-k8s.io]
+    resources: [machines]
+    verbs: [patch, delete]
 ---
 # Cluster API's own controllers handle the infrastructure objects: they clone templates and set owners. Their
 # manager role collects every ClusterRole with this label.

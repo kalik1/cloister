@@ -87,7 +87,7 @@ describe('isolation in one sentence', () => {
 describe('conditions', () => {
   it('come in the order things happen, unknown ones last; snapshots that are off are not missing', () => {
     const c = hostedCluster('a', { etcd: { replicas: 1 } }, { conditions: [cond('NewThing', 'True', 'From a newer operator.'), cond('EtcdReady', 'False', '0 of 1.')] });
-    const rows = conditionRows(c);
+    const rows = conditionRows(c, NOW);
     expect(rows.map(r => r.type)).not.toContain('BackupReady');
     expect(rows[rows.length - 1]).toMatchObject({ type: 'NewThing', title: 'New Thing' });
     expect(rows.find(r => r.type === 'EtcdReady')).toMatchObject({ tone: 'warn', state: 'No', tab: 'control-plane' });
@@ -123,7 +123,7 @@ describe('needs attention', () => {
   ] as [string, Partial<AttentionInput>, string][])('%s', (_n, i, want) => expect(keys(i)).toContain(want));
 
   it('one line for the top bar', () => {
-    expect(summarize([hostedCluster('a'), hostedCluster('b')], [])).toMatchObject({ tone: 'ok', text: 'All 2 clusters are ready' });
+    expect(summarize([hostedCluster('a'), hostedCluster('b')], [])).toMatchObject({ tone: 'ok', text: 'Both clusters are ready' });
     expect(summarize([], [])).toMatchObject({ tone: 'idle', text: 'No hosted cluster' });
   });
 });
@@ -131,7 +131,7 @@ describe('needs attention', () => {
 describe('the verdict', () => {
   it.each([
     ['one', [hostedCluster('a')], 'a is ready.'],
-    ['two', [hostedCluster('a'), hostedCluster('b')], 'All 2 clusters are ready.'],
+    ['two', [hostedCluster('a'), hostedCluster('b')], 'Both clusters are ready.'],
     ['one that changes', [hostedCluster('a'), hostedCluster('b', {}, { phase: 'Upgrading' })], '1 of 2 clusters is ready. b is upgrading.'],
     ['one that is paused', [hostedCluster('a', {}, { phase: 'Paused' })], 'a is paused.'],
     ['one that is broken', [hostedCluster('a', {}, { phase: 'Degraded', message: 'etcd lost a member.' })], 'a is degraded: etcd lost a member.'],

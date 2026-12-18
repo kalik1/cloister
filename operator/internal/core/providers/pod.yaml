@@ -59,7 +59,7 @@ spec:
       runtimeClassName:
         type: string
         title: Runtime class
-        description: Empty uses this cluster's default container runtime.
+        description: Empty uses this cluster's default container runtime. Or name one that the cluster allows in isolation.allowedRuntimeClasses.
         default: ""
         maxLength: 253
         x-cloister-advanced: true

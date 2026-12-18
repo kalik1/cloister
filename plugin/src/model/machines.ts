@@ -6,6 +6,7 @@
 
 import { parseQuantity } from './format';
 import { machinePhase, Tone } from './phase';
+import { plain } from './plain';
 import { MachineStatus, Obj } from './types';
 
 export interface LifeStep {
@@ -26,7 +27,7 @@ export function lifeSteps(m: MachineStatus): LifeStep[] {
   const reached = [true, made || joined || m.ready, joined || m.ready, m.ready];
   const at = reached.lastIndexOf(true) + 1;
   const state = (i: number): LifeStep['state'] => (leaving ? (reached[i] ? 'done' : 'todo') : reached[i] ? 'done' : i === at ? (failed ? 'failed' : 'now') : 'todo');
-  const why = m.message ? ` ${m.message}` : '';
+  const why = m.message ? ` ${plain(m.message)}${/[.!?]$/.test(m.message) ? '' : '.'}` : '';
   const steps: LifeStep[] = [
     { id: 'asked', title: 'Asked for', state: 'done', text: 'Its pool wants one more node.' },
     { id: 'made', title: 'Made', state: state(1), text: reached[1] ? MADE_BY[kind] ?? 'Its machine exists.' : `The machine is being made.${why}` },

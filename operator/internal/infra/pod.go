@@ -11,6 +11,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	v1 "github.com/kalik1/cloister/operator/api/v1alpha1"
 )
 
 // podDriver runs nodes as pods in a user namespace of their own.
@@ -27,7 +29,7 @@ func NewPodDriver(c client.Client, live client.Reader) Driver {
 func podWorkload(m Machine) string { return "Pod/" + m.NodesNamespace + "/" + m.Name }
 
 // Ensure makes the pod once and then only looks at it. A pod that was deleted comes back if its disk is a volume;
-// with an emptyDir the node's identity is gone with it, and Cluster API has to replace the machine.
+// with an emptyDir the node's identity is gone with it, and the machine is lost.
 func (d *podDriver) Ensure(ctx context.Context, m Machine) (State, error) {
 	p, err := parsePodParameters(m.Parameters)
 	if err != nil {
@@ -52,7 +54,7 @@ func (d *podDriver) Ensure(ctx context.Context, m Machine) (State, error) {
 		return State{}, fmt.Errorf("read the node pod: %w", err)
 	}
 	if ptr.Deref(m.Object.Status.Initialization.Provisioned, false) && p.StorageClassName == "" {
-		return State{Failed: true, Reason: "WorkloadGone", Message: "The node pod was deleted, and its disk with it: the node must be replaced"}, nil
+		return State{Lost: true, Reason: "WorkloadGone", Message: "The node pod was deleted, and its disk with it"}, nil
 	}
 	return d.create(ctx, m, p)
 }
@@ -60,6 +62,15 @@ func (d *podDriver) Ensure(ctx context.Context, m Machine) (State, error) {
 func (d *podDriver) create(ctx context.Context, m Machine, p podParameters) (State, error) {
 	if m.Bootstrap == nil {
 		return State{}, invalidf("the machine has no bootstrap data to start a node pod with")
+	}
+	if p.RuntimeClassName != "" {
+		refusal, err := askCluster(ctx, d.live, m, func(hc *v1.HostedCluster) error { return CheckRuntimeClass(hc, p.RuntimeClassName) })
+		if err != nil {
+			return State{}, err
+		}
+		if refusal != "" {
+			return State{Reason: "RuntimeClassNotAllowed", Message: refusal, RequeueAfter: time.Minute}, nil
+		}
 	}
 	pod, err := buildPod(m, p)
 	if err != nil {
@@ -73,9 +84,14 @@ func (d *podDriver) create(ctx context.Context, m Machine, p podParameters) (Sta
 	if err != nil {
 		return State{}, err
 	}
-	if _, err := apply(ctx, d.client, secret); err != nil {
+	stored, err := apply(ctx, d.client, secret)
+	if err != nil {
 		return State{}, err
 	}
+	// The pod is managed, and this is how Kubernetes is told: without a controller `kubectl drain` wants --force. An
+	// owner must be in the pod's namespace, where the CloisterMachine is not. The Secret is made and deleted with the
+	// node, and a pod without it could not start again. The volume does not get this owner: it must outlive a mistake.
+	pod.OwnerReferences = controlledBy(stored)
 	if p.StorageClassName != "" {
 		if _, err := apply(ctx, d.client, buildClaim(m, p)); err != nil {
 			return State{}, err
@@ -133,8 +149,8 @@ func podState(pod *corev1.Pod, keeps bool) State {
 		if keeps {
 			st.Message += ". A new one takes over its disk"
 		} else {
-			st.Failed = true
-			st.Message += ". Its disk is gone: the node must be replaced"
+			st.Lost = true
+			st.Message += ". Its disk is gone"
 		}
 		return st
 	case corev1.PodRunning:

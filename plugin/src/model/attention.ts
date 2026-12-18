@@ -6,8 +6,11 @@
 
 import { count, listWords, ms, spanWords } from './format';
 import { titleOf } from './names';
-import { clusterPhase, hostPhase, poolPhase, Tone } from './phase';
+import { awaitedNodes, clusterPhase, hostPhase, poolPhase, Tone } from './phase';
+import { plain } from './plain';
+import { restoreLeftItDown } from './restore';
 import { BootMedia, CloisterConfig, condition, Host, HostedCluster, NodePool, NodeProvider } from './types';
+import { allOf } from './verdict';
 import { currentVersion, poolSkews, upgradeTargets } from './version';
 
 export type FixView = 'clusters' | 'pools' | 'providers' | 'hosts' | 'settings';
@@ -60,11 +63,17 @@ function ofCluster(c: HostedCluster, pools: NodePool[], i: AttentionInput): Atte
     if (took > SLOW_DELETE) add('deleting', { tone: 'warn', title: `${title} has been deleting for ${spanWords(took)}`, detail: c.status?.message, fix: to('See what is left', 'summary') });
     return out;
   }
-  if (c.status?.phase === 'Failed') add('failed', { tone: 'err', title: `${title} failed`, detail: c.status?.message, fix: to('See what failed', 'summary') });
+  const awaited = awaitedNodes(c);
+  const restore = c.status?.etcd?.restore;
+  if (restoreLeftItDown(c)) add('restore', { tone: 'err', title: `${title} is stopped: a snapshot could not be restored`, detail: restore?.message, fix: to('Open its backups', 'backups') });
+  else if (c.status?.phase === 'Failed') add('failed', { tone: 'err', title: `${title} failed`, detail: c.status?.message, fix: to('See what failed', 'summary') });
   else if (c.status?.phase === 'Degraded') {
     const off = (type: string) => condition(c, type)?.status === 'False';
     const [label, tab] = off('EtcdReady') || off('ControlPlaneReady') ? ['Open its control plane', 'control-plane'] : off('NodesReady') ? ['Open its nodes', 'nodes'] : ['See what is wrong', 'summary'];
-    add('degraded', { tone: 'warn', title: `${title} is degraded`, detail: c.status?.message, fix: to(label, tab) });
+    add('degraded', { tone: 'warn', title: `${title} is degraded`, detail: plain(c.status?.message), fix: to(label, tab) });
+  } else if (awaited) {
+    const from = since(c, 'NodesReady');
+    if (from !== null && i.now - from > SLOW_BUILD) add('slow', { tone: 'warn', title: `${title} has waited for ${awaited} for ${spanWords(i.now - from)}`, detail: plain(condition(c, 'NodesReady')?.message), fix: to('Open its nodes', 'nodes') });
   } else if (ph.tone === 'move') {
     const from = since(c, 'Ready') ?? ms(c.metadata.creationTimestamp);
     if (from !== null && i.now - from > SLOW_BUILD) add('slow', { tone: 'warn', title: `${title} takes long: ${ph.word.toLowerCase()} for ${spanWords(i.now - from)}`, detail: c.status?.message, fix: to('See where it stands', 'summary') });
@@ -73,18 +82,20 @@ function ofCluster(c: HostedCluster, pools: NodePool[], i: AttentionInput): Atte
   if (isolated?.status === 'False') add('isolation', { tone: 'warn', title: `${title} is not fully isolated`, detail: isolated.message, fix: to('See what is missing', 'summary') });
   for (const p of pools) {
     const pool = p.metadata.name;
-    if (p.status?.phase === 'Blocked') add(`pool/${pool}`, { tone: 'err', title: `Pool ${pool} of ${title} is blocked`, detail: p.status?.message, fix: { label: 'Open the pool', view: 'pools', a: name, b: pool } });
+    if (p.status?.phase === 'Blocked') add(`pool/${pool}`, { tone: 'err', title: `Pool ${pool} of ${title} is blocked`, detail: plain(p.status?.message), fix: { label: 'Open the pool', view: 'pools', a: name, b: pool } });
     // The cluster's own line says it already when its message names the pool.
     else if (p.status?.phase === 'Degraded' && !(c.status?.phase === 'Degraded' && new RegExp(`\\bpool ${pool}\\b`, 'i').test(c.status.message ?? ''))) {
       const bad = (p.status.machines ?? []).filter(m => !m.ready && m.phase !== 'Deleting');
       add(`pool/${pool}`, {
         tone: 'warn',
         title: `Pool ${pool} of ${title} is degraded`,
-        detail: p.status?.message || (bad.length ? `${count(bad.length, 'node')} not ready: ${listWords(bad.slice(0, 3).map(m => m.name))}.` : poolPhase(p).word),
+        detail: plain(p.status?.message) || (bad.length ? `${count(bad.length, 'node')} not ready: ${listWords(bad.slice(0, 3).map(m => m.name))}.` : poolPhase(p).word),
         fix: to('Open its nodes', 'nodes'),
       });
     }
   }
+  if (restore?.result === 'Failed' && !restoreLeftItDown(c) && i.now - (ms(restore.completedAt) ?? 0) < DAY)
+    add('restore', { tone: 'warn', title: `A snapshot of ${title} was not restored`, detail: restore.message, fix: to('Open its backups', 'backups') });
   const last = c.status?.etcd?.lastSnapshot;
   if (c.spec.etcd?.snapshots?.enabled && last) {
     const at = ms(last.time);
@@ -174,9 +185,12 @@ export function summarize(clusters: HostedCluster[], items: Attention[]): Summar
   const problems = items.filter(a => a.tone !== 'idle');
   if (problems.length) return { tone: problems[0].tone, text: problems.length === 1 ? problems[0].title : `${problems.length} things need attention`, problems };
   const moving = clusters.filter(c => clusterPhase(c).tone === 'move');
+  const waiting = moving.filter(c => awaitedNodes(c));
+  if (waiting.length && waiting.length === moving.length)
+    return { tone: 'move', text: waiting.length === 1 ? `${titleOf(waiting[0])} is ready, and waits for ${awaitedNodes(waiting[0])}` : `${waiting.length} clusters wait for nodes`, problems };
   if (moving.length) return { tone: 'move', text: moving.length === 1 ? `${titleOf(moving[0])}: ${clusterPhase(moving[0]).word.toLowerCase()}` : `${moving.length} clusters are changing`, problems };
   if (!clusters.length) return { tone: 'idle', text: 'No hosted cluster', problems };
   const ready = clusters.filter(c => c.status?.phase === 'Ready').length;
-  const text = ready !== clusters.length ? `${ready} of ${clusters.length} clusters are ready` : ready === 1 ? `${titleOf(clusters[0])} is ready` : `All ${ready} clusters are ready`;
+  const text = ready !== clusters.length ? `${ready} of ${clusters.length} clusters are ready` : ready === 1 ? `${titleOf(clusters[0])} is ready` : `${allOf(ready)} clusters are ready`;
   return { tone: ready ? 'ok' : 'idle', text, problems };
 }

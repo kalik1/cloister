@@ -2,7 +2,6 @@ package infra
 
 import (
 	"encoding/json"
-	"regexp"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -16,7 +15,7 @@ type vmParameters struct {
 	StorageClassName string `json:"storageClassName"`
 	VolumeMode       string `json:"volumeMode"`
 	Image            string `json:"image"`
-	// Network is empty for the pod network, or namespace/name of a NetworkAttachmentDefinition.
+	// Network is empty for the pod network, or a NetworkAttachmentDefinition that the HostedCluster allows.
 	Network          string `json:"network"`
 	CPUModel         string `json:"cpuModel"`
 	DedicatedCPU     bool   `json:"dedicatedCPU"`
@@ -31,6 +30,7 @@ type podParameters struct {
 	Memory           string `json:"memory"`
 	DiskSize         string `json:"diskSize"`
 	StorageClassName string `json:"storageClassName"`
+	// RuntimeClassName is empty for the default runtime, or a RuntimeClass that the HostedCluster allows.
 	RuntimeClassName string `json:"runtimeClassName"`
 	Image            string `json:"image"`
 
@@ -41,8 +41,6 @@ const (
 	evictNone    = "None"
 	evictMigrate = "LiveMigrate"
 )
-
-var networkRef = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?/[a-z0-9]([a-z0-9.-]*[a-z0-9])?$`)
 
 func parseVMParameters(raw []byte) (vmParameters, error) {
 	p := vmParameters{Cores: 2, Memory: "4Gi", DiskSize: "20Gi", Image: "quay.io/containerdisks/ubuntu:24.04", EvictionStrategy: evictNone}

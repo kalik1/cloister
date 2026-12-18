@@ -75,7 +75,7 @@ export function ProviderCards({ value, onChange, cluster, name }: { value: strin
       </Empty>
     );
   return (
-    <Box role="radiogroup" aria-label="Where the nodes run" sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(260px, 100%), 1fr))', gap: 1.5 }}>
+    <Box role="radiogroup" aria-label="Where the nodes run" sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))', gap: 1.5 }}>
       {list.map(p => {
         const on = value === p.metadata.name;
         const reason = providerRefusal(p, cluster);

@@ -7,6 +7,7 @@ const get =
   () =>
     o;
 const ready: Until = { type: 'phase', kind: 'HostedCluster', name: 'demo', done: ['Ready'], warn: ['Degraded'], failed: ['Failed'] };
+const run: Until = { type: 'run', kind: 'HostedCluster', name: 'demo', path: 'status.etcd.restore', stamp: 'startedAt', before: 'old', annotation: 'ask' };
 
 describe('when an operation is over', () => {
   it.each([
@@ -19,7 +20,16 @@ describe('when an operation is over', () => {
     ['not there yet', ready, null, null],
     ['deleted', { type: 'gone', kind: 'HostedCluster', name: 'demo' }, null, { status: 'done', message: 'Deleted' }],
     ['a field holds its value', { type: 'field', kind: 'HostedCluster', name: 'demo', path: 'status.version', value: 'v1.34.3' }, obj({ version: 'v1.34.3' }), { status: 'done', message: 'version is v1.34.3' }],
+    ['a run that Cloister has not seen', run, obj({ etcd: { restore: { startedAt: 'old', result: 'Succeeded' } } }), { status: 'running', message: 'Waiting for Cloister to see the request' }],
+    ['a run that goes on', run, obj({ etcd: { restore: { startedAt: 'new', result: 'Running', message: 'Writing' } } }), { status: 'running', message: 'Writing' }],
+    ['a run that failed', run, obj({ etcd: { restore: { startedAt: 'new', result: 'Failed' } } }), { status: 'failed', message: 'It failed' }],
+    ['a run that worked', run, obj({ etcd: { restore: { startedAt: 'new', result: 'Succeeded', message: 'Back' } } }), { status: 'done', message: 'Back' }],
   ] as [string, Until, Obj | null | undefined, unknown][])('%s', (_n, u, o, want) => expect(checkUntil(u, get(o), 1000)).toEqual(want));
+
+  it('a run is refused when its annotation is gone and no run began', () => {
+    expect(checkUntil(run, get(obj({})), 20_000)?.status).toBe('failed');
+    expect(checkUntil(run, get({ metadata: { name: 'demo', annotations: { ask: 'x' } }, status: {} }), 20_000)?.status).toBe('running');
+  });
 
   it('an object that stays missing failed; one that takes too long is not confirmed', () => {
     expect(checkUntil(ready, get(null), 60_000)?.status).toBe('failed');

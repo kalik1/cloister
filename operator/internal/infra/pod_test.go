@@ -10,6 +10,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -87,7 +88,7 @@ func TestPodState(t *testing.T) {
 		status      corev1.PodStatus
 		keeps       bool
 		provisioned bool
-		failed      bool
+		lost        bool
 		message     string
 	}{
 		"running":      {corev1.PodStatus{Phase: corev1.PodRunning, PodIPs: []corev1.PodIP{{IP: "10.0.0.9"}}}, false, true, false, "runs on host1"},
@@ -96,13 +97,63 @@ func TestPodState(t *testing.T) {
 		"pull":         {corev1.PodStatus{Phase: corev1.PodPending, InitContainerStatuses: waiting("ImagePullBackOff", "no such tag", "")}, false, false, false, "no such tag"},
 		"no host":      {corev1.PodStatus{Phase: corev1.PodPending, Conditions: []corev1.PodCondition{{Type: corev1.PodScheduled, Status: corev1.ConditionFalse, Message: "Insufficient cpu"}}}, false, false, false, "Insufficient cpu"},
 		"starting":     {corev1.PodStatus{Phase: corev1.PodPending, ContainerStatuses: waiting("ContainerCreating", "", "")}, false, false, false, "is starting"},
-		"evicted":      {corev1.PodStatus{Phase: corev1.PodFailed, Reason: "Evicted"}, false, false, true, "must be replaced"},
+		"evicted":      {corev1.PodStatus{Phase: corev1.PodFailed, Reason: "Evicted"}, false, false, true, "Its disk is gone"},
 		"evicted, pvc": {corev1.PodStatus{Phase: corev1.PodFailed, Reason: "Evicted"}, true, false, false, "takes over its disk"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			st := podState(&corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "n"}, Spec: corev1.PodSpec{NodeName: "host1"}, Status: tc.status}, tc.keeps)
-			if st.Provisioned != tc.provisioned || st.Failed != tc.failed || !strings.Contains(st.Message, tc.message) {
+			if st.Provisioned != tc.provisioned || st.Lost != tc.lost || st.Failed || !strings.Contains(st.Message, tc.message) {
 				t.Errorf("got %+v", st)
+			}
+		})
+	}
+}
+
+// secretsWithUID gives Secrets a UID, as an API server does and the fake client does not.
+var secretsWithUID = interceptor.Funcs{Apply: func(ctx context.Context, w client.WithWatch, obj runtime.ApplyConfiguration, opts ...client.ApplyOption) error {
+	if err := w.Apply(ctx, obj, opts...); err != nil {
+		return err
+	}
+	if u, ok := obj.(interface {
+		GetKind() string
+		GetName() string
+		SetUID(types.UID)
+	}); ok && u.GetKind() == "Secret" {
+		u.SetUID("uid-of-" + types.UID(u.GetName()))
+	}
+	return nil
+}}
+
+// An evicted pod is deleted through the API: no failed pod is left to look at.
+func TestDeletedNodePod(t *testing.T) {
+	for name, tc := range map[string]struct {
+		parameters  string
+		provisioned bool
+		lost        bool
+	}{
+		"its volume is still there": {`{"storageClassName":"fast"}`, true, false},
+		"its emptyDir is gone":      {``, true, true},
+		"it was not a node yet":     {``, false, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			c := testClient(t, secretsWithUID)
+			d := NewPodDriver(c, c)
+			m := testMachine(t, "pod", tc.parameters)
+			key := client.ObjectKey{Namespace: m.NodesNamespace, Name: m.Name}
+			if _, err := d.Ensure(ctx, m); err != nil {
+				t.Fatal(err)
+			}
+			if err := c.Delete(ctx, &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: key.Namespace, Name: key.Name}}); err != nil {
+				t.Fatal(err)
+			}
+			m.Object.Status.Initialization.Provisioned = ptr.To(tc.provisioned)
+			st, err := d.Ensure(ctx, m)
+			if err != nil || st.Lost != tc.lost {
+				t.Fatalf("%+v %v", st, err)
+			}
+			if err := c.Get(ctx, key, &corev1.Pod{}); (err == nil) == tc.lost {
+				t.Errorf("lost: %v, the pod: %v", tc.lost, err)
 			}
 		})
 	}
@@ -110,11 +161,11 @@ func TestPodState(t *testing.T) {
 
 func TestPodDriverLifecycle(t *testing.T) {
 	ctx := context.Background()
-	c := testClient(t, interceptor.Funcs{})
+	c := testClient(t, secretsWithUID)
 	d := NewPodDriver(c, c)
 	m := testMachine(t, "pod", `{"storageClassName":"fast"}`)
 	key := client.ObjectKey{Namespace: m.NodesNamespace, Name: m.Name}
-	if st, err := d.Ensure(ctx, m); err != nil || st.Failed || st.Workload != "Pod/cloister-demo-nodes/"+m.Name {
+	if st, err := d.Ensure(ctx, m); err != nil || st.Failed || st.Lost || st.Workload != "Pod/cloister-demo-nodes/"+m.Name {
 		t.Fatalf("%+v %v", st, err)
 	}
 	pod := &corev1.Pod{}
@@ -124,8 +175,17 @@ func TestPodDriverLifecycle(t *testing.T) {
 	if got := escapes(pod); len(got) > 0 {
 		t.Errorf("the pod in the cluster can get out: %v", got)
 	}
-	if err := c.Get(ctx, key, &corev1.PersistentVolumeClaim{}); err != nil {
+	// What kubectl drain and k4all look at: is there a controller that cares for the pod?
+	owner := metav1.GetControllerOf(pod)
+	if owner == nil || owner.Kind != "Secret" || owner.Name != secretName(m) || owner.UID != "uid-of-"+types.UID(secretName(m)) {
+		t.Errorf("the pod's controller is %+v", owner)
+	}
+	pvc := &corev1.PersistentVolumeClaim{}
+	if err := c.Get(ctx, key, pvc); err != nil {
 		t.Fatal(err)
+	}
+	if len(pvc.OwnerReferences) != 0 {
+		t.Error("the node's disk would go when somebody deletes the Secret")
 	}
 
 	// Evicted with a volume: the pod goes, and a new one comes back on the same disk.
@@ -135,7 +195,7 @@ func TestPodDriverLifecycle(t *testing.T) {
 	}
 	m.Object.Status.Initialization.Provisioned = ptr.To(true)
 	for range 2 {
-		if st, err := d.Ensure(ctx, m); err != nil || st.Failed {
+		if st, err := d.Ensure(ctx, m); err != nil || st.Failed || st.Lost {
 			t.Fatalf("%+v %v", st, err)
 		}
 	}
@@ -149,7 +209,7 @@ func TestPodDriverLifecycle(t *testing.T) {
 		}
 	}
 	m.Parameters = nil
-	if st, err := d.Ensure(ctx, m); err != nil || !st.Failed {
+	if st, err := d.Ensure(ctx, m); err != nil || !st.Lost {
 		t.Errorf("a node that lost its emptyDir must be replaced: %+v %v", st, err)
 	}
 }
@@ -170,7 +230,7 @@ func TestNoPodWithoutUserNamespaces(t *testing.T) {
 		return w.Apply(ctx, obj, opts...)
 	}})
 	st, err := NewPodDriver(c, c).Ensure(ctx, testMachine(t, "pod", ""))
-	if err != nil || !st.Failed || st.Reason != "NoUserNamespaces" {
+	if err != nil || !st.Failed || st.Lost || st.Reason != "NoUserNamespaces" {
 		t.Errorf("%+v %v", st, err)
 	}
 }

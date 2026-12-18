@@ -10,7 +10,7 @@ import { Path, paths, PLACE_WORDS } from '../../model/reach';
 import { condition } from '../../model/types';
 import { clusterHref, k4allAddonUrl } from '../../shell/nav';
 import { CopyButton } from '../../ui/Copy';
-import { Band, Columns, KV, LinkAction, Mono, Notice, Panel } from '../../ui/kit';
+import { Band, Columns, KV, LinkAction, Mono, Notice, Panel, Stack } from '../../ui/kit';
 import { StateLabel } from '../../ui/Mark';
 import { useTokens } from '../../ui/useTokens';
 import type { TabProps } from '.';
@@ -80,18 +80,32 @@ export function NetworkingTab({ c, pools }: TabProps) {
         </Box>
       </Panel>
       <Columns min={380}>
-        <Panel title="Its address">
-          <KV
-            labelWidth={150}
-            rows={[
-              ['Address', c.status?.endpoint ? <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center' }}><Mono>{c.status.endpoint}</Mono><CopyButton text={c.status.endpoint} what="the address" /></Box> : 'Not known yet'],
-              ['Reached through', TYPE_WORDS[type]],
-              e.hostname ? ['Name', <Mono>{e.hostname}</Mono>] : null,
-              ['Who may connect', e.allowedCIDRs?.length ? e.allowedCIDRs.join(', ') : 'Any address. It asks everybody for a key.'],
-              e.loadBalancerClass ? ['Load balancer class', <Mono>{e.loadBalancerClass}</Mono>] : type === 'LoadBalancer' && platform?.loadBalancer ? ['Address given by', platform.loadBalancer] : null,
-            ]}
-          />
-        </Panel>
+        <Stack>
+          <Panel title="Its address">
+            <KV
+              labelWidth={150}
+              rows={[
+                ['Address', c.status?.endpoint ? <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center' }}><Mono>{c.status.endpoint}</Mono><CopyButton text={c.status.endpoint} what="the address" /></Box> : 'Not known yet'],
+                ['Reached through', TYPE_WORDS[type]],
+                e.hostname ? ['Name', <Mono>{e.hostname}</Mono>] : null,
+                ['Who may connect', e.allowedCIDRs?.length ? e.allowedCIDRs.join(', ') : 'Any address. It asks everybody for a key.'],
+                e.loadBalancerClass ? ['Load balancer class', <Mono>{e.loadBalancerClass}</Mono>] : type === 'LoadBalancer' && platform?.loadBalancer ? ['Address given by', platform.loadBalancer] : null,
+              ]}
+            />
+          </Panel>
+          <Panel title="Enforced here by" actions={k4allPage ? <LinkAction to={k4allPage}>Networking in k4all</LinkAction> : undefined}>
+            <KV
+              labelWidth={150}
+              rows={[
+                ['Policies', platform?.networkPolicyEngine ? `${platform.networkPolicyEngine}, from this cluster` : platform ? 'Nothing: the pod network here does not enforce policies' : 'Not known'],
+                ['Written in', <><Mono>{ns.cp}</Mono> and <Mono>{ns.nodes}</Mono></>],
+                ['Closed as "this cluster"', platform?.managementCIDRs?.length ? platform.managementCIDRs.join(', ') : 'Not reported yet'],
+                ['Closed on request', c.spec.isolation?.blockedCIDRs?.length ? c.spec.isolation.blockedCIDRs.join(', ') : 'Nothing more'],
+                ['Open all the same', c.spec.isolation?.allowedCIDRs?.length ? c.spec.isolation.allowedCIDRs.join(', ') : 'Nothing'],
+              ]}
+            />
+          </Panel>
+        </Stack>
         <Panel title="Inside">
           <KV
             labelWidth={150}
@@ -101,18 +115,6 @@ export function NetworkingTab({ c, pools }: TabProps) {
               ['DNS name', <Mono>{net.dnsDomain ?? 'cluster.local'}</Mono>],
               ['Pod network', net.cni === 'None' ? 'None from Cloister: install your own' : net.cni ?? 'Calico'],
               ['LoadBalancer inside', c.spec.addons?.loadBalancer ? 'Yes, Cloister gives Services an address' : 'No, unless you install one'],
-            ]}
-          />
-        </Panel>
-        <Panel title="Enforced here by" actions={k4allPage ? <LinkAction to={k4allPage}>Networking in k4all</LinkAction> : undefined}>
-          <KV
-            labelWidth={150}
-            rows={[
-              ['Policies', platform?.networkPolicyEngine ? `${platform.networkPolicyEngine}, from this cluster` : platform ? 'Nothing: the pod network here does not enforce policies' : 'Not known'],
-              ['Written in', <><Mono>{ns.cp}</Mono> and <Mono>{ns.nodes}</Mono></>],
-              ['Closed as "this cluster"', platform?.managementCIDRs?.length ? platform.managementCIDRs.join(', ') : 'Not reported yet'],
-              ['Closed on request', c.spec.isolation?.blockedCIDRs?.length ? c.spec.isolation.blockedCIDRs.join(', ') : 'Nothing more'],
-              ['Open all the same', c.spec.isolation?.allowedCIDRs?.length ? c.spec.isolation.allowedCIDRs.join(', ') : 'Nothing'],
             ]}
           />
         </Panel>

@@ -9,6 +9,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
 
@@ -72,6 +73,13 @@ func bootstrapSecret(m Machine, role string, data map[string][]byte) (*corev1.Se
 }
 
 func secretName(m Machine) string { return m.Name + "-bootstrap" }
+
+// controlledBy makes a Secret, as the API server stored it, the controller of another object in its namespace.
+func controlledBy(secret *unstructured.Unstructured) []metav1.OwnerReference {
+	return []metav1.OwnerReference{{
+		APIVersion: "v1", Kind: "Secret", Name: secret.GetName(), UID: secret.GetUID(), Controller: ptr.To(true),
+	}}
+}
 
 // apply writes an object by server-side apply and returns what the API server made of it.
 func apply(ctx context.Context, c client.Client, obj client.Object, opts ...client.ApplyOption) (*unstructured.Unstructured, error) {

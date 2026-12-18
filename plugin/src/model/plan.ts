@@ -5,7 +5,7 @@
  * a cell per node along the wall. src/ui/Plan.tsx draws it.
  */
 
-import { count, listWords } from './format';
+import { count, listWords, nodesOf } from './format';
 import { clusterLevel, LEVEL_WORDS, networkWall } from './isolation';
 import { titleOf } from './names';
 import { clusterPhase, machinePhase, Tone, worst } from './phase';
@@ -87,12 +87,11 @@ export function groupCells(cells: PlanCell[], max = MAX_CELLS): { cells: PlanCel
 /** The court's colour: the control plane's own state, whatever the nodes do. */
 function courtTone(c: HostedCluster): Tone {
   const ph = clusterPhase(c).tone;
-  if (ph === 'idle' || ph === 'move') return ph;
+  if (c.status?.phase !== 'Ready' && (ph === 'idle' || ph === 'move')) return ph;
   const cp = condition(c, 'ControlPlaneReady')?.status;
   const etcd = condition(c, 'EtcdReady')?.status;
   if (cp === 'False' || etcd === 'False') return 'err';
-  if (cp === 'True') return 'ok';
-  return ph;
+  return cp === 'True' || c.status?.phase === 'Ready' ? 'ok' : ph;
 }
 
 export function planOf(c: HostedCluster, pools: NodePool[], ctx: PlanContext): Plan {
@@ -107,7 +106,7 @@ export function planOf(c: HostedCluster, pools: NodePool[], ctx: PlanContext): P
     level ? `the wall is ${LEVEL_WORDS[level].toLowerCase()}` : 'no wall yet',
     wall === false ? 'open to the network of this cluster' : '',
     `its control plane has ${cp?.ready ?? 0} of ${cp?.desired ?? c.spec.controlPlane?.replicas ?? 1} replicas ready`,
-    all.length ? `${ready} of ${count(all.length, 'node')} ready` : 'no nodes',
+    all.length ? `${nodesOf(ready, all.length)} ready` : 'no nodes',
     open ? 'the API server answers' : 'the API server does not answer yet',
   ].filter(Boolean);
   return {

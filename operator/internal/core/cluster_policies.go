@@ -47,6 +47,7 @@ func networkPolicies(in policyInput) []*networkingv1.NetworkPolicy {
 		}}),
 		nodesPolicy(in, nodes),
 	}
+	out = append(out, restorePolicies(in.Cluster)...)
 	if in.Endpoint != nil {
 		out = append(out, controlPlanePolicy(in, cp), autoscalerPolicy(in, cp))
 	}

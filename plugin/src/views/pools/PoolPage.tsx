@@ -9,7 +9,8 @@ import { useCloister, useHostedCluster } from '../../api/context';
 import { useClusterRights } from '../../api/permissions';
 import { ms, spanWords } from '../../model/format';
 import { hostShortage } from '../../model/hosts';
-import { conditionTone, machinePhase, poolPhase } from '../../model/phase';
+import { machinePhase, poolConditionTone, poolPhase } from '../../model/phase';
+import { plain } from '../../model/plain';
 import { machineAskRefusal, poolCountWords, poolVersionTargets, rolloutWords, scaleRefusal } from '../../model/poolSpec';
 import { summaryRows } from '../../model/schemaForm';
 import { MachineStatus, NodePool } from '../../model/types';
@@ -18,7 +19,7 @@ import { ListProblem, Loading } from '../../shell/Gate';
 import { clusterHref, hrefFor, poolHref, providerHref, useNav, workloadLink } from '../../shell/nav';
 import { CodeBlock } from '../../ui/Copy';
 import { Column, DataTable } from '../../ui/DataTable';
-import { Action, Band, Columns, Empty, IconAction, KV, LinkAction, Mono, Notice, Page, Panel, RLink, When } from '../../ui/kit';
+import { Action, Band, Columns, Empty, IconAction, KV, LinkAction, Mono, Notice, Page, Panel, RLink, Stack, When } from '../../ui/kit';
 import { StateLabel } from '../../ui/Mark';
 import { useTokens } from '../../ui/useTokens';
 import { poolReason, providerOf, removeNode, replaceNode, scalePool, upgradePool } from './actions';
@@ -84,7 +85,7 @@ export function PoolPage({ clusterName, name, tab }: { clusterName: string; name
             <Box sx={{ fontSize: t.type.title, fontWeight: 600 }}>{poolCountWords(pool)}</Box>
             <StateLabel tone={ph.tone} wrap>
               {ph.word}
-              {pool.status?.message ? `. ${pool.status.message}` : ''}
+              {pool.status?.message ? `. ${plain(pool.status.message)}` : ''}
             </StateLabel>
           </Box>
           <Box sx={{ flex: '0 1 420px', minWidth: 0 }}>
@@ -146,7 +147,7 @@ function Machines({ pool }: { pool: NodePool }) {
       cell: m => (
         <Box>
           <Mono>{m.nodeName ?? m.name}</Mono>
-          {m.message && <Box sx={{ fontSize: t.type.small, color: t.muted, maxWidth: '60ch' }}>{m.message}</Box>}
+          {m.message && <Box sx={{ fontSize: t.type.small, color: t.muted, maxWidth: '60ch', whiteSpace: 'normal' }}>{plain(m.message)}</Box>}
         </Box>
       ),
     },
@@ -162,7 +163,7 @@ function Machines({ pool }: { pool: NodePool }) {
         </Box>
       ),
     },
-    { id: 'address', header: 'Address', minWidth: 800, cell: m => (m.addresses?.length ? <Mono>{m.addresses.join(', ')}</Mono> : '—') },
+    { id: 'address', header: 'Address', minWidth: 800, cell: m => (m.addresses?.length ? <Mono><span title={m.addresses.join(', ')}>{m.addresses[0]}</span></Mono> : '—') },
     {
       id: 'workload',
       header: 'Runs as',
@@ -203,7 +204,7 @@ function Machines({ pool }: { pool: NodePool }) {
           initialSort={{ id: 'node', dir: 'asc' }}
           empty={
             <Empty icon="mdi:server-network" title={(pool.spec.replicas ?? 1) === 0 ? 'The pool has no nodes' : 'No machine yet'}>
-              {(pool.spec.replicas ?? 1) === 0 ? 'Scale it to get some.' : pool.status?.message || 'Cloister makes them once the control plane answers.'}
+              {(pool.spec.replicas ?? 1) === 0 ? 'Scale it to get some.' : plain(pool.status?.message) || 'Cloister makes them once the control plane answers.'}
             </Empty>
           }
         />
@@ -217,9 +218,9 @@ function Machines({ pool }: { pool: NodePool }) {
             rows={pool.status.conditions.map(c => [
               c.type,
               <Box key={c.type}>
-                <StateLabel tone={conditionTone(c)} wrap>
-                  {c.status === 'True' ? 'Yes' : c.status === 'False' ? 'No' : 'Not known'}
-                  {c.message ? `. ${c.message}` : ''}
+                <StateLabel tone={poolConditionTone(pool, c)} wrap>
+                  {c.status === 'True' ? 'Yes' : c.status !== 'False' ? 'Not known' : poolConditionTone(pool, c) === 'move' ? 'Not yet' : 'No'}
+                  {c.message ? `. ${plain(c.message)}` : ''}
                 </StateLabel>
                 <Box sx={{ fontSize: t.type.small, color: t.muted }}>
                   changed <When at={c.lastTransitionTime} now={v.now} />
@@ -259,32 +260,34 @@ function PoolSettings({ pool }: { pool: NodePool }) {
           ])}
         />
       </Panel>
-      <Panel title="How they are kept">
-        <KV
-          rows={[
-            ['Version', s.kubernetesVersion ? `Fixed at ${s.kubernetesVersion}` : 'Follows the control plane'],
-            ['Replacing nodes', rolloutWords(s.rollout, s.replicas ?? 1)],
-            [
-              'Health checks',
-              h?.enabled === false
-                ? 'Off: a node that stops answering stays until somebody acts'
-                : `A node silent for ${spanWords((h?.unhealthyAfterSeconds ?? 300) * 1000)}, or that does not join in ${spanWords((h?.startupTimeoutSeconds ?? 1200) * 1000)}, is replaced. Never when more than ${h?.maxUnhealthy ?? '40%'} are silent`,
-            ],
-            ['Age', age === null ? '—' : spanWords(age)],
-          ]}
-        />
-      </Panel>
-      <Panel title="On every node">
-        <KV
-          rows={[
-            ['Labels', list(Object.entries(s.labels ?? {}).map(([k, x]) => `${k}=${x}`))],
-            ['Taints', list((s.taints ?? []).map(x => `${x.key}${x.value ? `=${x.value}` : ''}:${x.effect}`))],
-            ['SSH keys', list((s.sshAuthorizedKeys ?? []).map(k => k.split(' ').slice(2).join(' ') || `${k.slice(0, 24)}…`))],
-            ['Before the join', list(s.preJoinCommands ?? [])],
-            ['After the join', list(s.postJoinCommands ?? [])],
-          ]}
-        />
-      </Panel>
+      <Stack>
+        <Panel title="How they are kept">
+          <KV
+            rows={[
+              ['Version', s.kubernetesVersion ? `Fixed at ${s.kubernetesVersion}` : 'Follows the control plane'],
+              ['Replacing nodes', rolloutWords(s.rollout, s.replicas ?? 1)],
+              [
+                'Health checks',
+                h?.enabled === false
+                  ? 'Off: a node that stops answering stays until somebody acts'
+                  : `A node silent for ${spanWords((h?.unhealthyAfterSeconds ?? 300) * 1000)}, or that does not join in ${spanWords((h?.startupTimeoutSeconds ?? 1200) * 1000)}, is replaced. Never when more than ${h?.maxUnhealthy ?? '40%'} are silent`,
+              ],
+              ['Age', age === null ? '—' : spanWords(age)],
+            ]}
+          />
+        </Panel>
+        <Panel title="On every node">
+          <KV
+            rows={[
+              ['Labels', list(Object.entries(s.labels ?? {}).map(([k, x]) => `${k}=${x}`))],
+              ['Taints', list((s.taints ?? []).map(x => `${x.key}${x.value ? `=${x.value}` : ''}:${x.effect}`))],
+              ['SSH keys', list((s.sshAuthorizedKeys ?? []).map(k => k.split(' ').slice(2).join(' ') || `${k.slice(0, 24)}…`))],
+              ['Before the join', list(s.preJoinCommands ?? [])],
+              ['After the join', list(s.postJoinCommands ?? [])],
+            ]}
+          />
+        </Panel>
+      </Stack>
     </Columns>
   );
 }

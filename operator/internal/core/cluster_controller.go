@@ -184,7 +184,11 @@ func (r *ClusterReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 func (r *clusterRun) steps(ctx context.Context) error {
 	hc := r.hc
 	hc.Status.ControlPlaneNamespace, hc.Status.NodesNamespace = r.cpNS(), r.nodesNS()
-	if hc.Spec.Paused {
+	// Before the pause: a restore that has begun must not leave the cluster stopped.
+	if held, err := r.restore(ctx); held || err != nil {
+		return err
+	}
+	if hc.Spec.Paused && !r.restarting() {
 		return r.pause(ctx)
 	}
 	if missing := engineMissing(r.cfg.Status.Engine); len(missing) > 0 || len(r.cfg.Status.Engine) == 0 {
@@ -240,7 +244,7 @@ func (r *clusterRun) steps(ctx context.Context) error {
 	if !etcdReady {
 		r.waiting = true
 		r.condition(v1.ConditionEtcdReady, false, "Starting", "%d of %d etcd members are ready", hc.Status.Etcd.Ready, hc.Status.Etcd.Desired)
-		if tcp == nil {
+		if tcp == nil || r.restarting() {
 			// Kamaji would only fail and back off without it.
 			return nil
 		}
@@ -270,6 +274,9 @@ func (r *clusterRun) steps(ctx context.Context) error {
 		return err
 	}
 	if err := r.workInside(ctx); err != nil {
+		return err
+	}
+	if err := r.finishRestore(ctx); err != nil {
 		return err
 	}
 	r.nodesCondition()

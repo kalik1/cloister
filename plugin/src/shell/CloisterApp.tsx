@@ -10,6 +10,7 @@ import React from 'react';
 import { CloisterProvider, useCloister } from '../api/cloister';
 import { useTaskResolver } from '../api/tasks';
 import { DialogHost } from '../ui/dialogs';
+import { FieldTheme } from '../ui/FieldTheme';
 import { useTokens } from '../ui/useTokens';
 import { ActivityStrip } from './ActivityStrip';
 import { InstallGate } from './Gate';
@@ -44,10 +45,12 @@ function Layout() {
 
 export function CloisterApp() {
   return (
-    <SettingsProvider>
-      <CloisterProvider>
-        <Layout />
-      </CloisterProvider>
-    </SettingsProvider>
+    <FieldTheme>
+      <SettingsProvider>
+        <CloisterProvider>
+          <Layout />
+        </CloisterProvider>
+      </SettingsProvider>
+    </FieldTheme>
   );
 }

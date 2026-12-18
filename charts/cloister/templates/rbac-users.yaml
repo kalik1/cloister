@@ -43,7 +43,7 @@ rules:
   - apiGroups: [cloister.magesgate.com]
     resources: [nodepools/scale]
     verbs: [get, update, patch]
-  # A snapshot is asked for with an annotation. The policy below keeps the spec out of reach.
+  # A snapshot is asked for with an annotation. The policy below keeps the spec and the restore out of reach.
   - apiGroups: [cloister.magesgate.com]
     resources: [hostedclusters]
     verbs: [patch]
@@ -101,6 +101,13 @@ spec:
         (object.spec.?isolation == oldObject.spec.?isolation && object.spec.?controlPlane == oldObject.spec.?controlPlane) ||
         authorizer.group('cloister.magesgate.com').resource('hostedclusters').check('create').allowed()
       message: Isolation and the control plane protect the management cluster. Only those who can create hosted clusters can change them.
+      reason: Forbidden
+    # A snapshot only adds a file. Restoring one takes everything back that happened since.
+    - expression: >-
+        !('cloister.magesgate.com/restore-snapshot' in object.metadata.?annotations.orValue({})) ||
+        object.metadata.annotations['cloister.magesgate.com/restore-snapshot'] == oldObject.metadata.?annotations.orValue({})[?'cloister.magesgate.com/restore-snapshot'].orValue('') ||
+        authorizer.group('gateway.cloister.magesgate.com').resource('hostedclusters').subresource('adminkubeconfig').name(object.metadata.name).check('create').allowed()
+      message: Only an administrator of this hosted cluster can restore a snapshot (create hostedclusters/adminkubeconfig).
       reason: Forbidden
 ---
 apiVersion: admissionregistration.k8s.io/v1

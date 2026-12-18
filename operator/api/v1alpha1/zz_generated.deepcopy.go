@@ -60,6 +60,11 @@ func (in *AddonsSpec) DeepCopyInto(out *AddonsSpec) {
 		*out = new(bool)
 		**out = **in
 	}
+	if in.MaxLoadBalancers != nil {
+		in, out := &in.MaxLoadBalancers, &out.MaxLoadBalancers
+		*out = new(int32)
+		**out = **in
+	}
 	if in.Manifests != nil {
 		in, out := &in.Manifests, &out.Manifests
 		*out = make([]ManifestRef, len(*in))
@@ -929,6 +934,16 @@ func (in *IsolationSpec) DeepCopyInto(out *IsolationSpec) {
 	}
 	if in.AllowedCIDRs != nil {
 		in, out := &in.AllowedCIDRs, &out.AllowedCIDRs
+		*out = make([]string, len(*in))
+		copy(*out, *in)
+	}
+	if in.AllowedNetworks != nil {
+		in, out := &in.AllowedNetworks, &out.AllowedNetworks
+		*out = make([]string, len(*in))
+		copy(*out, *in)
+	}
+	if in.AllowedRuntimeClasses != nil {
+		in, out := &in.AllowedRuntimeClasses, &out.AllowedRuntimeClasses
 		*out = make([]string, len(*in))
 		copy(*out, *in)
 	}

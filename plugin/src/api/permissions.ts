@@ -81,8 +81,10 @@ export function cloisterAttrs(verb: string, resource: string, o: { namespace?: s
 
 /** What the user may do with one hosted cluster: its own roles (spec.access) may allow what the cluster-wide ones do not. */
 export interface ClusterRights {
-  /** Change or delete the HostedCluster. */
+  /** Change its settings. An admission policy asks for an administrator of the cluster, not only for "patch". */
   edit: boolean | null;
+  /** Ask for a snapshot, with an annotation: "patch" is enough. */
+  ask: boolean | null;
   remove: boolean | null;
   /** Create, change and delete its NodePools. */
   pools: boolean | null;
@@ -101,14 +103,17 @@ export function useClusterRights(name: string): ClusterRights {
   const ns = cpNamespace(name);
   const own = (verb: string) => cloisterAttrs(verb, 'hostedclusters', { name });
   const gw = (verb: string, subresource: string): Attrs => ({ verb, group: GATEWAY_GROUP, resource: 'hostedclusters', subresource, name });
+  const patch = useCanState(own('patch'));
+  const admin = useCanState(gw('create', 'adminkubeconfig'));
   return {
-    edit: useCanState(own('patch')),
+    edit: patch === false || admin === false ? false : patch && admin,
+    ask: patch,
     remove: useCanState(own('delete')),
     pools: useCanState(cloisterAttrs('create', 'nodepools', { namespace: ns })),
     scale: useCanState(cloisterAttrs('patch', 'nodepools', { namespace: ns, subresource: 'scale' })),
     look: useCanState(gw('get', 'proxy')),
     viewerKubeconfig: useCanState(gw('create', 'viewerkubeconfig')),
-    adminKubeconfig: useCanState(gw('create', 'adminkubeconfig')),
+    adminKubeconfig: admin,
     joinToken: useCanState(gw('create', 'jointoken')),
     logs: useCanState({ verb: 'get', group: '', resource: 'pods', subresource: 'log', namespace: ns }),
   };

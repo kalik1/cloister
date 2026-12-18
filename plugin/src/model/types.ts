@@ -62,6 +62,8 @@ export const LABELS = {
 export const ANNOTATIONS = {
   /** On a HostedCluster: take an etcd snapshot now (any new value). */
   snapshotNow: `${API_GROUP}/snapshot-now`,
+  /** On a HostedCluster: put a snapshot back; the value is the file's name (src/model/restore.ts). */
+  restoreSnapshot: `${API_GROUP}/restore-snapshot`,
   /** On a NodePool: replace every node once (any new value). */
   rotateNow: `${API_GROUP}/rotate-now`,
 } as const;
@@ -207,7 +209,7 @@ export interface HostedClusterSpec {
   deletionProtection?: boolean;
 }
 
-export type ClusterPhase = 'Pending' | 'Provisioning' | 'Ready' | 'Upgrading' | 'Degraded' | 'Paused' | 'Deleting' | 'Failed';
+export type ClusterPhase = 'Pending' | 'Provisioning' | 'Ready' | 'Upgrading' | 'Restoring' | 'Degraded' | 'Paused' | 'Deleting' | 'Failed';
 
 export interface VersionRecord {
   version: string;
@@ -226,8 +228,32 @@ export interface SnapshotRecord {
   message?: string;
 }
 
+/** One snapshot on the volume. */
+export interface SnapshotFile {
+  name: string;
+  time: string;
+  sizeBytes?: number;
+}
+
+export type RestoreStep = 'Saving' | 'Checking' | 'Stopping' | 'Writing' | 'Starting';
+
+export interface RestoreRecord {
+  snapshot: string;
+  startedAt: string;
+  completedAt?: string;
+  result: 'Running' | 'Succeeded' | 'Failed';
+  step?: RestoreStep;
+  /** The state before it was not saved by this restore. */
+  withoutSaving?: boolean;
+  message?: string;
+}
+
 export interface EtcdStatus extends Partial<ReplicaStatus> {
   lastSnapshot?: SnapshotRecord;
+  /** The files there are, newest first. */
+  snapshots?: SnapshotFile[];
+  /** The last restore, or the one that runs. */
+  restore?: RestoreRecord;
 }
 
 export interface AddonStatus {

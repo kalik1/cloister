@@ -4,6 +4,7 @@
  * a newer operator adds reads as it is written, not as an error.
  */
 
+import { count } from './format';
 import { BootMedia, Condition, Host, HostedCluster, MachineStatus, NodePool, NodeProvider } from './types';
 
 /** ok: works; warn: needs a look; err: broken; move: something runs; idle: waiting, off, unknown. */
@@ -23,15 +24,25 @@ const CLUSTER: Record<string, PhaseWord> = {
   Provisioning: P('move', 'Being built'),
   Ready: P('ok', 'Ready'),
   Upgrading: P('move', 'Upgrading'),
+  Restoring: P('move', 'Going back to a snapshot'),
   Degraded: P('warn', 'Degraded'),
   Paused: P('idle', 'Paused'),
   Deleting: P('idle', 'Deleting'),
   Failed: P('err', 'Failed'),
 };
 
+/** "a node", "2 nodes": what a cluster that is ready still waits for; null when every wanted node is ready. */
+export function awaitedNodes(c: HostedCluster | null | undefined): string | null {
+  const n = c?.status?.nodes;
+  if (c?.status?.phase !== 'Ready' || c.metadata.deletionTimestamp || !n || n.ready >= n.desired) return null;
+  return n.desired - n.ready === 1 ? 'a node' : count(n.desired - n.ready, 'node');
+}
+
+/** A cluster answers without nodes, but can run nothing: while they come it is ready, and something still moves. */
 export function clusterPhase(c: HostedCluster | null | undefined): PhaseWord {
   if (c?.metadata.deletionTimestamp) return CLUSTER.Deleting;
-  return from(CLUSTER, c?.status?.phase, CLUSTER.Pending);
+  const awaited = awaitedNodes(c);
+  return awaited ? P('move', `Ready, waits for ${awaited}`) : from(CLUSTER, c?.status?.phase, CLUSTER.Pending);
 }
 
 const POOL: Record<string, PhaseWord> = {
@@ -108,6 +119,16 @@ export function providerPhase(p: NodeProvider): PhaseWord {
 
 /** A condition's state as a tone: False is a warning, Unknown is waiting. */
 export const conditionTone = (c: Condition | undefined): Tone => (!c ? 'idle' : c.status === 'True' ? 'ok' : c.status === 'False' ? 'warn' : 'idle');
+
+/** A host on its way to a cluster has not joined yet, and its disk holds a node on purpose: neither is a fault. */
+export function hostConditionTone(h: Host, c: Condition): Tone {
+  if (c.status !== 'False') return conditionTone(c);
+  if (c.type === 'Clean' && h.status?.claimedBy) return 'idle';
+  return hostPhase(h).tone === 'move' ? 'move' : 'warn';
+}
+
+/** A pool that scales or replaces nodes is not ready yet, by its own work. */
+export const poolConditionTone = (p: NodePool, c: Condition): Tone => (c.status === 'False' && poolPhase(p).tone === 'move' ? 'move' : conditionTone(c));
 
 const ORDER: Tone[] = ['idle', 'ok', 'move', 'warn', 'err'];
 /** The worst of several tones (idle when there is none). */

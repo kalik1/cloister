@@ -75,7 +75,7 @@ function PodTable({ pods, uses, label, empty, logs, now }: { pods: Obj[]; uses: 
     },
     { id: 'cpu', header: 'CPUs', cell: p => `${usage(p) ? `${cores(usage(p)!.cpu)} used, ` : ''}${cores(podRequests(p).cpu)} reserved`, minWidth: 720 },
     { id: 'mem', header: 'Memory', cell: p => `${usage(p) ? `${bytes(usage(p)!.memory)} used, ` : ''}${bytes(podRequests(p).memory)} reserved`, minWidth: 720 },
-    { id: 'node', header: 'On', sort: p => p.spec?.nodeName ?? '', cell: p => p.spec?.nodeName ?? '—', minWidth: 900 },
+    { id: 'node', header: 'On', sort: p => p.spec?.nodeName ?? '', cell: p => <span title={p.spec?.nodeName}>{p.spec?.nodeName?.split('.')[0] ?? '—'}</span>, minWidth: 900 },
     {
       id: 'log',
       header: '',
