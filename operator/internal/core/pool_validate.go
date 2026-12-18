@@ -8,6 +8,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation"
 
 	v1 "github.com/kalik1/cloister/operator/api/v1alpha1"
+	"github.com/kalik1/cloister/operator/internal/infra"
 )
 
 // poolName leaves room for the suffixes of Machines, which become host names.
@@ -53,10 +54,36 @@ func ValidatePool(p *v1.NodePool, hc *v1.HostedCluster, provider *v1.NodeProvide
 	if err != nil {
 		return bad("parameters", "%s", err)
 	}
+	if err := checkAllowed(hc, provider, params); err != nil {
+		return bad("parameters", "%s", err)
+	}
 	if a := p.Spec.Autoscaling; a != nil && a.Min == 0 && provider.Spec.Driver == v1.ProviderMetal {
 		return bad("autoscaling.min", "the autoscaler cannot know how big the next physical machine will be: keep at least 1")
 	}
 	return params, nil
+}
+
+// checkAllowed refuses what the pool names of this cluster and its HostedCluster does not allow. The drivers check
+// again when they make a node; here the person who makes the pool is told at once. A network is written back in full.
+func checkAllowed(hc *v1.HostedCluster, provider *v1.NodeProvider, params map[string]any) error {
+	if provider.Spec.Type != v1.ProviderBuiltIn {
+		return nil
+	}
+	switch provider.Spec.Driver {
+	case v1.ProviderVM:
+		if name, _ := params["network"].(string); name != "" {
+			full, err := infra.CheckNetwork(hc, name)
+			if err != nil {
+				return err
+			}
+			params["network"] = full
+		}
+	case v1.ProviderPod:
+		if name, _ := params["runtimeClassName"].(string); name != "" {
+			return infra.CheckRuntimeClass(hc, name)
+		}
+	}
+	return nil
 }
 
 // checkNodeLabels refuses what the kubelet refuses: it would not start, and the node would never come.

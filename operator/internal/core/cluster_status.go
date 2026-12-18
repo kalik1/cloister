@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	v1 "github.com/kalik1/cloister/operator/api/v1alpha1"
+	"github.com/kalik1/cloister/operator/internal/infra"
 )
 
 // maxVersionHistory is how many versions the status remembers.
@@ -55,9 +57,40 @@ func (r *clusterRun) isolationCondition() {
 		r.condition(v1.ConditionIsolated, false, "NoPolicyEngine", "No network plugin that enforces network policies was found: the nodes can reach this cluster's network. Install Calico or Cilium")
 	case r.hc.Spec.Isolation.NetworkPolicies != nil && !*r.hc.Spec.Isolation.NetworkPolicies:
 		r.condition(v1.ConditionIsolated, false, "TurnedOff", "isolation.networkPolicies is off: the nodes can reach this cluster's network")
+	case len(otherNetworks(r.hc, r.pools)) > 0:
+		// The cluster allowed it, so it is no fault. But "isolated" would promise what no policy can keep there.
+		r.condition(v1.ConditionIsolated, false, "OtherNetwork", "Network policies do not hold on the networks this cluster allows its nodes: %s. What these nodes reach is decided by the network itself. %s keeps the other nodes from this cluster's networks",
+			strings.Join(otherNetworks(r.hc, r.pools), ", "), engine)
 	default:
 		r.condition(v1.ConditionIsolated, true, "Enforced", "%s keeps the nodes from this cluster's networks: %s", engine, strings.Join(r.platform().ManagementCIDRs, ", "))
 	}
+}
+
+// otherNetworks are the pools whose nodes are on a network of their own, as "pool x on namespace/name". A pool with
+// a network that is not allowed has no such node, unless it has some from the time when it was.
+func otherNetworks(hc *v1.HostedCluster, pools []v1.NodePool) []string {
+	var out []string
+	for _, p := range pools {
+		if p.Spec.Provider != v1.ProviderVM || p.Spec.Parameters == nil {
+			continue
+		}
+		var params struct {
+			Network string `json:"network"`
+		}
+		if err := json.Unmarshal(p.Spec.Parameters.Raw, &params); err != nil || params.Network == "" {
+			continue
+		}
+		full, err := infra.CheckNetwork(hc, params.Network)
+		if err != nil {
+			if p.Status.Replicas == 0 {
+				continue
+			}
+			full = params.Network
+		}
+		out = append(out, "pool "+p.Name+" on "+full)
+	}
+	slices.Sort(out)
+	return out
 }
 
 func poolLevel(provider string) v1.IsolationLevel {

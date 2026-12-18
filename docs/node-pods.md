@@ -67,6 +67,10 @@ no module to load. The files were asked for their permissions, not written to. T
 - **Number of processes.** Kubernetes has no such limit per pod in its API. Set `podPidsLimit` in the kubelet's
   configuration of the hosts, or a fork bomb in a node can exhaust the host's process IDs. Cloister does not change it.
 - **Kernel-wide tables**: connection tracking, inotify watches, kernel keys.
+- **Images and storage classes.** A pool can name any image and any storage class. The hosts pull the image with
+  their own credentials, so an image that only the hosts may pull, or that is already on a host, can become a node.
+  Kubernetes has no right to use a storage class either: to keep one from a cluster, add a ResourceQuota of your own
+  to its nodes namespace (`<class>.storageclass.storage.k8s.io/requests.storage: "0"`).
 - **The pod's disk.** Without a storage class the node's data is on the host's own disk. Kubernetes measures it now and
   then and ends the pod when it is over the limit; until then a node can write more.
 
@@ -79,7 +83,9 @@ no module to load. The files were asked for their permissions, not written to. T
   when it finds its cgroups read-only. Not tested.
 - Hosts with **AppArmor** instead of SELinux: the default profile denies mounts, so the node does not start. Cloister
   does not turn AppArmor off for it. Not tested.
-- `runtimeClassName` picks another runtime, and every setting above stays. A runtime that does not support user
+- `runtimeClassName` picks another runtime, and every setting above stays. The cluster must allow the class in
+  `isolation.allowedRuntimeClasses`, which only somebody who can make clusters can change: a class can stand for a
+  runtime that holds less, and can bring pods onto hosts kept for something else. A runtime that does not support user
   namespaces is refused by the kubelet; Kata Containers did not say it supports them when this was written, and was not
   tested. If the aim is a kernel of its own, the `vm` provider is the way.
 - The volume's file system must support ID-mapped mounts: ext4, xfs, btrfs do. NFS does not.

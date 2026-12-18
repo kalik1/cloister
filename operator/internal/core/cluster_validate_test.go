@@ -20,6 +20,7 @@ func TestValidateCluster(t *testing.T) {
 		"pods and services the same":      {func(h *v1.HostedCluster) { h.Spec.Networking.ServiceCIDR = "10.244.0.0/16" }, "overlap"},
 		"network too small":               {func(h *v1.HostedCluster) { h.Spec.Networking.PodCIDR = "10.244.0.0/24" }, "/22 or larger"},
 		"opening this cluster's network":  {func(h *v1.HostedCluster) { h.Spec.Isolation.AllowedCIDRs = []string{"10.100.3.0/24"} }, "always blocked"},
+		"a pattern for networks":          {func(h *v1.HostedCluster) { h.Spec.Isolation.AllowedNetworks = []string{"lan/br0", "lan/*"} }, "isolation.allowedNetworks"},
 		"managed flag": {func(h *v1.HostedCluster) {
 			h.Spec.ControlPlane.APIServer.ExtraArgs = []string{"--etcd-servers=http://x"}
 		}, "sets --etcd-servers itself"},

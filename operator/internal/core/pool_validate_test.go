@@ -32,9 +32,31 @@ func TestValidatePool(t *testing.T) {
 		"allowed labels": {v1.ProviderVM, func(p *v1.NodePool, _ *v1.HostedCluster) {
 			p.Spec.Labels = map[string]string{"node.kubernetes.io/x": "", "disk": "fast"}
 		}, ""},
-		"a wrong parameter":    {v1.ProviderVM, func(p *v1.NodePool, _ *v1.HostedCluster) { p.Spec.Parameters = rawJSON(`{"cores":0}`) }, "parameters.cores"},
-		"an unknown parameter": {v1.ProviderVM, func(p *v1.NodePool, _ *v1.HostedCluster) { p.Spec.Parameters = rawJSON(`{"core":2}`) }, "core"},
-		"a name with a dot":    {v1.ProviderVM, func(p *v1.NodePool, _ *v1.HostedCluster) { p.Name = "a.b" }, "metadata.name"},
+		"a wrong parameter":        {v1.ProviderVM, func(p *v1.NodePool, _ *v1.HostedCluster) { p.Spec.Parameters = rawJSON(`{"cores":0}`) }, "parameters.cores"},
+		"an unknown parameter":     {v1.ProviderVM, func(p *v1.NodePool, _ *v1.HostedCluster) { p.Spec.Parameters = rawJSON(`{"core":2}`) }, "core"},
+		"a network nobody allowed": {v1.ProviderVM, func(p *v1.NodePool, _ *v1.HostedCluster) { p.Spec.Parameters = rawJSON(`{"network":"lan/br0"}`) }, "isolation.allowedNetworks"},
+		"another network than the allowed one": {v1.ProviderVM, func(p *v1.NodePool, h *v1.HostedCluster) {
+			p.Spec.Parameters, h.Spec.Isolation.AllowedNetworks = rawJSON(`{"network":"storage/br0"}`), []string{"lan/br0"}
+		}, "storage/br0"},
+		"an allowed network": {v1.ProviderVM, func(p *v1.NodePool, h *v1.HostedCluster) {
+			p.Spec.Parameters, h.Spec.Isolation.AllowedNetworks = rawJSON(`{"network":"lan/br0"}`), []string{"lan/br0"}
+		}, ""},
+		"a network of the nodes' namespace": {v1.ProviderVM, func(p *v1.NodePool, h *v1.HostedCluster) {
+			p.Spec.Parameters, h.Spec.Isolation.AllowedNetworks = rawJSON(`{"network":"br0"}`), []string{"cloister-demo-nodes/br0"}
+		}, ""},
+		"two networks in one name": {v1.ProviderVM, func(p *v1.NodePool, h *v1.HostedCluster) {
+			p.Spec.Parameters, h.Spec.Isolation.AllowedNetworks = rawJSON(`{"network":"lan/br0,storage/br0"}`), []string{"lan/br0"}
+		}, "network"},
+		"moving VMs need a network, so an allowed one": {v1.ProviderVM, func(p *v1.NodePool, _ *v1.HostedCluster) {
+			p.Spec.Parameters = rawJSON(`{"network":"lan/br0","evictionStrategy":"LiveMigrate"}`)
+		}, "isolation.allowedNetworks"},
+		"a runtime class nobody allowed": {v1.ProviderPod, func(p *v1.NodePool, h *v1.HostedCluster) {
+			p.Spec.Parameters, h.Spec.Isolation.AllowSharedKernel = rawJSON(`{"runtimeClassName":"fast"}`), true
+		}, "isolation.allowedRuntimeClasses"},
+		"an allowed runtime class": {v1.ProviderPod, func(p *v1.NodePool, h *v1.HostedCluster) {
+			p.Spec.Parameters, h.Spec.Isolation = rawJSON(`{"runtimeClassName":"fast"}`), v1.IsolationSpec{AllowSharedKernel: true, AllowedRuntimeClasses: []string{"fast"}}
+		}, ""},
+		"a name with a dot": {v1.ProviderVM, func(p *v1.NodePool, _ *v1.HostedCluster) { p.Name = "a.b" }, "metadata.name"},
 	} {
 		p, hc := testPool(c.provider), testCluster()
 		c.change(p, hc)
@@ -45,6 +67,16 @@ func TestValidatePool(t *testing.T) {
 		case c.want != "" && (!isSpecError(err) || !strings.Contains(err.Error(), c.want)):
 			t.Errorf("%s: %v, want it to say %q", name, err, c.want)
 		}
+	}
+}
+
+// The template gets the network's full name: what was checked is what the driver reads.
+func TestNetworkIsWrittenInFull(t *testing.T) {
+	p, hc := testPool(v1.ProviderVM), testCluster()
+	p.Spec.Parameters, hc.Spec.Isolation.AllowedNetworks = rawJSON(`{"network":"br0"}`), []string{"br0"}
+	params, err := ValidatePool(p, hc, testProvider(t, v1.ProviderVM))
+	if err != nil || params["network"] != "cloister-demo-nodes/br0" {
+		t.Errorf("%v %v", params["network"], err)
 	}
 }
 

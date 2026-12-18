@@ -9,6 +9,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation"
 
 	v1 "github.com/kalik1/cloister/operator/api/v1alpha1"
+	"github.com/kalik1/cloister/operator/internal/infra"
 )
 
 // managedFlags of the API server come from the HostedCluster's own fields, or keep clusters apart: extraArgs must
@@ -72,6 +73,12 @@ func validateNetworks(hc *v1.HostedCluster, management []string) error {
 	for _, s := range slices.Concat(hc.Spec.Isolation.BlockedCIDRs, hc.Spec.Isolation.AllowedCIDRs) {
 		if _, err := parseCIDR(s); err != nil {
 			return fmt.Errorf("isolation: %w", err)
+		}
+	}
+	for _, n := range hc.Spec.Isolation.AllowedNetworks {
+		// An entry that cannot be a name would allow nothing, and nobody would know why.
+		if _, err := infra.NetworkName(hc.Name, n); err != nil {
+			return fmt.Errorf("isolation.allowedNetworks: %w", err)
 		}
 	}
 	for _, s := range hc.Spec.Isolation.AllowedCIDRs {
