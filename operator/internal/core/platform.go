@@ -207,6 +207,9 @@ func k4allVersion(ctx context.Context, c client.Client) string {
 	return ""
 }
 
+// loadBalancerMetalLB is how the platform's status names MetalLB.
+const loadBalancerMetalLB = "MetalLB"
+
 // detectLoadBalancer names what gives LoadBalancer Services an address. MetalLB without an address pool gives none.
 func detectLoadBalancer(ctx context.Context, c client.Client) (string, error) {
 	pools, err := listIfServed(ctx, c, gvkIPAddressPool)
@@ -214,7 +217,7 @@ func detectLoadBalancer(ctx context.Context, c client.Client) (string, error) {
 		return "", err
 	}
 	if len(pools) > 0 {
-		return "MetalLB", nil
+		return loadBalancerMetalLB, nil
 	}
 	// Any other provider shows itself by a Service that has an address. MetalLB without a pool never does.
 	svcs := &corev1.ServiceList{}

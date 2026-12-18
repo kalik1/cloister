@@ -101,22 +101,7 @@ const machinesResource = corev1.ResourceName("count/cloistermachines.infrastruct
 
 // applyQuotas caps the nodes namespace by what nodes use, and the control-plane namespace by how many there are.
 func (r *clusterRun) applyQuotas(ctx context.Context) error {
-	q := r.hc.Spec.Isolation.Quota
-	nodes := corev1.ResourceList{}
-	if q.CPU != nil {
-		nodes[corev1.ResourceRequestsCPU] = *q.CPU
-	}
-	if q.Memory != nil {
-		nodes[corev1.ResourceRequestsMemory] = *q.Memory
-	}
-	if q.Storage != nil {
-		nodes[corev1.ResourceRequestsStorage] = *q.Storage
-	}
-	machines := corev1.ResourceList{}
-	if q.Nodes != nil {
-		// A rolling replacement makes the new node first: without room for it the rollout would never move.
-		machines[machinesResource] = *resource.NewQuantity(int64(*q.Nodes)+int64(rolloutRoom(r.pools, *q.Nodes)), resource.DecimalSI)
-	}
+	nodes, machines := quotas(r.hc, r.pools)
 	for ns, hard := range map[string]corev1.ResourceList{r.nodesNS(): nodes, r.cpNS(): machines} {
 		rq := &corev1.ResourceQuota{
 			ObjectMeta: metav1.ObjectMeta{Name: "cloister", Namespace: ns, Labels: clusterLabels(r.hc.Name, "")},
@@ -133,6 +118,29 @@ func (r *clusterRun) applyQuotas(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// quotas are the limits of the nodes namespace and of the control-plane namespace.
+func quotas(hc *v1.HostedCluster, pools []v1.NodePool) (nodes, machines corev1.ResourceList) {
+	q := hc.Spec.Isolation.Quota
+	// Always there, also with the add-on off: the addresses come from a pool that every cluster shares, and nothing
+	// else in this namespace may take one.
+	nodes = corev1.ResourceList{corev1.ResourceServicesLoadBalancers: *resource.NewQuantity(int64(maxLoadBalancers(hc)), resource.DecimalSI)}
+	if q.CPU != nil {
+		nodes[corev1.ResourceRequestsCPU] = *q.CPU
+	}
+	if q.Memory != nil {
+		nodes[corev1.ResourceRequestsMemory] = *q.Memory
+	}
+	if q.Storage != nil {
+		nodes[corev1.ResourceRequestsStorage] = *q.Storage
+	}
+	machines = corev1.ResourceList{}
+	if q.Nodes != nil {
+		// A rolling replacement makes the new node first: without room for it the rollout would never move.
+		machines[machinesResource] = *resource.NewQuantity(int64(*q.Nodes)+int64(rolloutRoom(pools, *q.Nodes)), resource.DecimalSI)
+	}
+	return nodes, machines
 }
 
 // rolloutRoom is how many nodes more than the quota may exist while pools replace their nodes.
