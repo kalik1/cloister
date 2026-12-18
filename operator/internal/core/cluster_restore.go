@@ -287,9 +287,13 @@ func (r *clusterRun) saveBeforeRestore(ctx context.Context, rec *v1.RestoreRecor
 	if err != nil {
 		return false, err
 	}
+	member, err := r.snapshotMember(ctx)
+	if err != nil {
+		return false, err
+	}
 	job := &batchv1.Job{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: r.cpNS(), Labels: clusterLabels(r.hc.Name, roleSnapshot)},
-		Spec:       snapshotJob(r.hc, rel.Etcd, beforeRestore, rec.Snapshot),
+		Spec:       snapshotJob(r.hc, rel.Etcd, member, beforeRestore, rec.Snapshot),
 	}
 	done, err := r.runJob(ctx, job)
 	if err != nil || !done {

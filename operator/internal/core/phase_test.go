@@ -116,7 +116,7 @@ func TestSnapshotDefaults(t *testing.T) {
 	if s := snapshotSpec(hc); s.Keep != 8 || s.Size.String() != "5Gi" || s.Schedule != "0 */6 * * *" || s.Enabled {
 		t.Errorf("%+v", s)
 	}
-	job := snapshotJob(hc, "3.6.8-0", "etcd", "")
+	job := snapshotJob(hc, "3.6.8-0", 0, "etcd", "")
 	var keep string
 	for _, c := range append(job.Template.Spec.InitContainers, job.Template.Spec.Containers...) {
 		for _, e := range c.Env {

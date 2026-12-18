@@ -83,7 +83,11 @@ func (r *clusterRun) applySnapshots(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	job := snapshotJob(r.hc, rel.Etcd, "etcd", "")
+	member, err := r.snapshotMember(ctx)
+	if err != nil {
+		return err
+	}
+	job := snapshotJob(r.hc, rel.Etcd, member, "etcd", "")
 	if s.Enabled {
 		cron := &batchv1.CronJob{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: r.cpNS(), Labels: clusterLabels(r.hc.Name, roleSnapshot)},
@@ -153,8 +157,34 @@ func (r *clusterRun) snapshotNow(ctx context.Context, spec batchv1.JobSpec, ask 
 	return r.Patch(ctx, pvc, client.MergeFrom(old))
 }
 
-// snapshotJob takes one snapshot, named after prefix. protect is a file that the rotation must not remove.
-func snapshotJob(hc *v1.HostedCluster, etcdTag, prefix, protect string) batchv1.JobSpec {
+// snapshotMember is the etcd member that a snapshot is asked of: the first whose pod is ready. etcdctl takes one
+// address for a snapshot, and with a fixed one a member that is down would end every snapshot, and the saving before a
+// restore, while the others serve. The schedule's Job follows: this runs whenever etcd's pods change.
+func (r *clusterRun) snapshotMember(ctx context.Context) (int, error) {
+	pods := &corev1.PodList{}
+	if err := r.List(ctx, pods, client.InNamespace(r.cpNS()), client.MatchingLabels(clusterLabels(r.hc.Name, roleEtcd))); err != nil {
+		return 0, err
+	}
+	ready := map[string]bool{}
+	for _, p := range pods.Items {
+		for _, c := range p.Status.Conditions {
+			if c.Type == corev1.PodReady && c.Status == corev1.ConditionTrue && p.DeletionTimestamp == nil {
+				ready[p.Name] = true
+			}
+		}
+	}
+	for i := range int(r.hc.Spec.Etcd.Replicas) {
+		if ready[fmt.Sprintf("%s-%d", etcdName(r.hc.Name), i)] {
+			return i, nil
+		}
+	}
+	// None answers: the Job will say so.
+	return 0, nil
+}
+
+// snapshotJob takes one snapshot from the given etcd member, named after prefix. protect is a file that the rotation
+// must not remove.
+func snapshotJob(hc *v1.HostedCluster, etcdTag string, member int, prefix, protect string) batchv1.JobSpec {
 	mounts := []corev1.VolumeMount{{Name: "snapshots", MountPath: "/snapshots"}, {Name: "client", MountPath: "/etc/etcd/client", ReadOnly: true}}
 	jobName := corev1.EnvVar{Name: "JOB", ValueFrom: &corev1.EnvVarSource{FieldRef: &corev1.ObjectFieldSelector{APIVersion: "v1", FieldPath: "metadata.labels['batch.kubernetes.io/job-name']"}}}
 	etcd := func(name string, command ...string) corev1.Container {
@@ -172,7 +202,7 @@ func snapshotJob(hc *v1.HostedCluster, etcdTag, prefix, protect string) batchv1.
 				AutomountServiceAccountToken: ptrTo(false), EnableServiceLinks: ptrTo(false),
 				NodeSelector: hc.Spec.ControlPlane.NodeSelector, Tolerations: hc.Spec.ControlPlane.Tolerations,
 				InitContainers: []corev1.Container{
-					etcd("save", "etcdctl", "--endpoints=https://"+etcdEndpoints(hc.Name, 1)[0], "--cacert=/etc/etcd/client/ca.crt",
+					etcd("save", "etcdctl", "--endpoints=https://"+etcdMemberHost(hc.Name, member)+":2379", "--cacert=/etc/etcd/client/ca.crt",
 						"--cert=/etc/etcd/client/tls.crt", "--key=/etc/etcd/client/tls.key", "snapshot", "save", "/snapshots/.partial-$(JOB).db"),
 					etcd("check", "etcdutl", "snapshot", "status", "/snapshots/.partial-$(JOB).db"),
 				},
