@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -15,7 +16,58 @@ import (
 )
 
 // workInside does what needs the hosted API server: add-ons, kubelet certificates, capacity, published Services.
+// hosted_limits.go says how much of a hosted cluster it reads, and for how long.
 func (r *clusterRun) workInside(ctx context.Context) error {
+	if r.clients.resting(r.hc.Name, time.Now()) {
+		// The condition of the round that failed still says why.
+		r.waiting = true
+		return nil
+	}
+	start := time.Now()
+	ctx, cancel := context.WithTimeout(ctx, insideBudget)
+	defer cancel()
+	err := r.inside(ctx)
+	switch {
+	case err == nil:
+		r.clients.fine(r.hc.Name)
+	case overHostedLimit(err) || time.Since(start) > slowAnswer:
+		r.clients.tired(r.hc.Name, time.Now())
+	}
+	var unreachable *unreachableError
+	if errors.As(err, &unreachable) {
+		r.waiting = true
+		r.condition(v1.ConditionAddonsReady, false, unreachable.reason(), "%s", unreachable)
+		return nil
+	}
+	if overHostedLimit(err) {
+		r.condition(v1.ConditionAddonsReady, false, reasonTooLarge, "%s", err)
+	}
+	return err
+}
+
+const reasonTooLarge = "TooLarge"
+
+// unreachableError is the failure of the first question to the hosted API server. It is a state of the cluster, with
+// a condition, and not a fault of the controller.
+type unreachableError struct{ err error }
+
+func (e *unreachableError) Unwrap() error { return e.err }
+
+func (e *unreachableError) reason() string {
+	if overHostedLimit(e.err) {
+		return reasonTooLarge
+	}
+	return "Unreachable"
+}
+
+func (e *unreachableError) Error() string {
+	if overHostedLimit(e.err) {
+		return "The nodes of the cluster cannot be read: " + e.err.Error()
+	}
+	return "The hosted API server does not answer: " + e.err.Error()
+}
+
+func (r *clusterRun) inside(ctx context.Context) error {
 	hosted, err := r.hosted(ctx)
 	if errors.Is(err, errNotYet) {
 		r.waiting = true
@@ -24,17 +76,19 @@ func (r *clusterRun) workInside(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	nodes := &corev1.NodeList{}
-	if err := hosted.List(ctx, nodes); err != nil {
-		r.waiting = true
-		r.condition(v1.ConditionAddonsReady, false, "Unreachable", "The hosted API server does not answer: %s", err)
+	var total corev1.ResourceList
+	var ready int32
+	err = eachPage(ctx, hosted, &corev1.NodeList{}, func(page *corev1.NodeList) error {
+		total, ready = addCapacity(total, page.Items), ready+readyNodes(page.Items)
 		return nil
+	})
+	if err != nil {
+		return &unreachableError{err}
 	}
 	if ready, err := r.joinReady(ctx, hosted); err != nil || !ready {
 		return err
 	}
-	r.hc.Status.Capacity = capacity(nodes.Items)
-	r.hc.Status.Nodes.Ready = readyNodes(nodes.Items)
+	r.hc.Status.Capacity, r.hc.Status.Nodes.Ready = total, ready
 	if err := r.applyAddons(ctx, hosted); err != nil {
 		return fmt.Errorf("add-ons: %w", err)
 	}
@@ -68,14 +122,15 @@ func (r *clusterRun) joinReady(ctx context.Context, hosted client.Client) (bool,
 	return true, nil
 }
 
-// capacity adds up what people ask about: processors, memory and pods.
-func capacity(nodes []corev1.Node) corev1.ResourceList {
+// addCapacity adds a page of nodes to what people ask about: processors, memory and pods. Without nodes there is
+// nothing to show.
+func addCapacity(sum corev1.ResourceList, nodes []corev1.Node) corev1.ResourceList {
 	if len(nodes) == 0 {
-		return nil
+		return sum
 	}
 	out := corev1.ResourceList{}
 	for _, name := range []corev1.ResourceName{corev1.ResourceCPU, corev1.ResourceMemory, corev1.ResourcePods} {
-		total := out[name]
+		total := sum[name]
 		for _, n := range nodes {
 			total.Add(n.Status.Capacity[name])
 		}
@@ -116,11 +171,11 @@ func (r *clusterRun) publishServices(ctx context.Context, hosted client.Client) 
 	var out []leftOut
 	if r.hc.Spec.Addons.LoadBalancer {
 		r.waiting = true // nothing tells when a Service appears in there
-		all := &corev1.ServiceList{}
-		if err := hosted.List(ctx, all); err != nil {
+		all, err := loadBalancerServices(ctx, hosted)
+		if err != nil {
 			return err
 		}
-		chosen, out = choosePublished(r.hc.Name, all.Items, have, maxLoadBalancers(r.hc), r.platform().LoadBalancer)
+		chosen, out = choosePublished(r.hc.Name, all, have, maxLoadBalancers(r.hc), r.platform().LoadBalancer)
 	}
 	// First what goes: the quota counts a twin until it is gone.
 	keep := map[string]bool{}
@@ -162,6 +217,32 @@ func (r *clusterRun) publishServices(ctx context.Context, hosted client.Client) 
 		r.hc.Status.Addons = append(r.hc.Status.Addons, loadBalancerStatus(len(chosen)-len(refused), out, refused))
 	}
 	return nil
+}
+
+// loadBalancerServices are the Services of the hosted cluster that ask for an address, each with only what
+// publishing reads: the rest of a Service (annotations, labels, selector) is its owner's to fill, and is not kept.
+func loadBalancerServices(ctx context.Context, hosted client.Client) ([]corev1.Service, error) {
+	var out []corev1.Service
+	budget := keepBudget{left: maxKeptBytes}
+	err := eachPage(ctx, hosted, &corev1.ServiceList{}, func(page *corev1.ServiceList) error {
+		for i := range page.Items {
+			s := &page.Items[i]
+			if !wantsPublishing(s) {
+				continue
+			}
+			kept := corev1.Service{
+				ObjectMeta: metav1.ObjectMeta{Namespace: s.Namespace, Name: s.Name, UID: s.UID, CreationTimestamp: s.CreationTimestamp, ResourceVersion: s.ResourceVersion},
+				Spec:       corev1.ServiceSpec{Type: s.Spec.Type, Ports: s.Spec.Ports, LoadBalancerSourceRanges: s.Spec.LoadBalancerSourceRanges},
+				Status:     corev1.ServiceStatus{LoadBalancer: s.Status.LoadBalancer},
+			}
+			if err := budget.take(kept.Size(), "LoadBalancer Services"); err != nil {
+				return err
+			}
+			out = append(out, kept)
+		}
+		return nil
+	})
+	return out, err
 }
 
 // wantsPublishing: a LoadBalancer Service that waits for this cluster, and not for a load balancer of its own.

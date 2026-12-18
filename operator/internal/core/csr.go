@@ -21,37 +21,35 @@ const nodeUserPrefix = "system:node:"
 // approveKubeletCertificates answers the kubelets' requests for a serving certificate. Kubernetes leaves them to
 // the installer, because only it knows which addresses a node really has: Cluster API's Machines tell.
 func (r *clusterRun) approveKubeletCertificates(ctx context.Context, hosted client.Client) error {
-	l := &certificatesv1.CertificateSigningRequestList{}
-	if err := hosted.List(ctx, l); err != nil {
-		return err
-	}
 	var machines map[string][]string
-	for i := range l.Items {
-		csr := &l.Items[i]
-		if csr.Spec.SignerName != certificatesv1.KubeletServingSignerName || len(csr.Status.Conditions) > 0 {
-			continue
-		}
-		if machines == nil {
-			var err error
-			if machines, err = r.machineAddresses(ctx); err != nil {
-				return err
+	return eachPage(ctx, hosted, &certificatesv1.CertificateSigningRequestList{}, func(page *certificatesv1.CertificateSigningRequestList) error {
+		for i := range page.Items {
+			csr := &page.Items[i]
+			if csr.Spec.SignerName != certificatesv1.KubeletServingSignerName || len(csr.Status.Conditions) > 0 {
+				continue
+			}
+			if machines == nil {
+				var err error
+				if machines, err = r.machineAddresses(ctx); err != nil {
+					return err
+				}
+			}
+			if err := checkKubeletCSR(csr, machines); err != nil {
+				// Not denied: the Machine's addresses may arrive a moment later.
+				r.waiting = true
+				r.event(corev1.EventTypeWarning, "KubeletCertificateRefused", "Approve", "The certificate request of %s is not approved: %s", csr.Spec.Username, err)
+				continue
+			}
+			csr.Status.Conditions = append(csr.Status.Conditions, certificatesv1.CertificateSigningRequestCondition{
+				Type: certificatesv1.CertificateApproved, Status: corev1.ConditionTrue, Reason: "CloisterMachine",
+				Message: "The names and addresses are those of the Machine",
+			})
+			if err := hosted.SubResource("approval").Update(ctx, csr); err != nil {
+				return fmt.Errorf("approve %s: %w", csr.Name, err)
 			}
 		}
-		if err := checkKubeletCSR(csr, machines); err != nil {
-			// Not denied: the Machine's addresses may arrive a moment later.
-			r.waiting = true
-			r.event(corev1.EventTypeWarning, "KubeletCertificateRefused", "Approve", "The certificate request of %s is not approved: %s", csr.Spec.Username, err)
-			continue
-		}
-		csr.Status.Conditions = append(csr.Status.Conditions, certificatesv1.CertificateSigningRequestCondition{
-			Type: certificatesv1.CertificateApproved, Status: corev1.ConditionTrue, Reason: "CloisterMachine",
-			Message: "The names and addresses are those of the Machine",
-		})
-		if err := hosted.SubResource("approval").Update(ctx, csr); err != nil {
-			return fmt.Errorf("approve %s: %w", csr.Name, err)
-		}
-	}
-	return nil
+		return nil
+	})
 }
 
 // machineAddresses are, for every node name, what the node may call itself.

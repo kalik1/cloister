@@ -134,7 +134,12 @@ resourceNames. None of them can read Secrets of the control-plane namespace.
    cannot lower Pod Security on a control-plane namespace, and cannot run a pod or a virtual machine with a way to the
    host. A controller that is taken over still has every hosted cluster; it does not have this cluster.
    `operator/internal/policytest` runs these policies on a real API server (`KUBEBUILDER_ASSETS`, `helm`).
-8. People: two more policies (`cloister-hostedcluster-spec`, `cloister-object-lifetime`) keep "patch" on a
+8. One hosted cluster cannot starve the controller, which all of them share (`internal/core/hosted_limits.go`). An
+   answer of a hosted API server over 32 MiB is an error; lists are read in pages of 50 and at most 5000 objects of a
+   kind; of a LoadBalancer Service only what publishing needs is kept, 8 MiB in all; one round spends at most two
+   minutes in a hosted cluster; a cluster that hangs or goes over a limit is left alone for 20 seconds, then twice as
+   long each time, up to five minutes. The cluster's condition `AddonsReady` says `TooLarge` and what to remove.
+9. People: two more policies (`cloister-hostedcluster-spec`, `cloister-object-lifetime`) keep "patch" on a
    HostedCluster or NodePool from being worth more: see docs/access.md.
 
 ## k4all
