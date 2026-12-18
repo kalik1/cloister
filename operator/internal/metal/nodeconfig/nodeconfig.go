@@ -24,23 +24,6 @@ const (
 	joinPath    = "/usr/local/bin/cloister-node-join"
 )
 
-// The repositories of the Kubernetes project and of CRI-O, one for each minor version. Their packages are signed,
-// and so is the list of them.
-const repositories = `[kubernetes]
-name=Kubernetes v%[1]s
-baseurl=https://pkgs.k8s.io/core:/stable:/v%[1]s/rpm/
-enabled=1
-gpgcheck=1
-gpgkey=https://pkgs.k8s.io/core:/stable:/v%[1]s/rpm/repodata/repomd.xml.key
-
-[cri-o]
-name=CRI-O v%[1]s
-baseurl=https://download.opensuse.org/repositories/isv:/cri-o:/stable:/v%[1]s/rpm/
-enabled=1
-gpgcheck=1
-gpgkey=https://download.opensuse.org/repositories/isv:/cri-o:/stable:/v%[1]s/rpm/repodata/repomd.xml.key
-`
-
 const installUnit = `[Unit]
 Description=Install Kubernetes (Cloister)
 Wants=network-online.target
@@ -120,8 +103,9 @@ func Render(bootstrap *cloudconfig.Config, o Options) ([]byte, error) {
 	}
 
 	packages := strings.Join([]string{"kubelet-" + v[1], "kubeadm-" + v[1], "cri-o"}, " ")
-	c.AddFile("/etc/yum.repos.d/cloister.repo", 0o644, fmt.Sprintf(repositories, v[2]))
-	c.AddFile(installPath, 0o755, strings.ReplaceAll(installScript, "@PACKAGES@", packages))
+	c.AddFile("/etc/yum.repos.d/cloister.repo", 0o644, repositoryFile(v[2]))
+	c.AddFile(installPath, 0o755, strings.NewReplacer(
+		"@PACKAGES@", packages, "@KEY_DIR@", keyDir, "@KEYS@", fetchKeys(v[2])).Replace(installScript))
 	c.AddFile(joinPath, 0o755, strings.NewReplacer(
 		"@SCRIPT@", cloudconfig.ScriptPath, "@DONE@", cloudconfig.DonePath).Replace(joinScript))
 	c.AddUnit("cloister-install.service", installUnit)

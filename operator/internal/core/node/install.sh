@@ -7,7 +7,32 @@ version="${1:?usage: install.sh vX.Y.Z}"
 plain="${version#v}"
 minor="v${plain%.*}"
 
+# The key that signs the packages of pkgs.k8s.io ("isv:kubernetes OBS Project"). Its fingerprint was compared with
+# https://build.opensuse.org/projects/isv:kubernetes/signing_keys, the service that makes the packages, in 2026-12.
+# The key's end date is extended from time to time and the fingerprint stays. When the project announces a new key,
+# add its fingerprint here: until then every installation fails, on purpose.
+kubernetes_keys=(DE15B14486CD377B9E876E1A234654DA9A296436)
+
 say() { echo "cloister: $*"; }
+
+# pinned_key FILE FINGERPRINT...: tells whether FILE holds package signing keys with these fingerprints and no other
+# key. HTTPS only says which server sent the file. The fingerprint says that it is the key the project publishes, so
+# a package server or a certificate in the wrong hands cannot make this machine trust somebody else's packages.
+pinned_key() {
+  local file="$1" home found fingerprint
+  shift
+  home="$(mktemp -d)"
+  found="$(gpg --homedir "$home" --batch --quiet --with-colons --import-options show-only --import "$file" 2>/dev/null |
+    awk -F: '$1 == "pub" { primary = 1 } $1 == "fpr" && primary { print $10; primary = 0 }')" || true
+  rm -rf "$home"
+  [ -n "$found" ] || return 1
+  for fingerprint in $found; do
+    case " $* " in
+      *" $fingerprint "*) ;;
+      *) return 1 ;;
+    esac
+  done
+}
 
 # retry: a new machine's network, and the package servers, are not always there at the first attempt.
 retry() {
@@ -55,6 +80,11 @@ if ! command -v kubeadm >/dev/null || [ "$(kubeadm version -o short)" != "$versi
   retry apt_get install -y ca-certificates curl gpg
   install -d -m 0755 /etc/apt/keyrings
   retry curl -fsSL --max-time 60 -o /run/cloister-k8s.key "https://pkgs.k8s.io/core:/stable:/$minor/deb/Release.key"
+  if ! pinned_key /run/cloister-k8s.key "${kubernetes_keys[@]}"; then
+    say "the signing key that pkgs.k8s.io sent is not the one the Kubernetes project publishes: nothing is installed"
+    say "if the project announced a new key, update Cloister; if not, somebody may be changing this machine's downloads"
+    exit 1
+  fi
   gpg --batch --yes --dearmor -o /etc/apt/keyrings/kubernetes.gpg /run/cloister-k8s.key
   chmod 0644 /etc/apt/keyrings/kubernetes.gpg
   echo "deb [signed-by=/etc/apt/keyrings/kubernetes.gpg] https://pkgs.k8s.io/core:/stable:/$minor/deb/ /" > /etc/apt/sources.list.d/kubernetes.list

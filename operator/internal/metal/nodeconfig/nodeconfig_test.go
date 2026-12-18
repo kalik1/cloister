@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -54,6 +55,20 @@ func TestRender(t *testing.T) {
 		if !strings.Contains(files[path], want) {
 			t.Errorf("%s: %q is missing", path, want)
 		}
+	}
+	repo, install := files["/etc/yum.repos.d/cloister.repo"], files[installPath]
+	for _, r := range repositories {
+		key := "gpgkey=file://" + keyDir + "/cloister-" + r.id + ".asc\n"
+		fetch := "  fetch_key '" + strings.ReplaceAll(r.keyURL, "%s", "1.36") + "' '" + keyDir + "/cloister-" + r.id + ".asc' " + r.fingerprints[0] + "\n"
+		if !strings.Contains(repo, key) || !strings.Contains(install, fetch) {
+			t.Errorf("%s: the repository must name the key file that the install script checked:\n%s\n%s", r.id, repo, install)
+		}
+	}
+	if strings.Contains(repo, "gpgkey=http") || strings.Contains(repo, "gpgcheck=0") || strings.Count(repo, "gpgcheck=1") != len(repositories) {
+		t.Errorf("a repository takes its key from the server, or checks nothing:\n%s", repo)
+	}
+	if left := regexp.MustCompile(`@[A-Z_]+@`).FindString(install); left != "" {
+		t.Errorf("the install script still has %s", left)
 	}
 	for path, text := range files {
 		if strings.Contains(text, "@") && strings.HasPrefix(path, "/usr/local/bin/") && strings.Contains(text, "@SCRIPT@") {

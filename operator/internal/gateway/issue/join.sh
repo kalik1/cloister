@@ -12,8 +12,49 @@ CA_HASH='@CA_HASH@'
 KUBERNETES_VERSION='@VERSION@'
 KUBERNETES_MINOR='@MINOR@'
 
+# The keys that sign the packages. Their fingerprints were compared with what the projects publish away from their
+# package servers, in 2026-12: https://build.opensuse.org/projects/isv:kubernetes/signing_keys for pkgs.k8s.io, and
+# Docker's installation guide (docs.docker.com, github.com/docker/docs) for download.docker.com, which has one key
+# for .deb and one for .rpm. An end date that is extended keeps the fingerprint. When a project announces a new key,
+# Cloister must learn its fingerprint: until then this script stops, on purpose.
+KUBERNETES_KEYS=(DE15B14486CD377B9E876E1A234654DA9A296436)
+DOCKER_DEB_KEYS=(9DC858229FC7DD38854AE2D88D81803C0EBFCD88)
+DOCKER_RPM_KEYS=(060A61C51B558A7F742B77AAC52FEB6B621E9F35)
+
 say() { printf '\n==> %s\n' "$*"; }
 fail() { printf '\nError: %s\n' "$*" >&2; exit 1; }
+
+# pinned_key FILE FINGERPRINT...: tells whether FILE holds package signing keys with these fingerprints and no other
+# key. HTTPS only says which server sent the file. The fingerprint says that it is the key the project publishes, so
+# a package server or a certificate in the wrong hands cannot make this machine trust somebody else's packages.
+pinned_key() {
+  local file="$1" home found fingerprint
+  shift
+  home="$(mktemp -d)"
+  found="$(gpg --homedir "$home" --batch --quiet --with-colons --import-options show-only --import "$file" 2>/dev/null |
+    awk -F: '$1 == "pub" { primary = 1 } $1 == "fpr" && primary { print $10; primary = 0 }')" || true
+  rm -rf "$home"
+  [ -n "$found" ] || return 1
+  for fingerprint in $found; do
+    case " $* " in
+      *" $fingerprint "*) ;;
+      *) return 1 ;;
+    esac
+  done
+}
+
+# fetch_key URL FILE FINGERPRINT...: downloads a signing key and keeps it as FILE only when it is a pinned one.
+fetch_key() {
+  local url="$1" file="$2"
+  shift 2
+  curl -fsSL --retry 3 -o "$file.new" "$url" || fail "could not download $url"
+  if ! pinned_key "$file.new" "$@"; then
+    rm -f "$file.new"
+    fail "the signing key from $url is not the one its project publishes, so nothing was installed. If the project announced a new key, make a new join script with a newer Cloister. If not, somebody may be changing this machine's downloads."
+  fi
+  mv -f "$file.new" "$file"
+  chmod 0644 "$file"
+}
 
 check_machine() {
   [ "$(id -u)" -eq 0 ] || fail "run this script as root (sudo bash join.sh)"
@@ -63,8 +104,10 @@ install_debian() {
   apt-get update -q
   apt-get install -y -q ca-certificates curl gpg
   install -d -m 0755 /etc/apt/keyrings
-  curl -fsSL "https://download.docker.com/linux/$DOCKER_REPO/gpg" | gpg --dearmor --yes -o /etc/apt/keyrings/cloister-docker.gpg
-  curl -fsSL "https://pkgs.k8s.io/core:/stable:/v$KUBERNETES_MINOR/deb/Release.key" | gpg --dearmor --yes -o /etc/apt/keyrings/cloister-kubernetes.gpg
+  fetch_key "https://download.docker.com/linux/$DOCKER_REPO/gpg" /run/cloister-docker.key "${DOCKER_DEB_KEYS[@]}"
+  fetch_key "https://pkgs.k8s.io/core:/stable:/v$KUBERNETES_MINOR/deb/Release.key" /run/cloister-kubernetes.key "${KUBERNETES_KEYS[@]}"
+  gpg --dearmor --yes -o /etc/apt/keyrings/cloister-docker.gpg /run/cloister-docker.key
+  gpg --dearmor --yes -o /etc/apt/keyrings/cloister-kubernetes.gpg /run/cloister-kubernetes.key
   chmod 0644 /etc/apt/keyrings/cloister-docker.gpg /etc/apt/keyrings/cloister-kubernetes.gpg
   echo "deb [signed-by=/etc/apt/keyrings/cloister-docker.gpg] https://download.docker.com/linux/$DOCKER_REPO $VERSION_CODENAME stable" \
     >/etc/apt/sources.list.d/cloister-docker.list
@@ -78,14 +121,26 @@ install_debian() {
 
 install_redhat() {
   say "Installing containerd, kubelet and kubeadm $KUBERNETES_VERSION"
-  curl -fsSL "https://download.docker.com/linux/$DOCKER_REPO/docker-ce.repo" -o /etc/yum.repos.d/cloister-docker.repo
+  command -v gpg >/dev/null || dnf install -y gnupg2
+  install -d -m 0755 /etc/pki/rpm-gpg
+  fetch_key "https://download.docker.com/linux/$DOCKER_REPO/gpg" /etc/pki/rpm-gpg/cloister-docker.asc "${DOCKER_RPM_KEYS[@]}"
+  fetch_key "https://pkgs.k8s.io/core:/stable:/v$KUBERNETES_MINOR/rpm/repodata/repomd.xml.key" /etc/pki/rpm-gpg/cloister-kubernetes.asc "${KUBERNETES_KEYS[@]}"
+  # Both files are written here, not downloaded: a repository file from the server could name any key, or none.
+  cat >/etc/yum.repos.d/cloister-docker.repo <<REPO
+[cloister-docker]
+name=Docker CE
+baseurl=https://download.docker.com/linux/$DOCKER_REPO/\$releasever/\$basearch/stable
+enabled=1
+gpgcheck=1
+gpgkey=file:///etc/pki/rpm-gpg/cloister-docker.asc
+REPO
   cat >/etc/yum.repos.d/cloister-kubernetes.repo <<REPO
 [cloister-kubernetes]
 name=Kubernetes v$KUBERNETES_MINOR
 baseurl=https://pkgs.k8s.io/core:/stable:/v$KUBERNETES_MINOR/rpm/
 enabled=1
 gpgcheck=1
-gpgkey=https://pkgs.k8s.io/core:/stable:/v$KUBERNETES_MINOR/rpm/repodata/repomd.xml.key
+gpgkey=file:///etc/pki/rpm-gpg/cloister-kubernetes.asc
 REPO
   dnf install -y containerd.io "kubelet-$KUBERNETES_VERSION" "kubeadm-$KUBERNETES_VERSION"
   # An upgrade of the system must not move the node to another Kubernetes version.

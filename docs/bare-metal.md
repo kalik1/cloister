@@ -233,6 +233,11 @@ or when you approved it again before the machine started from the media.
 Fedora CoreOS with SELinux on. The packages `kubelet`, `kubeadm` and `cri-o` come from the projects' own signed
 repositories with `rpm-ostree`: it checks the signatures, labels the files and switches to the new system in one step.
 
+The node does not take the signing keys from the package servers on trust. Cloister knows the fingerprints of the
+keys of the Kubernetes project and of CRI-O, and a node installs nothing when a server sends another key. If a
+project changes its key, new nodes stop with `The signing key from ... is not the one its project publishes` until
+you update Cloister.
+
 Automatic updates of Fedora CoreOS are off: they would restart nodes without draining them. A new node always gets the
 newest system, so you update by replacing the nodes of the pool.
 
