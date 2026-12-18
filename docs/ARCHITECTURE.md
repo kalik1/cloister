@@ -127,6 +127,14 @@ resourceNames. None of them can read Secrets of the control-plane namespace.
    boot server and the internet.
 5. ResourceQuota, LimitRange; the control plane's service account tokens are not mounted.
 6. Condition `Isolated` is True only if a policy engine that enforces was found; otherwise it says what is missing.
+7. The controller itself is held in. Its account has Secrets only through a RoleBinding in the two namespaces of each
+   cluster, and two admission policies of the chart (`cloister-controller-scope`, `cloister-controller-workloads`) see
+   to it that it can bind those roles nowhere else and to nobody else, cannot take over a namespace it did not make,
+   cannot lower Pod Security on a control-plane namespace, and cannot run a pod or a virtual machine with a way to the
+   host. A controller that is taken over still has every hosted cluster; it does not have this cluster.
+   `operator/internal/policytest` runs these policies on a real API server (`KUBEBUILDER_ASSETS`, `helm`).
+8. People: two more policies (`cloister-hostedcluster-spec`, `cloister-object-lifetime`) keep "patch" on a
+   HostedCluster or NodePool from being worth more: see docs/access.md.
 
 ## k4all
 

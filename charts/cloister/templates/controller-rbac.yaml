@@ -1,8 +1,24 @@
-{{- /* What the controllers of internal/core need.
+{{- /* What the controllers of internal/core need, and what holds them in.
 
 cloister-controller holds for the whole cluster: Cloister's own objects, read access to what it watches, and what has
 no namespace. No Secret is in it. cloister-controller-namespace holds the rest, Secrets included. The controller binds
-it to itself in the two namespaces of each hosted cluster, and nowhere else: the policy at the end sees to that. */ -}}
+it to itself in the two namespaces of each hosted cluster.
+
+RBAC alone would let it bind that role anywhere, and so read every Secret. The two admission policies at the end are
+what keeps a controller that goes wrong, or that somebody took over, inside the namespaces of hosted clusters:
+
+- it binds the two roles only to itself, and only in a namespace that carries a hosted cluster's label and name;
+- it cannot take over a namespace that somebody else made, nor lower the Pod Security level of a control-plane
+  namespace below restricted;
+- for the whole cluster it makes only the ClusterRoles and ClusterRoleBindings cloister-<cluster>-admin and -viewer,
+  and Kubernetes lets it put in them only rights it has itself;
+- what it runs has no way to the host: workloads only where Pod Security is restricted, and node pods only in a user
+  namespace, without host paths, host namespaces or privileged containers.
+
+What stays in its reach is every hosted cluster: their keys, their nodes, and what Kamaji, Cluster API and KubeVirt do
+with the objects it gives them in those namespaces. The Role cloister-metal (boot-rbac.yaml) also lets it read and
+create Secrets in Cloister's own namespace. operator/internal/core/policy_env_test.go tries all of this against a
+real API server. */ -}}
 {{- $c := dict "root" . "component" "controller" }}
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -74,7 +90,7 @@ rules:
   - apiGroups: [k4all.magesgate.com]
     resources: [clusterconfigs]
     verbs: [list]
-  # What has no namespace, per hosted cluster. The policy below limits the names.
+  # What has no namespace, per hosted cluster. The first policy at the end limits the names.
   - apiGroups: [""]
     resources: [namespaces]
     verbs: [create, patch, delete]
@@ -230,6 +246,14 @@ rules:
     resources: [leases]
     resourceNames: [cloister-controller]
     verbs: [get, update, patch]
+  {{- with .Values.imagePullSecrets }}
+  # The Jobs of a restore run Cloister's image in the cluster's own namespace. The controller copies these pull
+  # secrets there for the time of the restore, and no other Secret of this namespace can be read.
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.name | quote }}{{ end }}]
+    verbs: [get]
+  {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -246,8 +270,9 @@ subjects:
     name: cloister-controller
     namespace: {{ .Release.Namespace }}
 ---
-# RBAC cannot limit names when something is created, nor choose namespaces by prefix. This can: whatever goes wrong
-# in the controller, it touches no namespace, role or datastore but Cloister's.
+# RBAC cannot limit names when something is created, choose namespaces by prefix, or look at who a binding is for.
+# This can: whatever goes wrong in the controller, it touches no namespace, role or datastore but those of hosted
+# clusters, and it gives the roles that hold Secrets to nobody but itself.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -273,12 +298,86 @@ spec:
     - name: the-controller
       expression: request.userInfo.username == 'system:serviceaccount:{{ .Release.Namespace }}:cloister-controller'
   variables:
+    - name: kind
+      expression: request.kind.kind
+    # A delete has only the old object.
+    - name: target
+      expression: "request.operation == 'DELETE' ? oldObject : object"
+    # The request of an object without a namespace has no such field.
+    - name: namespaced
+      expression: "variables.kind != 'Namespace' && has(request.namespace) && request.namespace != ''"
+    # The hosted cluster that the namespace is of, by its label: the namespace itself, or the one the object is in.
+    - name: cluster
+      expression: >-
+        variables.kind == 'Namespace' ? variables.target.metadata.?labels[?'cloister.magesgate.com/cluster'].orValue('') :
+        variables.namespaced ? namespaceObject.metadata.?labels[?'cloister.magesgate.com/cluster'].orValue('') : ''
     - name: place
-      # The request of an object without a namespace has no such field.
-      expression: "has(request.namespace) && request.namespace != '' && request.kind.kind != 'Namespace' ? request.namespace : request.name"
+      expression: "variables.kind == 'Namespace' ? request.name : variables.namespaced ? request.namespace : ''"
+    - name: controlPlaneNamespace
+      expression: variables.cluster != '' && variables.place == 'cloister-' + variables.cluster
+    - name: nodesNamespace
+      expression: variables.cluster != '' && variables.place == 'cloister-' + variables.cluster + '-nodes'
   validations:
-    - expression: variables.place.startsWith('cloister-') && variables.place != '{{ .Release.Namespace }}'
-      messageExpression: "'The Cloister controller may not change ' + request.kind.kind + ' ' + request.name + ': it is not one of a hosted cluster'"
+    - expression: >-
+        !(variables.kind == 'Namespace' || variables.namespaced) ||
+        ((variables.controlPlaneNamespace || variables.nodesNamespace) && variables.place != '{{ .Release.Namespace }}')
+      messageExpression: >-
+        'The Cloister controller may not change ' + variables.kind + ' ' + request.name + ': the namespace ' +
+        variables.place + ' is not one of a hosted cluster (label cloister.magesgate.com/cluster and the name that goes with it)'
+    # A namespace that somebody else made stays theirs: with the label on it, the controller would work on its
+    # Secrets, and delete it with the cluster.
+    - expression: >-
+        variables.kind != 'Namespace' || request.operation != 'UPDATE' ||
+        oldObject.metadata.?labels[?'cloister.magesgate.com/cluster'].orValue('') == variables.cluster
+      messageExpression: "'The Cloister controller may not take over the namespace ' + request.name + ', which is not of this hosted cluster'"
+    # Pod Security is what holds the pods of a namespace in, whoever makes them. Only the namespace of the nodes may
+    # be less than restricted; the second policy below looks at each pod there.
+    - expression: >-
+        variables.kind != 'Namespace' || request.operation == 'DELETE' ||
+        (variables.controlPlaneNamespace && object.metadata.labels[?'pod-security.kubernetes.io/enforce'].orValue('') == 'restricted') ||
+        (variables.nodesNamespace && object.metadata.labels[?'pod-security.kubernetes.io/enforce'].orValue('') in ['restricted', 'baseline', 'privileged'])
+      messageExpression: >-
+        'The Cloister controller may not give the namespace ' + request.name +
+        ' this Pod Security level: restricted for a control plane; restricted, baseline or privileged for nodes'
+    # For the whole cluster: only what spec.access needs, by name. Kubernetes checks that it holds what it puts in.
+    - expression: >-
+        !(variables.kind in ['ClusterRole', 'ClusterRoleBinding']) || request.name.matches('^cloister-.+-(admin|viewer)$')
+      messageExpression: >-
+        'The Cloister controller may not change ' + variables.kind + ' ' + request.name +
+        ': it makes only cloister-<cluster>-admin and cloister-<cluster>-viewer'
+    - expression: >-
+        variables.kind != 'ClusterRoleBinding' || request.operation == 'DELETE' ||
+        (object.roleRef.kind == 'ClusterRole' && object.roleRef.name == request.name)
+      messageExpression: "'The ClusterRoleBinding ' + request.name + ' may only lead to the ClusterRole of the same name'"
+    # A role with such a label would add its rules to another role, as "admin" or the controller's own.
+    - expression: >-
+        variables.kind != 'ClusterRole' || request.operation == 'DELETE' ||
+        (!has(object.aggregationRule) && !object.metadata.?labels.orValue({}).exists(k, k.contains('aggregate-to')))
+      messageExpression: "'The ClusterRole ' + request.name + ' may not be aggregated into another role'"
+    # The two roles with Secrets: for the controller itself, and nobody else.
+    - expression: >-
+        variables.kind != 'RoleBinding' || request.operation == 'DELETE' || object.roleRef.kind == 'Role' ||
+        (object.roleRef.kind == 'ClusterRole' && object.roleRef.name in ['cloister-controller-namespace', 'cloister-infra-namespace'] &&
+        object.?subjects.orValue([]).size() == 1 && object.subjects[0].kind == 'ServiceAccount' &&
+        object.subjects[0].name == 'cloister-controller' && object.subjects[0].?namespace.orValue('') == '{{ .Release.Namespace }}')
+      messageExpression: >-
+        'The RoleBinding ' + request.name + ' may lead to a Role of its namespace, or give cloister-controller-namespace ' +
+        'or cloister-infra-namespace to the controller alone'
+    # Kamaji reads the Secrets a DataStore names with its own rights, in any namespace, and runs what a DataStore
+    # asks for. The datastore of a cluster has the name of its namespace, and only that one may it name.
+    - expression: >-
+        variables.kind != 'DataStore' || (request.name.startsWith('cloister-') && request.name != '{{ .Release.Namespace }}')
+      messageExpression: "'The Cloister controller may not change the DataStore ' + request.name + ': it is not one of a hosted cluster'"
+    - expression: >-
+        variables.kind != 'DataStore' || request.operation == 'DELETE' ||
+        (!has(object.spec.defragmentation) && !has(object.spec.migration) && [
+        object.spec.?tlsConfig.?certificateAuthority.?certificate, object.spec.?tlsConfig.?certificateAuthority.?privateKey,
+        object.spec.?tlsConfig.?clientCertificate.?certificate, object.spec.?tlsConfig.?clientCertificate.?privateKey,
+        object.spec.?basicAuth.?username, object.spec.?basicAuth.?password
+        ].all(r, r.?secretReference.?namespace.orValue(request.name) == request.name))
+      messageExpression: >-
+        'The DataStore ' + request.name + ' may name Secrets of the namespace ' + request.name +
+        ' only, and may not ask Kamaji for jobs (defragmentation, migration)'
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
@@ -287,4 +386,108 @@ metadata:
   labels: {{- include "cloister.labels" $c | nindent 4 }}
 spec:
   policyName: cloister-controller-scope
+  validationActions: [Deny]
+---
+# What the controller runs. Its two roles let it make pods and things that make pods; without this, one of them with
+# the host's files or processes would be the way out of the namespaces above.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: cloister-controller-workloads
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods, replicationcontrollers]
+      - apiGroups: [apps]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [statefulsets, deployments, daemonsets, replicasets]
+      - apiGroups: [batch]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [jobs, cronjobs]
+      - apiGroups: [kamaji.clastix.io]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [tenantcontrolplanes]
+      - apiGroups: [kubevirt.io]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [virtualmachines, virtualmachineinstances]
+  matchConditions:
+    - name: the-controller
+      expression: request.userInfo.username == 'system:serviceaccount:{{ .Release.Namespace }}:cloister-controller'
+  variables:
+    - name: kind
+      expression: request.kind.kind
+    - name: cluster
+      expression: namespaceObject.metadata.?labels[?'cloister.magesgate.com/cluster'].orValue('')
+    - name: controlPlaneNamespace
+      expression: variables.cluster != '' && request.namespace == 'cloister-' + variables.cluster
+    - name: nodesNamespace
+      expression: variables.cluster != '' && request.namespace == 'cloister-' + variables.cluster + '-nodes'
+    - name: containers
+      expression: >-
+        variables.kind != 'Pod' ? [] :
+        object.spec.containers + object.spec.?initContainers.orValue([]) + object.spec.?ephemeralContainers.orValue([])
+    # Of a virtual machine and of a running instance of one.
+    - name: guest
+      expression: >-
+        variables.kind == 'VirtualMachine' ? object.spec.?template.?spec.orValue({}) :
+        variables.kind == 'VirtualMachineInstance' ? object.?spec.orValue({}) : {}
+    - name: guestAnnotations
+      expression: >-
+        (variables.kind == 'VirtualMachine' ? object.spec.?template.?metadata.?annotations : object.metadata.?annotations).orValue({})
+  validations:
+    # What makes pods on its own (a Deployment, a Job, Kamaji for a control plane) makes them with another account,
+    # which this policy does not see. So it belongs where Pod Security refuses every pod that is not restricted.
+    - expression: >-
+        variables.kind in ['Pod', 'VirtualMachine', 'VirtualMachineInstance'] ||
+        (variables.controlPlaneNamespace && namespaceObject.metadata.labels[?'pod-security.kubernetes.io/enforce'].orValue('') == 'restricted')
+      messageExpression: >-
+        'The Cloister controller may make a ' + variables.kind + ' only in the control-plane namespace of a hosted cluster, ' +
+        'with Pod Security restricted. ' + request.namespace + ' is not one'
+    - expression: >-
+        !(variables.kind in ['Pod', 'VirtualMachine', 'VirtualMachineInstance']) || variables.controlPlaneNamespace || variables.nodesNamespace
+      messageExpression: "'The Cloister controller may make a ' + variables.kind + ' only in the namespaces of a hosted cluster. ' + request.namespace + ' is not one'"
+    # A pod of the controller's own is a node, or nothing it needs. Its root is nobody on the host, and it gets
+    # nothing of the host.
+    - expression: >-
+        variables.kind != 'Pod' || (
+        object.spec.?hostUsers.orValue(true) == false &&
+        !object.spec.?hostNetwork.orValue(false) && !object.spec.?hostPID.orValue(false) && !object.spec.?hostIPC.orValue(false) &&
+        object.spec.?volumes.orValue([]).all(v, !has(v.hostPath)) &&
+        variables.containers.all(c, !c.?securityContext.?privileged.orValue(false) &&
+        c.?ports.orValue([]).all(p, p.?hostPort.orValue(0) == 0)))
+      message: >-
+        The Cloister controller may make a pod only in a user namespace (hostUsers: false), without privileged
+        containers, host paths, host ports, or the host's network, processes or IPC.
+    # A control plane uses the datastore of its own cluster: Kamaji would hand it the keys of any other.
+    - expression: >-
+        variables.kind != 'TenantControlPlane' ||
+        (object.spec.?dataStore.orValue('') == request.namespace && object.spec.?dataStoreOverrides.orValue([]).size() == 0)
+      messageExpression: "'The TenantControlPlane ' + request.name + ' may use the datastore ' + request.namespace + ' only'"
+    # KubeVirt keeps a guest away from the host, except by these.
+    - expression: >-
+        !(variables.kind in ['VirtualMachine', 'VirtualMachineInstance']) || (
+        variables.guest.?volumes.orValue([]).all(v, !has(v.hostDisk)) &&
+        variables.guest.?domain.?devices.?hostDevices.orValue([]).size() == 0 &&
+        variables.guest.?domain.?devices.?gpus.orValue([]).size() == 0 &&
+        !variables.guestAnnotations.exists(k, k.startsWith('hooks.kubevirt.io/')))
+      message: >-
+        The Cloister controller may make a virtual machine only without host disks, host devices, GPUs and hook
+        sidecars.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: cloister-controller-workloads
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+spec:
+  policyName: cloister-controller-workloads
   validationActions: [Deny]
