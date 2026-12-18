@@ -97,10 +97,12 @@ spec:
         authorizer.group('gateway.cloister.magesgate.com').resource('hostedclusters').subresource('adminkubeconfig').name(object.metadata.name).check('create').allowed()
       message: Only an administrator of this hosted cluster can change its settings (create hostedclusters/adminkubeconfig).
       reason: Forbidden
+    # The endpoint is a name or an address of this cluster: one cluster could take the name of another, or the console's.
     - expression: >-
-        (object.spec.?isolation == oldObject.spec.?isolation && object.spec.?controlPlane == oldObject.spec.?controlPlane) ||
+        (object.spec.?isolation == oldObject.spec.?isolation && object.spec.?controlPlane == oldObject.spec.?controlPlane &&
+        object.spec.?endpoint == oldObject.spec.?endpoint) ||
         authorizer.group('cloister.magesgate.com').resource('hostedclusters').check('create').allowed()
-      message: Isolation and the control plane protect the management cluster. Only those who can create hosted clusters can change them.
+      message: Isolation, the control plane and the endpoint protect the management cluster. Only those who can create hosted clusters can change them.
       reason: Forbidden
     # A snapshot only adds a file. Restoring one takes everything back that happened since.
     - expression: >-
@@ -117,4 +119,47 @@ metadata:
   labels: {{- include "cloister.labels" $c | nindent 4 }}
 spec:
   policyName: cloister-hostedcluster-spec
+  validationActions: [Deny]
+---
+# Two fields of the metadata decide whether an object lives. An owner that does not exist makes the garbage collector
+# delete it, with the cluster behind it; a finalizer taken away lets it go before its machines and namespaces are
+# removed, and one added keeps it for ever. "patch" must not be worth "delete".
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: cloister-object-lifetime
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [cloister.magesgate.com]
+        apiVersions: ['*']
+        resources: [hostedclusters, nodepools]
+        operations: [UPDATE]
+  variables:
+    - name: this
+      # A HostedCluster has no namespace, and its request has no such field.
+      expression: >-
+        authorizer.group('cloister.magesgate.com').resource(request.resource.resource)
+        .namespace(has(request.namespace) ? request.namespace : '').name(request.name)
+  validations:
+    - expression: >-
+        object.metadata.?ownerReferences.orValue([]) == oldObject.metadata.?ownerReferences.orValue([]) ||
+        variables.this.check('delete').allowed()
+      messageExpression: "'Only those who can delete this object can change its owners (delete ' + request.resource.resource + ').'"
+      reason: Forbidden
+    - expression: >-
+        object.metadata.?finalizers.orValue([]) == oldObject.metadata.?finalizers.orValue([]) ||
+        variables.this.subresource('finalizers').check('update').allowed()
+      messageExpression: "'Only Cloister and administrators can change the finalizers of this object (update ' + request.resource.resource + '/finalizers).'"
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: cloister-object-lifetime
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+spec:
+  policyName: cloister-object-lifetime
   validationActions: [Deny]

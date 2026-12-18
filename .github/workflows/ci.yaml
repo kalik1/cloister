@@ -52,7 +52,14 @@ jobs:
       - name: Vet
         run: go vet ./...
 
+      # The roles and admission policies of the chart are tested on a real API server (internal/policytest). Without
+      # it those tests skip themselves, so CLOISTER_POLICY_TESTS makes a skip a failure here.
+      - name: An API server for the policy tests
+        run: echo "KUBEBUILDER_ASSETS=$(go run sigs.k8s.io/controller-runtime/tools/setup-envtest@release-0.24 use 1.33.x -p path)" >> "$GITHUB_ENV"
+
       - name: Tests
+        env:
+          CLOISTER_POLICY_TESTS: required
         run: go test -race ./...
 
       - name: govulncheck

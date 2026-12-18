@@ -54,11 +54,25 @@ spec:
 
 ### Who can change a HostedCluster
 
-RBAC cannot protect one field of an object, so the chart adds an admission policy (`cloister-hostedcluster-spec`):
+RBAC cannot protect one field of an object, so the chart adds two admission policies.
+
+`cloister-hostedcluster-spec`:
 
 - only an administrator of the cluster can change its `spec`. An operator can ask for a snapshot, and no more;
 - only an administrator of the cluster can [restore a snapshot](restore.md);
-- only somebody who can make clusters can change `spec.isolation` and `spec.controlPlane`, which protect this cluster.
+- only somebody who can make clusters can change `spec.isolation`, `spec.controlPlane` and `spec.endpoint`. The first
+  two protect this cluster. The endpoint is a name or an address of this cluster: with it, one hosted cluster could
+  take the name of another, or of the console.
+
+`cloister-object-lifetime`, for HostedClusters and NodePools:
+
+- only somebody who can delete the object can change its `metadata.ownerReferences`. Kubernetes deletes an object
+  whose owner does not exist, so this field is worth a delete;
+- only somebody with `update` on `hostedclusters/finalizers` or `nodepools/finalizers` can change
+  `metadata.finalizers`. That is Cloister itself and `cloister-admin`. Without its finalizer a cluster would go before
+  its machines and namespaces are removed.
+
+If you write a role of your own with `patch` or `update` on these objects, it gets no more than this.
 
 ## Who you are inside
 
