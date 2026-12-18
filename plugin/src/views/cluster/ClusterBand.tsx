@@ -20,7 +20,7 @@ import { currentVersion, proposedTarget, upgradeTargets } from '../../model/vers
 import { useGatewayReason } from '../../shell/Gate';
 import { clusterHref, hrefFor, newPoolHref, useNav } from '../../shell/nav';
 import { CopyButton } from '../../ui/Copy';
-import { Action, Band, KV, LinkAction, Mono, RLink, When } from '../../ui/kit';
+import { Action, Address, Band, KV, LinkAction, Mono, RLink, When } from '../../ui/kit';
 import { Glyph } from '../../ui/Mark';
 import { Plan } from '../../ui/Plan';
 import { bandButton, bandPrimaryButton, tabular } from '../../ui/tokens';
@@ -146,7 +146,7 @@ export function ClusterBand({ c, pools }: { c: HostedCluster; pools: NodePool[] 
                   'Address',
                   c.status?.endpoint ? (
                     <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.25 }}>
-                      <Mono>{c.status.endpoint}</Mono> <CopyButton text={c.status.endpoint} what="the address" color={t.bandMuted} />
+                      <Address url={c.status.endpoint} /> <CopyButton text={c.status.endpoint} what="the address" color={t.bandMuted} />
                     </Box>
                   ) : (
                     'Not known yet'
@@ -163,7 +163,7 @@ export function ClusterBand({ c, pools }: { c: HostedCluster; pools: NodePool[] 
                     )}
                   </>,
                 ],
-                ['Nodes', nodes ? `${nodesOf(nodes.ready, nodes.desired)} ready, in ${count(pools.length || c.status?.pools || 0, 'pool')}` : 'None yet'],
+                ['Nodes', nodes && (nodes.desired || nodes.ready) ? `${nodesOf(nodes.ready, nodes.desired)} ready, in ${count(pools.length || c.status?.pools || 0, 'pool')}` : 'None yet'],
                 ['Separated by', plan.level ? <>{LEVEL_WORDS[plan.level]}. {wall}</> : wall],
               ]}
             />

@@ -223,7 +223,8 @@ export function Notice({
       }}
     >
       <Icon icon={icon ?? NOTICE_ICON[tone]} width={18} style={{ color: stateText(tone, t.dark), flex: 'none', marginTop: 1 }} />
-      <Box sx={{ flex: 1, minWidth: 200 }}>
+      {/* Wide enough to read: on a narrow screen the action goes below the words instead of squeezing them. */}
+      <Box sx={{ flex: '1 1 280px', minWidth: 0 }}>
         {title && <Box sx={{ fontWeight: 600 }}>{title}</Box>}
         {children && <Box sx={{ color: t.text, maxWidth: '75ch', '& p': { m: 0, mb: 0.5 } }}>{children}</Box>}
       </Box>
@@ -351,6 +352,18 @@ export function Empty({ icon, title, children, action }: { icon: string; title: 
 /* -------------------------------------------------------- identifiers */
 
 /** A Kubernetes identifier (a cluster, pool, namespace or pod name). */
+/** An address that breaks, when it must, before its port and not inside a number. */
+export function Address({ url }: { url: string }) {
+  const at = url.search(/:\d+$/);
+  return (
+    <Mono>
+      {at > 0 ? url.slice(0, at) : url}
+      {at > 0 && <wbr />}
+      {at > 0 && url.slice(at)}
+    </Mono>
+  );
+}
+
 export function Mono({ children, muted, title }: { children: React.ReactNode; muted?: boolean; title?: string }) {
   const t = useTokens();
   return (

@@ -4,7 +4,7 @@ import { attention } from './attention';
 import { conditionRows } from './conditions';
 import { cond, CONFIG, hostedCluster, machine, nodePool, NOW } from './fixtures';
 import { clusterPhase } from './phase';
-import { askRestore, beforeRestore, cannotSave, restoreLeftItDown, restoreLosses, restoreRefusal, restoreSteps, snapshotWords } from './restore';
+import { askRestore, asSentence, beforeRestore, cannotSave, restoreEndedAt, restoreLeftItDown, restoreLosses, restoreRefusal, restoreSteps, snapshotWords, stoppedByRestore } from './restore';
 import { EtcdStatus, HostedCluster, RestoreRecord, SnapshotFile } from './types';
 import { verdict } from './verdict';
 
@@ -71,6 +71,34 @@ describe('the request', () => {
   ])('%s', (_n, c, want) => expect(restoreRefusal(c)).toBe(want));
 });
 
+describe('a restore that failed', () => {
+  it.each([
+    ['while it saved: the cluster runs as before', 'Saving', 1, false, false, 'Save the present state'],
+    ['at the check of the file: the cluster runs as before', 'Checking', 1, false, false, 'Check the snapshot'],
+    ['after it stopped the cluster', 'Stopping', 0, true, true, 'Stop the API server and etcd'],
+    ['while it wrote: stopped, though etcd may answer', 'Writing', 1, true, true, 'Write it to every etcd member'],
+    ['a second try on a stopped cluster, ended at the check', 'Checking', 0, false, true, 'Check the snapshot'],
+    ['an operator that does not keep the step', undefined, 0, false, true, null],
+  ] as const)('%s', (_n, step, ready, stopped, down, endedAt) => {
+    const r = record({ result: 'Failed', step });
+    const c = cluster({ ready, restore: r });
+    expect([stoppedByRestore(r), restoreLeftItDown(c), restoreEndedAt(r)]).toEqual([stopped, down, endedAt]);
+    // Another restore may always be asked for, and it never asks to give up a state that is saved already.
+    expect([restoreRefusal(c), cannotSave(c)]).toEqual([null, false]);
+  });
+
+  it('a restore that runs or worked did not end at a step', () => {
+    expect([restoreEndedAt(record()), restoreEndedAt(record({ result: 'Succeeded', step: undefined })), stoppedByRestore(record()), stoppedByRestore(undefined)]).toEqual([null, null, false, false]);
+  });
+
+  it.each([
+    ['Writing the snapshot to every etcd member…', 'Writing the snapshot to every etcd member…'],
+    ['Saving the present state', 'Saving the present state.'],
+    ['Done. ', 'Done.'],
+    [undefined, ''],
+  ])('the message %s reads as a sentence', (text, want) => expect(asSentence(text)).toBe(want));
+});
+
 describe('while it runs and after', () => {
   it('shows the step it is at', () => {
     expect(restoreSteps(record()).map(s => s.state)).toEqual(['done', 'done', 'done', 'now', 'todo']);
@@ -88,19 +116,19 @@ describe('while it runs and after', () => {
     const c = hostedCluster('a', {}, { phase: 'Restoring', etcd: { desired: 1, ready: 0, restore: record() }, conditions: [cond('EtcdReady', 'False', 'Stopped, to restore a snapshot', 'Restoring')] });
     expect(clusterPhase(c).tone).toBe('move');
     expect(conditionRows(c, NOW).find(r => r.type === 'EtcdReady')!.tone).toBe('move');
-    expect(verdict([c])).toBe('a is going back to a snapshot.');
+    expect(verdict([c])).toBe('a is restoring a snapshot.');
   });
 
   it.each([
     ['stopped half way', { ready: 0, restore: record({ result: 'Failed', message: 'why', completedAt: ago(1) }) }, 'err', 'a is stopped: a snapshot could not be restored'],
-    ['failed, and it runs as before', { restore: record({ result: 'Failed', message: 'why', completedAt: ago(1) }) }, 'warn', 'A snapshot of a was not restored'],
+    ['failed, and it runs as before', { restore: record({ result: 'Failed', step: 'Checking', message: 'why', completedAt: ago(1) }) }, 'warn', 'A snapshot of a was not restored'],
   ] as [string, Partial<EtcdStatus>, string, string][])('needs attention: %s', (_n, etcd, tone, title) => {
     const found = attention({ now: NOW, clusters: [cluster(etcd)], pools: [], providers: [], hosts: [], media: [], config: CONFIG }).find(a => a.key === 'a/restore')!;
     expect([found.tone, found.title, found.detail]).toEqual([tone, title, 'why']);
   });
 
   it('an old failure is forgotten', () => {
-    const c = cluster({ restore: record({ result: 'Failed', completedAt: ago(60 * 48) }) });
+    const c = cluster({ restore: record({ result: 'Failed', step: 'Checking', completedAt: ago(60 * 48) }) });
     expect(attention({ now: NOW, clusters: [c], pools: [], providers: [], hosts: [], media: [], config: CONFIG }).some(a => a.key === 'a/restore')).toBe(false);
   });
 });

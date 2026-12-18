@@ -13,7 +13,7 @@ import { ClusterRights } from '../../api/permissions';
 import { useClusterEvents } from '../../api/podData';
 import { bytes, dateTime, ms, upperFirst } from '../../model/format';
 import { namespacesOf, titleOf } from '../../model/names';
-import { askRestore, beforeRestore, cannotSave, restoreLeftItDown, restoreLosses, restoreRefusal, restoreRuns, restoreSteps, snapshotWords } from '../../model/restore';
+import { askRestore, asSentence, beforeRestore, cannotSave, restoreEndedAt, restoreLeftItDown, restoreLosses, restoreRefusal, restoreRuns, restoreSteps, snapshotWords, stoppedByRestore } from '../../model/restore';
 import { ANNOTATIONS, HostedCluster, NodePool, SnapshotFile } from '../../model/types';
 import { eventRows } from '../../model/workloads';
 import { previewChange } from '../../ui/ChangeDialog';
@@ -79,8 +79,9 @@ function LastRestore({ c }: { c: HostedCluster }) {
   const what = snapshotWords(r.snapshot, v.now);
   if (r.result === 'Failed')
     return (
-      <Notice tone={restoreLeftItDown(c) ? 'err' : 'warn'} title={restoreLeftItDown(c) ? `${titleOf(c)} is stopped: ${what} could not be written` : `${upperFirst(what)} was not restored`}>
+      <Notice tone={restoreLeftItDown(c) ? 'err' : 'warn'} title={stoppedByRestore(r) ? `${titleOf(c)} is stopped: ${what} could not be written` : `${upperFirst(what)} was not restored`}>
         <p>{r.message}</p>
+        {restoreEndedAt(r) && <p>It ended at the step "{restoreEndedAt(r)}".</p>}
         <When at={r.completedAt} now={v.now} />
       </Notice>
     );
@@ -107,7 +108,7 @@ function LastRestore({ c }: { c: HostedCluster }) {
         ))}
       </Box>
       <Box role="status" sx={{ px: 2, py: 1, fontSize: t.type.small, color: t.muted, borderTop: `1px solid ${t.rule}` }}>
-        {r.message}. Started <When at={r.startedAt} now={v.now} />.
+        {asSentence(r.message)} Started <When at={r.startedAt} now={v.now} />.
       </Box>
     </Panel>
   );

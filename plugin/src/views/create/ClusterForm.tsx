@@ -219,7 +219,7 @@ export function ClusterForm({ value, onChange, problems, pools, existing, withou
         <Check label="Load balancer" help="Services of type LoadBalancer in the hosted cluster get an address here. It works through virtual machine nodes." checked={!!s.addons?.loadBalancer} onChange={x => set('addons.loadBalancer', x || undefined)} reason={platform && !platform.loadBalancer && !s.addons?.loadBalancer ? 'This cluster has no load balancer to take addresses from.' : null} />
         {s.addons?.loadBalancer && (
           <Field id="addons-max-lb" label="Services with an address, at most" field="spec.addons.maxLoadBalancers" problem={bad('addons.maxLoadBalancers')} help="The addresses come from a pool that every hosted cluster shares: the limit keeps one cluster from taking them all. More Services than that wait without an address.">
-            <Stepper id="addons-max-lb" label="Services with an address, at most" value={s.addons.maxLoadBalancers ?? DEFAULT_MAX_LOAD_BALANCERS} onChange={x => set('addons.maxLoadBalancers', x === DEFAULT_MAX_LOAD_BALANCERS ? undefined : x)} min={0} max={1000} />
+            <Stepper id="addons-max-lb" label="Services with an address, at most" value={s.addons.maxLoadBalancers ?? DEFAULT_MAX_LOAD_BALANCERS} onChange={x => set('addons.maxLoadBalancers', x)} min={0} max={1000} />
           </Field>
         )}
         <Check label="Local storage" help="A storage class on the nodes' own disks. The data goes when its node is replaced." checked={!!s.addons?.localStorage} onChange={x => set('addons.localStorage', x || undefined)} />

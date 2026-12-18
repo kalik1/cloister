@@ -25,7 +25,7 @@ const CLUSTER: Record<string, PhaseWord> = {
   Provisioning: P('move', 'Being built'),
   Ready: P('ok', 'Ready'),
   Upgrading: P('move', 'Upgrading'),
-  Restoring: P('move', 'Going back to a snapshot'),
+  Restoring: P('move', 'Restoring a snapshot'),
   Degraded: P('warn', 'Degraded'),
   Paused: P('idle', 'Paused'),
   Deleting: P('idle', 'Deleting'),

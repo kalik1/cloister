@@ -5,7 +5,7 @@ import { attention } from './attention';
 import { clusterProblems } from './clusterSpec';
 import { conditionRows } from './conditions';
 import { cond, CONFIG, host, hostedCluster, nodePool, NOW, PROVIDERS } from './fixtures';
-import { spanWords } from './format';
+import { nodesOf, spanWords } from './format';
 import { approveAgain, byHand } from './hosts';
 import { layers } from './isolation';
 import { hostPhase, releasedFrom } from './phase';
@@ -155,4 +155,13 @@ describe('a time span is rounded as a whole', () => {
     [2 * 3_600_000 - 20_000, '2 hours'],
     [3_600_000 + 59.2 * 60_000, '1 hour 59 minutes'],
   ])('%d ms', (ms, want) => expect(spanWords(ms)).toBe(want));
+});
+
+describe('how many nodes are ready', () => {
+  it.each([
+    [0, 1, '0 of 1 node'],
+    [2, 3, '2 of 3 nodes'],
+    [0, 0, 'no nodes'],
+    [1, 0, '1 of 0 nodes'],
+  ])('%d of %d', (ready, desired, want) => expect(nodesOf(ready, desired)).toBe(want));
 });

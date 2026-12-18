@@ -132,8 +132,8 @@ export function count(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
-/** "1 of 3 nodes", "0 of 1 node": how many of those wanted are ready, written the same everywhere. */
-export const nodesOf = (ready: number, desired: number): string => `${ready} of ${count(desired, 'node')}`;
+/** "1 of 3 nodes", "0 of 1 node": how many of those wanted are ready, written the same everywhere. "no nodes" when none is wanted. */
+export const nodesOf = (ready: number, desired: number): string => (desired === 0 && ready === 0 ? 'no nodes' : `${ready} of ${count(desired, 'node')}`);
 
 /** "a, b and c". */
 export function listWords(items: string[], last = 'and'): string {

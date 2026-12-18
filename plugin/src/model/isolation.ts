@@ -40,6 +40,9 @@ export function clusterLevel(c: HostedCluster, pools: NodePool[], providers: Nod
   return c.status?.isolation ?? weakest(pools.map(p => poolLevel(p, providers)).filter((l): l is IsolationLevel => !!l));
 }
 
+/** The weakest level is the virtual machine, yet not every node is one: say both. */
+const MIXED_KERNELS = 'Some nodes are virtual machines of this cluster: to get out, an attacker must break the hypervisor. The others are machines of their own.';
+
 /** The pools whose nodes do not run here: the network policies of this cluster do not bind them. */
 export function outsidePools(pools: NodePool[], providers: NodeProvider[]): { pools: string[]; all: boolean } {
   const names = pools.filter(p => ['Machine', 'External'].includes(poolLevel(p, providers) ?? '')).map(p => p.metadata.name);
@@ -83,7 +86,7 @@ export function layers(c: HostedCluster, pools: NodePool[], providers: NodeProvi
       text: `${shared.length ? `${shared.length === 1 ? 'Pool' : 'Pools'} ${listWords(shared)}: ` : ''}${LEVEL_MEANING.SharedKernel}`,
       fix: 'For people you do not trust, use virtual machines or physical machines as nodes.',
     });
-  else out.push({ id: 'kernel', tone: 'ok', title: level === 'External' ? 'The nodes are not here' : 'Every node has its own kernel', text: LEVEL_MEANING[level] });
+  else out.push({ id: 'kernel', tone: 'ok', title: level === 'External' ? 'The nodes are not here' : 'Every node has its own kernel', text: level === 'VirtualMachine' && outside.pools.length ? MIXED_KERNELS : LEVEL_MEANING[level] });
 
   out.push({
     id: 'keys',

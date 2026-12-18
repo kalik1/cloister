@@ -13,8 +13,15 @@ export const beforeRestore = (f: SnapshotFile) => f.name.startsWith('before-rest
 
 export const restoreRuns = (c: HostedCluster): boolean => c.status?.etcd?.restore?.result === 'Running';
 
-/** A restore that failed half way: etcd must not start before a snapshot is written to every member. */
-export const restoreLeftItDown = (c: HostedCluster): boolean => c.status?.etcd?.restore?.result === 'Failed' && !c.status.etcd.ready;
+/** A restore that failed after it stopped the cluster: only another restore starts it. A failure before that leaves it as it was. */
+export const stoppedByRestore = (r: RestoreRecord | undefined): boolean => r?.result === 'Failed' && (r.step === 'Stopping' || r.step === 'Writing');
+
+/**
+ * A restore failed and etcd is down: by its own failure, or because it was
+ * a second try on a cluster an earlier one had stopped (that one ends at
+ * Checking). The state from before is saved already, or was given up.
+ */
+export const restoreLeftItDown = (c: HostedCluster): boolean => c.status?.etcd?.restore?.result === 'Failed' && (stoppedByRestore(c.status.etcd.restore) || !c.status.etcd.ready);
 
 /** etcd has no majority: its present state cannot be saved before the restore. */
 export function cannotSave(c: HostedCluster): boolean {
@@ -76,6 +83,12 @@ const STEPS: { id: RestoreStep; title: string; text: string }[] = [
   { id: 'Writing', title: 'Write it to every etcd member', text: 'The API server is away.' },
   { id: 'Starting', title: 'Start again', text: 'The nodes connect; those the old state does not know are replaced.' },
 ];
+
+/** Where a restore that failed ended, in the words of its steps, or null when the operator does not say. */
+export const restoreEndedAt = (r: RestoreRecord): string | null => (r.result === 'Failed' ? STEPS.find(s => s.id === r.step)?.title ?? null : null);
+
+/** The operator's message as a sentence: it may end in "…" or have no full stop. */
+export const asSentence = (text: string | undefined): string => (!text ? '' : /[.…!?]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`);
 
 export function restoreSteps(r: RestoreRecord): RestoreStepRow[] {
   const at = STEPS.findIndex(s => s.id === r.step);

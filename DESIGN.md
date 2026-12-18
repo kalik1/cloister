@@ -80,7 +80,9 @@ commands). Sentence case; no all-caps labels, no eyebrow labels above headings, 
 
 Shape: hairline panels (1px divider), radius 4 on panels and 2 on chips, no shadows,
 no gradients, no grid of identical cards (the clusters list's cards differ by their
-plan; the table is one click away and remembered).
+plan; the table is one click away and remembered). Every field is outlined
+(`ui/FieldTheme.tsx`): Headlamp's own underline fields read as plain text on Cloister's
+panels.
 
 ## 4. Layout
 
@@ -131,7 +133,16 @@ badge). Sibling of Cairn's stones, Hangar's chassis and Cellar's doorway.
 - Kubernetes nouns stay (node, pool, namespace, kubeconfig, etcd), each explained once
   where it first appears. Cluster API and Kamaji are named in Settings and in YAML only.
 - A machine is called by where it is in its life: waiting to start, being made, joining
-  the cluster, ready, being removed.
+  the cluster, starting, ready, being removed. A node that is not ready is "starting"
+  (blue) for its first five minutes, and a fault (amber) only after that.
+- A cluster whose API answers but whose nodes are still coming is "Ready, waits for a
+  node": usable, not finished, not broken. The verdict says "x is ready, and waits for a
+  node", and it needs attention only when the wait gets long.
+- Counts read the same everywhere: "0 of 1 node", "2 of 3 nodes", "no nodes".
+- What is off by choice is not a fault: snapshots that are off, a pool on a network
+  somebody allowed, are said in grey or as a fact, with what they cost.
+- The operator's messages are shown as they are, except words of Cluster API that say
+  nothing to people (`model/plain.ts`); the objects and their YAML are never changed.
 - Isolation is never "secure" or "safe": the panel says what separates, layer by layer,
   and what is missing. "Network policies are written, but nothing enforces them."
   Two facts are never left out: the local network is open to the nodes until somebody
@@ -139,7 +150,12 @@ badge). Sibling of Cairn's stones, Hangar's chassis and Cellar's doorway.
 - Buttons are verbs: "New cluster", "Get a kubeconfig", "Upgrade…", "Take a snapshot
   now", "Pause", "Delete cluster". The task repeats the verb.
 - Errors say what happened and what to do; deleting lists what is lost and asks for the
-  name.
+  name. So does going back to a snapshot: everything changed since then is lost, nodes
+  that joined later are replaced with their disks, the contents of volumes do not come
+  back.
+- What a person cannot change is shown, locked, with the reason and who can: the control
+  plane, the address and the isolation of a cluster belong to those who can create
+  clusters, not to the cluster's own administrator.
 
 ## 8. Principles
 
@@ -152,6 +168,10 @@ badge). Sibling of Cairn's stones, Hangar's chassis and Cellar's doorway.
 5. Every write is previewed (YAML diff) and can be validated with a server-side dry run
    before it is applied.
 6. Motion only for what runs (pulse) and for what a click changed.
+7. A click never seems to do nothing: a request the operator refuses without a trace in
+   the status (a restore) is shown from its Event.
+8. A form offers what will be accepted: a pool is offered only the networks and runtime
+   classes its cluster allows, and says who can allow more.
 
 ## 9. Data access
 
@@ -174,6 +194,10 @@ badge). Sibling of Cairn's stones, Hangar's chassis and Cellar's doorway.
   already, the phase counts only once `status.observedGeneration` reached the change.
 - **A write shows at once** (`api/fresh.ts`): the API server's answer is laid over the
   list until the list holds that version, and that list is read again.
+- **Requests by annotation** (a snapshot now, a restore, replacing nodes) are tasks that
+  end when the record in the status changes (`until: run`); the Backups tab lists the
+  files the operator reports (`status.etcd.snapshots`) and follows a restore step by
+  step (`status.etcd.restore`).
 - **The app-bar badge** lists clusters, pools and hosts once a minute, only where
   Cloister's API is served, and shows only when a person is needed.
 
@@ -191,11 +215,13 @@ plugin/src/
                 discovery, k4all, fresh, apply, tasks, files, derived, fixtureData (tests)
   model/        pure logic with tests: types, names, phase, version, isolation, reach (who
                 reaches whom), conditions, attention, verdict, plan (the drawing), capacity,
-                machines, workloads, snapshots, cron, certificates, upgrade, access, belongs,
-                logs, search, tasks, diff, patch, steps, format, fixtures; and the wizards'
-                (schemaForm, poolSpec, clusterSpec*, hosts, bootmedia)
+                machines, workloads, snapshots, restore, cron, certificates, upgrade, access,
+                belongs, logs, search, tasks, diff, patch, steps, format, plain (the
+                operator's words put plainly), allowed (what a cluster lets its pools
+                choose), fixtures; and the wizards' (schemaForm, poolSpec, clusterSpec*,
+                hosts, bootmedia)
   ui/           tokens, kit, Mark, Plan, DataTable, EventTable, Subtabs, Copy, LogViewer,
-                PodLogs, YamlPanel, ChangeDialog, dialogs, form
+                PodLogs, YamlPanel, ChangeDialog, dialogs, form, FieldTheme
   views/        overview, clusters, cluster (the page and its tabs), activity; create,
                 pools, providers, hosts, settings
   details/      sections on Headlamp's Namespace, Pod and VirtualMachine pages
