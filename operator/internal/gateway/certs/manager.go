@@ -107,7 +107,7 @@ type Manager struct {
 
 	mu        sync.Mutex
 	listeners []dynamiccertificates.Listener
-	// ensuredCA is the CA last checked to be the caBundle, ensuredAt when.
+	// ensuredCA is what was last checked to be the caBundle, ensuredAt when.
 	ensuredCA []byte
 	ensuredAt time.Time
 }
@@ -236,6 +236,8 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		// Somebody deleted the Secret, and the pods go on with what they have.
+		b.PreviousCA = m.CA()
 		_, err = secrets.Create(ctx, &corev1.Secret{
 			ObjectMeta: metav1.ObjectMeta{
 				Name:      m.cfg.SecretName,
@@ -288,6 +290,9 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		if state == Replace {
+			next.PreviousCA = m.servedCA(secret.Data[KeyCACert])
+		}
 		updated := secret.DeepCopy()
 		updated.Data = next.Data()
 		if _, err := secrets.Update(ctx, updated, metav1.UpdateOptions{}); err != nil {
@@ -301,18 +306,40 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 	return m.patch(ctx, b, false)
 }
 
-// patch makes the CA the APIService's caBundle when the CA changed, when the
-// term or the bundle is new, or every CheckInterval. Each time it reads the
-// APIService, and patches only a caBundle that differs.
+// servedCA is the CA whose certificate the pods serve when the Secret is
+// about to get a new one: the one this pod loaded, or else the Secret's, if
+// that is a certificate at all.
+func (m *Manager) servedCA(inSecret []byte) []byte {
+	if ca := m.CA(); ca != nil {
+		return ca
+	}
+	if IsCertificates(inSecret) {
+		return inSecret
+	}
+	return nil
+}
+
+// handover is how long a replaced CA stays in the caBundle. Every pod reads
+// the Secret each SyncInterval; one whose read failed a few times is still
+// in. It is kept short because the old CA is trusted for as long. To end
+// that trust at once, stop the gateway's pods, delete the Secret and start
+// them: a pod that serves nothing yet keeps no old CA.
+func (m *Manager) handover() time.Duration { return 5 * m.cfg.SyncInterval }
+
+// patch makes the CA (and, for the handover, the CA it replaced) the
+// APIService's caBundle when that changed, when the term or the bundle is
+// new, or every CheckInterval. Each time it reads the APIService, and
+// patches only a caBundle that differs.
 func (m *Manager) patch(ctx context.Context, b *Bundle, force bool) error {
 	now := m.cfg.Clock.Now()
+	wanted := b.CABundle(now, m.handover())
 	m.mu.Lock()
-	due := force || !bytes.Equal(m.ensuredCA, b.CACert) || now.Sub(m.ensuredAt) >= m.cfg.CheckInterval
+	due := force || !bytes.Equal(m.ensuredCA, wanted) || now.Sub(m.ensuredAt) >= m.cfg.CheckInterval
 	m.mu.Unlock()
 	if !due {
 		return nil
 	}
-	changed, err := m.cfg.APIService.EnsureCABundle(ctx, b.CACert)
+	changed, err := m.cfg.APIService.EnsureCABundle(ctx, wanted)
 	if err != nil {
 		if apierrors.IsNotFound(err) {
 			return fmt.Errorf("setting the APIService's caBundle: the APIService does not exist (yet): %w", err)
@@ -323,16 +350,20 @@ func (m *Manager) patch(ctx context.Context, b *Bundle, force bool) error {
 		klog.InfoS("Set the gateway's CA as the APIService's caBundle", "secret", m.Name())
 	}
 	m.mu.Lock()
-	m.ensuredCA, m.ensuredAt = bytes.Clone(b.CACert), now
+	m.ensuredCA, m.ensuredAt = bytes.Clone(wanted), now
 	m.mu.Unlock()
 	return nil
 }
 
 func (m *Manager) ensured() bool {
 	b := m.current.Load()
+	if b == nil {
+		return false
+	}
+	wanted := b.CABundle(m.cfg.Clock.Now(), m.handover())
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return b != nil && bytes.Equal(m.ensuredCA, b.CACert)
+	return bytes.Equal(m.ensuredCA, wanted)
 }
 
 // load makes b the served bundle, and tells the listeners when it changed.

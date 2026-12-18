@@ -22,6 +22,11 @@ import (
 // with credentials that changed, or with a cluster that was deleted.
 const recheckAfter = 10 * time.Second
 
+// recheckSoon is how long the Secret is left alone after an answer that may mean that the keys changed. Whoever can
+// make a hosted cluster answer so, with a pod or an API of their own, must not make the gateway read the management
+// cluster with every call.
+const recheckSoon = time.Second
+
 // Connector keeps one connection for each hosted cluster in use. It reads Secrets when they are needed, by name:
 // watching them would take the right to list them.
 type Connector struct {
@@ -124,6 +129,18 @@ func (c *Connector) Invalidate(conn *Connection) {
 	defer e.mu.Unlock()
 	if e.conn == conn {
 		c.forget(conn.Cluster, e)
+	}
+}
+
+// Recheck has the cluster and its Secret read again by the first call after recheckSoon, instead of after
+// recheckAfter. The connection stays if they are the same: this is for an answer that may or may not mean that the
+// keys changed.
+func (c *Connector) Recheck(conn *Connection) {
+	e := c.entry(conn.Cluster)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if due := c.now().Add(recheckSoon - recheckAfter); e.conn == conn && e.checked.After(due) {
+		e.checked = due
 	}
 }
 

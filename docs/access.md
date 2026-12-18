@@ -206,6 +206,8 @@ nothing.
 | `the control plane of demo is not ready yet` | Wait, and look at the cluster's conditions. |
 | `the Role cloister-gateway of that namespace is missing` | The controller gives the gateway its rights in each cluster. Check that `cloister-controller` runs. |
 | `the API server of demo does not answer` | See the pods of the namespace `cloister-demo`. |
+| `demo answered that the call is not signed in (401)` | Try again in a moment: the cluster's keys may have just changed. If it goes on, a node or an added API of that cluster refuses its API server: see their logs. |
+| `demo answered with a redirect to another server` | The gateway follows no redirect that leaves the hosted cluster. Open that address yourself, if you trust it. |
 | `you have 300 watches and sessions open` | Close some console windows. |
 
 While the gateway's APIService exists and no gateway runs, Kubernetes cannot finish deleting any namespace. `helm

@@ -186,9 +186,16 @@ func TestAnswers(t *testing.T) {
 	if got := e.as(t, "ada", "GET", demoProxy+"/redirect/away", ""); got.status != 503 || got.header.Get("Location") != "" {
 		t.Errorf("a redirect away: %d %s", got.status, got.header.Get("Location"))
 	}
+	const behind = demoProxy + "/api/v1/namespaces/a/services/s/proxy"
+	if got := e.as(t, "ada", "GET", behind+"/shop/cart", ""); got.status != 302 || got.header.Get("Location") != behind+"/login?next=cart" {
+		t.Errorf("a redirect to a page beside: %d %s", got.status, got.header.Get("Location"))
+	}
+	if got := e.as(t, "ada", "GET", behind+"/out", ""); got.status != 302 || got.header.Get("Location") != demoProxy+"/version" {
+		t.Errorf("a redirect above the hosted cluster: %d %s", got.status, got.header.Get("Location"))
+	}
 	// A 401 would sign the person out of the console.
-	if got := e.as(t, "ada", "GET", demoProxy+"/unauthorized", ""); got.status != 503 {
-		t.Errorf("unauthorized: %d", got.status)
+	if got := e.as(t, "ada", "GET", demoProxy+"/unauthorized", ""); got.status != 503 || got.header.Get("Www-Authenticate") != "" {
+		t.Errorf("unauthorized: %d %v", got.status, got.header)
 	}
 	if got := e.as(t, "ada", "GET", base+"/hostedclusters/gone/proxy/version", ""); got.status != 404 {
 		t.Errorf("a cluster that does not exist: %d", got.status)

@@ -11,6 +11,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"io"
 	"log/slog"
 	"math/big"
@@ -174,6 +175,10 @@ type hostedAPI struct {
 
 	mu    sync.Mutex
 	calls []seen
+	// broken: nothing connects, as when no control plane pod runs.
+	broken bool
+	// grants counts the RBAC that the gateway applied: it does so once for each connection it makes.
+	grants int
 	// events are sent to a watch, one by one.
 	events chan string
 }
@@ -204,11 +209,13 @@ func (h *hostedAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		body, _ = io.ReadAll(r.Body)
 	}
 	call := seen{Method: r.Method, Path: r.URL.Path, Query: r.URL.RawQuery, Proto: r.Proto, Body: string(body), Header: r.Header.Clone()}
-	if !strings.HasPrefix(r.URL.Path, "/apis/rbac.authorization.k8s.io/") {
-		h.mu.Lock()
+	h.mu.Lock()
+	if strings.HasPrefix(r.URL.Path, "/apis/rbac.authorization.k8s.io/") {
+		h.grants++
+	} else {
 		h.calls = append(h.calls, call)
-		h.mu.Unlock()
 	}
+	h.mu.Unlock()
 	switch {
 	case strings.HasSuffix(r.URL.Path, "/exec") && strings.EqualFold(r.Header.Get("Upgrade"), "websocket"):
 		h.echoWebSocket(w, r)
@@ -226,8 +233,16 @@ func (h *hostedAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-	case r.URL.Path == "/unauthorized":
-		w.WriteHeader(http.StatusUnauthorized)
+	case r.URL.Path == "/unauthorized", strings.HasSuffix(r.URL.Path, "/log"):
+		// As the API server answers for itself, and for a kubelet that refused it.
+		writeObject(w, http.StatusUnauthorized, &metav1.Status{Status: metav1.StatusFailure, Code: http.StatusUnauthorized, Reason: metav1.StatusReasonUnauthorized, Message: "Unauthorized"})
+	case strings.HasSuffix(r.URL.Path, "/proxy/shop/cart"):
+		// The API server leaves such a Location of an application as it is.
+		w.Header().Set("Location", "../login?next=cart")
+		w.WriteHeader(http.StatusFound)
+	case strings.HasSuffix(r.URL.Path, "/proxy/out"):
+		w.Header().Set("Location", "../../../../../../../../../../../../version")
+		w.WriteHeader(http.StatusFound)
 	case r.URL.Path == "/redirect/here":
 		w.Header().Set("Location", "/api/v1/nodes?limit=1")
 		w.WriteHeader(http.StatusMovedPermanently)
@@ -292,6 +307,27 @@ func (h *hostedAPI) count() int {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return len(h.calls)
+}
+
+// fail makes the hosted API server drop its connections and take no new one, or work again.
+func (h *hostedAPI) fail(broken bool) {
+	h.mu.Lock()
+	h.broken = broken
+	h.mu.Unlock()
+	h.CloseClientConnections()
+}
+
+func (h *hostedAPI) isBroken() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.broken
+}
+
+// connections is how many connections the gateway has made so far, counted by the RBAC it applied.
+func (h *hostedAPI) connections() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.grants
 }
 
 // adminSecret is what Kamaji makes.
@@ -400,6 +436,9 @@ func start(t *testing.T) *env {
 	dial := func(ctx context.Context, network, address string) (net.Conn, error) {
 		if address != "demo-cp.cloister-demo.svc:6443" {
 			t.Errorf("the gateway connects to %s", address)
+		}
+		if e.hosted.isBroken() {
+			return nil, &net.OpError{Op: "dial", Net: network, Err: errors.New("connection refused")}
 		}
 		return (&net.Dialer{}).DialContext(ctx, network, e.hosted.Listener.Addr().String())
 	}

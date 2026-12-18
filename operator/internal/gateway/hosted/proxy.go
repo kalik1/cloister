@@ -2,16 +2,12 @@ package hosted
 
 import (
 	"errors"
-	"fmt"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
-	"strings"
 
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apiserver/pkg/audit"
 	"k8s.io/apiserver/pkg/authentication/user"
-	"k8s.io/klog/v2"
 
 	"github.com/kalik1/cloister/operator/internal/gateway/api"
 )
@@ -24,6 +20,12 @@ func Forward(w http.ResponseWriter, r *http.Request, f Forwarding) {
 	if upgrade {
 		transport = f.Conn.sessions
 	}
+	// A copy of the request: its body is watched, to tell a caller that stops sending from a server that fails.
+	body := &callerBody{ReadCloser: r.Body}
+	r = r.WithContext(r.Context())
+	r.Body = body
+	// answered: the hosted API server sent an answer that the gateway accepted.
+	answered := false
 	proxy := &httputil.ReverseProxy{
 		Transport: transport,
 		// Every write is sent on at once: a watch's events are small and far apart.
@@ -40,17 +42,17 @@ func Forward(w http.ResponseWriter, r *http.Request, f Forwarding) {
 				p.Out.Header.Set("Audit-Id", id)
 			}
 		},
-		ModifyResponse: func(resp *http.Response) error { return f.checkAnswer(resp) },
+		ModifyResponse: func(resp *http.Response) error {
+			err := f.checkAnswer(resp)
+			answered = err == nil
+			return err
+		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			if r.Context().Err() != nil {
 				// The caller went away: nobody reads an answer.
 				return
 			}
-			if !errors.Is(err, errRedirect) {
-				f.Connections.Invalidate(f.Conn)
-			}
-			klog.ErrorS(err, "Forwarding to a hosted API server", "cluster", f.Conn.Cluster)
-			f.Fail(w, apierrors.NewServiceUnavailable(describe(f.Conn.Cluster, err)))
+			f.failed(w, err, body.failure(), answered)
 		},
 	}
 	defer func() {
@@ -78,19 +80,9 @@ type Forwarding struct {
 }
 
 var (
-	errUnauthorized = errors.New("the hosted API server did not accept the gateway's certificate")
+	errUnauthorized = errors.New("the hosted cluster answered 401")
 	errRedirect     = errors.New("the hosted cluster answered with a redirect to another server")
 )
-
-func describe(cluster string, err error) string {
-	switch {
-	case errors.Is(err, errUnauthorized):
-		return fmt.Sprintf("the API server of %s did not accept the gateway's certificate: its keys may have just changed. Try again", cluster)
-	case errors.Is(err, errRedirect):
-		return fmt.Sprintf("%s answered with a redirect to another server, which the gateway does not follow", cluster)
-	}
-	return fmt.Sprintf("the API server of %s does not answer: check that its control plane runs", cluster)
-}
 
 // checkAnswer looks at an answer before it goes to the caller.
 func (f Forwarding) checkAnswer(resp *http.Response) error {
@@ -109,15 +101,14 @@ func (f Forwarding) checkAnswer(resp *http.Response) error {
 		resp.StatusCode, resp.Status = http.StatusForbidden, "403 Forbidden"
 	}
 	if location := resp.Header.Get("Location"); location != "" {
-		u, err := url.Parse(location)
-		if err != nil || u.Host != "" || u.Scheme != "" || !strings.HasPrefix(u.Path, "/") {
-			if resp.StatusCode >= 300 && resp.StatusCode < 400 {
-				return errRedirect
-			}
+		led, ok := leadBack(f.Base, f.Target.Path, location)
+		switch {
+		case ok:
+			resp.Header.Set("Location", led)
+		case resp.StatusCode >= 300 && resp.StatusCode < 400:
+			return errRedirect
+		default:
 			resp.Header.Del("Location")
-		} else {
-			u.Path, u.RawPath = f.Base+u.Path, ""
-			resp.Header.Set("Location", u.String())
 		}
 	}
 	cleanAnswer(resp.Header)

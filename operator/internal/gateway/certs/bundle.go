@@ -6,9 +6,15 @@
 // renews the serving certificate 30 days before it expires, repairs a Secret
 // that is not usable, and keeps the APIService's caBundle on the CA. Every
 // pod serves the Secret's certificate, and reloads it when it changes.
+//
+// A new CA does not reach every pod at the same moment: each reads the
+// Secret on its own. So the Secret also keeps the CA it replaced, and for a
+// while the caBundle holds both: the API server trusts a pod whichever of
+// the two certificates it serves.
 package certs
 
 import (
+	"bytes"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -32,6 +38,9 @@ const (
 	KeyCAKey  = "ca.key"
 	KeyCert   = corev1.TLSCertKey
 	KeyKey    = corev1.TLSPrivateKeyKey
+	// KeyPreviousCA is the CA that the present one replaced. Only a
+	// replaced CA has it.
+	KeyPreviousCA = "ca-previous.crt"
 )
 
 // Validity and renewal.
@@ -53,6 +62,9 @@ type Bundle struct {
 	CAKey  []byte
 	Cert   []byte
 	Key    []byte
+	// PreviousCA is the CA certificate that this bundle's CA replaced, or
+	// nil. Its key is gone: it can sign nothing new.
+	PreviousCA []byte
 
 	ca    *x509.Certificate
 	caKey crypto.Signer
@@ -125,7 +137,8 @@ func Generate(now time.Time, dnsNames []string) (*Bundle, error) {
 }
 
 // Renewed returns a copy of b with a new serving certificate for dnsNames,
-// signed by b's CA. It never outlives the CA.
+// signed by b's CA. It never outlives the CA. The CA that b's replaced is
+// not copied: its time is long over when a serving certificate is renewed.
 func (b *Bundle) Renewed(now time.Time, dnsNames []string) (*Bundle, error) {
 	if b.ca == nil || b.caKey == nil {
 		return nil, errors.New("the bundle has no CA")
@@ -198,12 +211,49 @@ func Parse(data map[string][]byte) (*Bundle, error) {
 		return nil, fmt.Errorf("the serving certificate: %w", err)
 	}
 	b.leaf = pair.Leaf
+	// What is not a certificate is left out: it would only make the
+	// APIService refuse the whole caBundle.
+	if previous := data[KeyPreviousCA]; IsCertificates(previous) {
+		b.PreviousCA = previous
+	}
 	return b, nil
+}
+
+// IsCertificates reports whether p is one or more certificates in PEM, and
+// nothing else.
+func IsCertificates(p []byte) bool {
+	found := false
+	for len(bytes.TrimSpace(p)) > 0 {
+		var block *pem.Block
+		if block, p = pem.Decode(p); block == nil || block.Type != "CERTIFICATE" {
+			return false
+		}
+		if _, err := x509.ParseCertificate(block.Bytes); err != nil {
+			return false
+		}
+		found = true
+	}
+	return found
 }
 
 // Data returns the bundle as a Secret's data.
 func (b *Bundle) Data() map[string][]byte {
-	return map[string][]byte{KeyCACert: b.CACert, KeyCAKey: b.CAKey, KeyCert: b.Cert, KeyKey: b.Key}
+	data := map[string][]byte{KeyCACert: b.CACert, KeyCAKey: b.CAKey, KeyCert: b.Cert, KeyKey: b.Key}
+	if len(b.PreviousCA) > 0 {
+		data[KeyPreviousCA] = b.PreviousCA
+	}
+	return data
+}
+
+// CABundle returns what the API server must trust at now: the CA, and for
+// handover after the CA was made also the one it replaced. Pods that have
+// not read the new Secret yet still serve a certificate of the old CA.
+func (b *Bundle) CABundle(now time.Time, handover time.Duration) []byte {
+	made := b.ca.NotBefore.Add(backdate)
+	if len(b.PreviousCA) == 0 || bytes.Equal(b.PreviousCA, b.CACert) || !now.Before(made.Add(handover)) {
+		return b.CACert
+	}
+	return slices.Concat(b.CACert, b.PreviousCA)
 }
 
 // NotAfter returns the end of the serving certificate.
