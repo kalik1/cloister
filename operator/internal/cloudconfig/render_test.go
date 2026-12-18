@@ -10,10 +10,19 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"go.yaml.in/yaml/v3"
 )
 
 // runScript runs a rendered script for real. The files it writes belong to whoever runs the test.
 func runScript(t *testing.T, c *Config) (string, error) {
+	t.Helper()
+	return runStubbed(t, c, "")
+}
+
+// runStubbed is runScript with shell functions defined first, which stand in for programs: a test must not make
+// users on the machine it runs on.
+func runStubbed(t *testing.T, c *Config, stubs string) (string, error) {
 	t.Helper()
 	owner := fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid())
 	for i := range c.Files {
@@ -29,7 +38,7 @@ func runScript(t *testing.T, c *Config) (string, error) {
 		t.Fatalf("the script has a syntax error: %v\n%s", err, out)
 	}
 	path := filepath.Join(t.TempDir(), "script")
-	if err := os.WriteFile(path, script, 0o600); err != nil {
+	if err := os.WriteFile(path, append([]byte(stubs+"\n"), script...), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	out, err := exec.Command("bash", path).CombinedOutput()
@@ -89,6 +98,28 @@ func TestScriptReplacesAndAppends(t *testing.T) {
 	}
 }
 
+// A key must not be readable by others for a moment, also in a file that an append makes. chown runs between the
+// write and the chmod, so it sees the mode the file was born with.
+func TestFilesAreBornPrivate(t *testing.T) {
+	for name, appends := range map[string]bool{"replace": false, "append": true} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			seen := filepath.Join(dir, "seen")
+			stub := `chown() { stat -c %a -- "${@: -1}" >> ` + quote(seen) + `; }`
+			f := File{Path: filepath.Join(dir, "sub", "key"), Content: []byte("secret\n"), Mode: 0o600, Append: appends}
+			if out, err := runStubbed(t, &Config{Files: []File{f}}, stub); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			if got, _ := os.ReadFile(seen); string(got) != "600\n" {
+				t.Errorf("before its mode was set the file had the mode %q", got)
+			}
+			if got, err := os.ReadFile(f.Path); err != nil || string(got) != "secret\n" {
+				t.Errorf("content %q %v", got, err)
+			}
+		})
+	}
+}
+
 func TestScriptCommands(t *testing.T) {
 	out, err := runScript(t, &Config{
 		BootCommands: []Command{{Shell: "X='a b'"}},
@@ -139,6 +170,92 @@ func TestScriptUsers(t *testing.T) {
 	}
 	if out, err := exec.Command("bash", "-n", "-c", string(s)).CombinedOutput(); err != nil {
 		t.Errorf("syntax: %v %s", err, out)
+	}
+}
+
+// userStubs record what the script does to accounts, in the order it does it. No account exists before.
+func userStubs(log string, usermodStatus int) string {
+	return fmt.Sprintf(`id() { return 1; }
+useradd() { echo "useradd $*" >> %[1]s; }
+usermod() { echo "usermod $*" >> %[1]s; return %[2]d; }`, quote(log), usermodStatus)
+}
+
+// A password hash alone must not open an account that the bootstrap data keeps locked or calls inactive.
+func TestScriptClosesAccounts(t *testing.T) {
+	for name, tc := range map[string]struct {
+		user User
+		want string
+	}{
+		"a hash, locked":   {User{Name: "u", PasswordHash: "$6$h", LockPassword: true}, "useradd --create-home --password $6$h u\nusermod --lock u\n"},
+		"a hash, open":     {User{Name: "u", PasswordHash: "$6$h"}, "useradd --create-home --password $6$h u\n"},
+		"no hash, locked":  {User{Name: "u", LockPassword: true}, "useradd --create-home u\nusermod --lock u\n"},
+		"inactive":         {User{Name: "u", PasswordHash: "$6$h", LockPassword: true, ExpireDate: AlreadyExpired}, "useradd --create-home --password $6$h u\nusermod --lock --expiredate 1970-01-02 u\n"},
+		"open until a day": {User{Name: "u", PasswordHash: "$6$h", ExpireDate: "2030-12-31"}, "useradd --create-home --password $6$h u\nusermod --expiredate 2030-12-31 u\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			log := filepath.Join(t.TempDir(), "log")
+			if out, err := runStubbed(t, &Config{Users: []User{tc.user}}, userStubs(log, 0)); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			if got, _ := os.ReadFile(log); string(got) != tc.want {
+				t.Errorf("got\n%s", got)
+			}
+		})
+	}
+	t.Run("a lock that fails stops the node", func(t *testing.T) {
+		log := filepath.Join(t.TempDir(), "log")
+		c := &Config{Users: []User{{Name: "u", PasswordHash: "$6$h", LockPassword: true}}, RunCommands: []Command{{Shell: "echo too-far"}}}
+		out, err := runStubbed(t, c, userStubs(log, 1))
+		if err == nil || strings.Contains(out, "too-far") || !strings.Contains(out, "cannot close the account u") {
+			t.Errorf("%v\n%s", err, out)
+		}
+	})
+}
+
+// cloud-init gets every user with the lock said in words, and an inactive one as an account that has ended.
+func TestUserDataClosesAccounts(t *testing.T) {
+	c, err := Parse([]byte(`#cloud-config
+users:
+  - {name: locked, passwd: $6$a}
+  - {name: locked-too, passwd: $6$b, lock_passwd: true}
+  - {name: open, passwd: $6$c, lock_passwd: false}
+  - {name: off, passwd: $6$d, lock_passwd: false, inactive: true}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := c.UserData()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Users []map[string]any `yaml:"users"`
+	}
+	// The first entry is "default", a text: only the maps are of interest.
+	var all struct {
+		Users []yaml.Node `yaml:"users"`
+	}
+	if err := yaml.Unmarshal(out, &all); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range all.Users[1:] {
+		m := map[string]any{}
+		if err := n.Decode(&m); err != nil {
+			t.Fatal(err)
+		}
+		doc.Users = append(doc.Users, m)
+	}
+	want := []map[string]any{
+		{"name": "locked", "passwd": "$6$a", "lock_passwd": true},
+		{"name": "locked-too", "passwd": "$6$b", "lock_passwd": true},
+		{"name": "open", "passwd": "$6$c", "lock_passwd": false},
+		{"name": "off", "passwd": "$6$d", "lock_passwd": false, "expiredate": AlreadyExpired},
+	}
+	if !reflect.DeepEqual(doc.Users, want) {
+		t.Errorf("got %v\n%s", doc.Users, out)
+	}
+	if back, err := Parse(out); err != nil || !reflect.DeepEqual(back, c) {
+		t.Errorf("read again: %v\ngot  %+v\nwant %+v", err, back, c)
 	}
 }
 

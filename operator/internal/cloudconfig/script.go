@@ -25,7 +25,8 @@ cloister_file() {
   tmp="$(mktemp)" || cloister_fail "cannot make a temporary file"
   base64 -d > "$tmp" || cloister_fail "cannot decode $1"
   if [ "$4" = append ]; then
-    cat -- "$tmp" >> "$1" || cloister_fail "cannot append to $1"
+    # Private as well: the file may not exist yet.
+    (umask 077; cat -- "$tmp" >> "$1") || cloister_fail "cannot append to $1"
   else
     # A file that is a mount, like /etc/hosts in a pod, cannot be removed: it is rewritten in place.
     rm -f -- "$1" 2>/dev/null
@@ -120,6 +121,17 @@ func writeUser(b *bytes.Buffer, u User) {
 		}
 	}
 	fmt.Fprintf(b, "id -u %s >/dev/null 2>&1 || %s %s || cloister_fail %s\n", name, strings.Join(args, " "), name, quote("cannot make the user "+u.Name))
+	// After useradd and not as its options: it also holds for an account that was there already, as with cloud-init.
+	var shut []string
+	if u.LockPassword {
+		shut = append(shut, "--lock")
+	}
+	if u.ExpireDate != "" {
+		shut = append(shut, "--expiredate", quote(u.ExpireDate))
+	}
+	if len(shut) > 0 {
+		fmt.Fprintf(b, "usermod %s %s || cloister_fail %s\n", strings.Join(shut, " "), name, quote("cannot close the account "+u.Name+": somebody could sign in who should not"))
+	}
 	if len(u.SSHAuthorizedKeys) > 0 {
 		fmt.Fprintf(b, "cloister_home=\"$(getent passwd %s | cut -d: -f6)\"\n", name)
 		b.WriteString("install -d -m 0700 -- \"$cloister_home/.ssh\" || cloister_fail 'cannot make the .ssh directory'\n")

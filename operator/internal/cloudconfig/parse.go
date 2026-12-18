@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"path"
+	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
@@ -48,6 +49,28 @@ type rawUser struct {
 	Groups            yaml.Node `yaml:"groups"`
 	Sudo              yaml.Node `yaml:"sudo"`
 	SSHAuthorizedKeys []string  `yaml:"ssh_authorized_keys"`
+	LockPasswd        *bool     `yaml:"lock_passwd"`
+	Inactive          *bool     `yaml:"inactive"`
+	ExpireDate        string    `yaml:"expiredate"`
+}
+
+// knownKeys refuses a key that the struct a mapping is read into has no field for: the YAML reader would drop it
+// without a word, and with it something the node was meant to do or to forbid.
+func knownKeys(node *yaml.Node, into any) error {
+	if node.Kind != yaml.MappingNode {
+		return nil // reading it says what is wrong
+	}
+	t := reflect.TypeOf(into)
+	known := map[string]bool{}
+	for i := range t.NumField() {
+		known[t.Field(i).Tag.Get("yaml")] = true
+	}
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		if key := node.Content[i].Value; !known[key] {
+			return fmt.Errorf("the key %q is not one Cloister carries out. Leave it out, or do it with a command", key)
+		}
+	}
+	return nil
 }
 
 // Parse reads a cloud-config. With the Jinja header, expressions for the host name become the node name's
@@ -113,6 +136,11 @@ func parseFiles(node yaml.Node) ([]File, error) {
 	var raws []rawFile
 	if err := node.Decode(&raws); err != nil {
 		return nil, err
+	}
+	for i, item := range node.Content {
+		if err := knownKeys(item, rawFile{}); err != nil {
+			return nil, fmt.Errorf("file %d: %w", i+1, err)
+		}
 	}
 	var out []File
 	for i, r := range raws {
@@ -202,6 +230,8 @@ func parseCommands(node yaml.Node) ([]Command, error) {
 // userName is what useradd and groupadd accept.
 var userName = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
 
+var expireDate = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
+
 func parseUsers(node yaml.Node) ([]User, error) {
 	if node.Kind != yaml.SequenceNode {
 		return nil, errors.New("it must be a list")
@@ -213,6 +243,9 @@ func parseUsers(node yaml.Node) ([]User, error) {
 		}
 		var r rawUser
 		if err := item.Decode(&r); err != nil {
+			return nil, fmt.Errorf("user %d: %w", i+1, err)
+		}
+		if err := knownKeys(item, r); err != nil {
 			return nil, fmt.Errorf("user %d: %w", i+1, err)
 		}
 		if !userName.MatchString(r.Name) {
@@ -231,9 +264,18 @@ func parseUsers(node yaml.Node) ([]User, error) {
 				return nil, fmt.Errorf("user %s: %q is not a group name", r.Name, g)
 			}
 		}
+		expires := r.ExpireDate
+		if expires != "" && !expireDate.MatchString(expires) {
+			return nil, fmt.Errorf("user %s: expiredate %q is not a day like 2030-12-31", r.Name, expires)
+		}
+		if r.Inactive != nil && *r.Inactive {
+			expires = AlreadyExpired
+		}
 		out = append(out, User{
 			Name: r.Name, Gecos: r.Gecos, HomeDir: r.HomeDir, Shell: r.Shell, PrimaryGroup: r.PrimaryGroup,
 			PasswordHash: r.Passwd, Groups: groups, Sudo: sudo, SSHAuthorizedKeys: r.SSHAuthorizedKeys,
+			// As cloud-init: the password is locked unless the data says otherwise.
+			LockPassword: r.LockPasswd == nil || *r.LockPasswd, ExpireDate: expires,
 		})
 	}
 	return out, nil

@@ -60,9 +60,10 @@ func userList(in []User) []any {
 	// "default" keeps the image's own account, which other cloud-init modules expect.
 	out := []any{"default"}
 	for _, u := range in {
-		e := map[string]any{"name": u.Name, "lock_passwd": u.PasswordHash == ""}
+		// Said every time, so that it does not hang on what a version of cloud-init takes when nothing is said.
+		e := map[string]any{"name": u.Name, "lock_passwd": u.LockPassword}
 		for k, v := range map[string]string{"gecos": u.Gecos, "homedir": u.HomeDir, "shell": u.Shell,
-			"primary_group": u.PrimaryGroup, "passwd": u.PasswordHash} {
+			"primary_group": u.PrimaryGroup, "passwd": u.PasswordHash, "expiredate": u.ExpireDate} {
 			if v != "" {
 				e[k] = v
 			}

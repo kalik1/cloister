@@ -62,7 +62,15 @@ type User struct {
 	Groups            []string
 	Sudo              []string
 	SSHAuthorizedKeys []string
+	// LockPassword: nobody signs in with the password, also when there is a hash. Keys still work.
+	LockPassword bool
+	// ExpireDate is the day (YYYY-MM-DD) from which nobody signs in to the account in any way. Empty: never.
+	ExpireDate string
 }
+
+// AlreadyExpired is the ExpireDate of an account that the bootstrap data calls inactive. cloud-init itself does
+// nothing useful with "inactive: true": depending on its version it ignores the key or fails to make the user.
+const AlreadyExpired = "1970-01-02"
 
 // Replace returns a copy with the node's provider ID and name in place of the placeholders, in file contents,
 // file paths and commands.

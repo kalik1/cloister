@@ -165,6 +165,12 @@ func TestParseRefuses(t *testing.T) {
 		"runcmd map":       {"#cloud-config\nruncmd: [{a: b}]", "neither"},
 		"user name":        {"#cloud-config\nusers: [{name: 'a; reboot'}]", "not a user name"},
 		"group name":       {"#cloud-config\nusers: [{name: a, groups: 'x y'}]", "not a group name"},
+		"unknown user key": {"#cloud-config\nusers: [{name: a, uid: 0}]", `user 1: the key "uid"`},
+		"plain password":   {"#cloud-config\nusers: [{name: a, plain_text_passwd: x}]", `the key "plain_text_passwd"`},
+		"unknown file key": {"#cloud-config\nwrite_files: [{path: /a}, {path: /x, defer: true}]", `file 2: the key "defer"`},
+		"inactive days":    {"#cloud-config\nusers: [{name: a, inactive: '5'}]", "user 1"},
+		"lock in words":    {"#cloud-config\nusers: [{name: a, lock_passwd: never}]", "user 1"},
+		"expires some day": {"#cloud-config\nusers: [{name: a, expiredate: tomorrow}]", "not a day"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := Parse([]byte(tc.in))
@@ -172,6 +178,31 @@ func TestParseRefuses(t *testing.T) {
 				t.Errorf("got %v, want an error with %q", err, tc.want)
 			}
 		})
+	}
+}
+
+// What Cluster API writes from lockPassword and inactive. Without a word the password is locked, as with cloud-init.
+func TestUsersLockedAndInactive(t *testing.T) {
+	for in, want := range map[string]User{
+		`{name: u, passwd: $6$h}`:                                    {LockPassword: true},
+		`{name: u, passwd: $6$h, lock_passwd: true}`:                 {LockPassword: true},
+		`{name: u, passwd: $6$h, lock_passwd: false}`:                {},
+		`{name: u, inactive: true}`:                                  {LockPassword: true, ExpireDate: AlreadyExpired},
+		`{name: u, inactive: false}`:                                 {LockPassword: true},
+		`{name: u, lock_passwd: false, inactive: true}`:              {ExpireDate: AlreadyExpired},
+		`{name: u, expiredate: 2030-12-31}`:                          {LockPassword: true, ExpireDate: "2030-12-31"},
+		`{name: u, expiredate: '2030-12-31'}`:                        {LockPassword: true, ExpireDate: "2030-12-31"},
+		`{name: u, expiredate: 2030-12-31, inactive: true}`:          {LockPassword: true, ExpireDate: AlreadyExpired},
+		`{name: u, lock_passwd: null, inactive: null, passwd: null}`: {LockPassword: true},
+	} {
+		c, err := Parse([]byte("#cloud-config\nusers: [" + in + "]\n"))
+		if err != nil {
+			t.Errorf("%s: %v", in, err)
+			continue
+		}
+		if got := c.Users[0]; got.LockPassword != want.LockPassword || got.ExpireDate != want.ExpireDate {
+			t.Errorf("%s: locked %v, expires %q", in, got.LockPassword, got.ExpireDate)
+		}
 	}
 }
 
