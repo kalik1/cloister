@@ -110,6 +110,10 @@ func validateEndpoint(hc *v1.HostedCluster, platform v1.PlatformStatus) error {
 	if e.Port != 0 && e.Type != v1.EndpointNodePort {
 		return fmt.Errorf("endpoint.port works with type NodePort only")
 	}
+	// Kubernetes refuses a Service with another node port, and the port of a cluster that exists cannot be changed.
+	if e.Port != 0 && (e.Port < nodePortFirst || e.Port > nodePortLast) {
+		return fmt.Errorf("endpoint.port %d cannot be a node port: choose one between %d and %d, or leave it out for a free one", e.Port, nodePortFirst, nodePortLast)
+	}
 	switch e.Type {
 	case v1.EndpointNodePort:
 		if e.Address == "" && platform.NodeAddress == "" {

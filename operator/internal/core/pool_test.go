@@ -57,7 +57,8 @@ func TestMachineRequests(t *testing.T) {
 		"replace while paused":     {replace, "workers-1", func(p *v1.NodePool) { p.Spec.Paused = true }, "ReplaceRefused", 2, false, false},
 		"remove":                   {remove, "workers-1", nil, "NodeRemoved", 1, false, true},
 		"remove another pool's":    {remove, "other-1", nil, "RemoveRefused", 2, false, false},
-		"remove below the minimum": {remove, "workers-1", func(p *v1.NodePool) { p.Spec.Autoscaling = &v1.AutoscalingSpec{Min: 2, Max: 5} }, "RemoveRefused", 2, false, false},
+		"remove with autoscaling, and no MachineDeployment": {remove, "workers-1", func(p *v1.NodePool) { p.Spec.Autoscaling = &v1.AutoscalingSpec{Min: 1, Max: 5} }, "RemoveRefused", 2, false, false},
+		"remove below the minimum":                          {remove, "workers-1", func(p *v1.NodePool) { p.Spec.Autoscaling = &v1.AutoscalingSpec{Min: 2, Max: 5} }, "RemoveRefused", 2, false, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := testPool(v1.ProviderVM)

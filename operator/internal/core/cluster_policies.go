@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	corev1 "k8s.io/api/core/v1"
+	discoveryv1 "k8s.io/api/discovery/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
@@ -28,8 +29,8 @@ type policyInput struct {
 	Endpoint *endpoint
 	// SystemNamespace is Cloister's.
 	SystemNamespace string
-	// KubernetesAPI are the addresses of this cluster's own API server, for the autoscaler.
-	KubernetesAPI []string
+	// KubernetesAPI are the ways to this cluster's own API server, for the autoscaler.
+	KubernetesAPI []apiPeer
 	// NodePorts the hosted cluster publishes through this cluster.
 	NodePorts []int32
 	// Issuer are the addresses of the cluster's identity provider, if it has one.
@@ -100,17 +101,29 @@ func controlPlanePolicy(in policyInput, ns string) *networkingv1.NetworkPolicy {
 	return policy(in.Cluster, ns, "control-plane", controlPlaneSelector(in.Cluster), ingress, egress)
 }
 
-// autoscalerPolicy lets the cluster autoscaler reach the two API servers it works between.
+// apiPeer is one way to this cluster's own API server: addresses, and the ports it is reached on there.
+type apiPeer struct {
+	Addresses []string
+	Ports     []int32
+}
+
+// autoscalerPolicy lets the cluster autoscaler reach the two API servers it works between. This cluster's own is
+// opened on the ports it really has: a policy sees a connection to the Service as one to the API server itself, on
+// the port that listens there, and that is 6443 in one distribution and 8443 or 16443 in another.
 func autoscalerPolicy(in policyInput, ns string) *networkingv1.NetworkPolicy {
-	var mgmt []networkingv1.NetworkPolicyPeer
-	for _, a := range in.KubernetesAPI {
-		mgmt = append(mgmt, networkingv1.NetworkPolicyPeer{IPBlock: &networkingv1.IPBlock{CIDR: hostCIDR(a)}})
-	}
 	egress := []networkingv1.NetworkPolicyEgressRule{{
 		To: []networkingv1.NetworkPolicyPeer{podPeer(controlPlaneSelector(in.Cluster))}, Ports: tcpPorts(in.Endpoint.Port),
 	}}
-	if len(mgmt) > 0 {
-		egress = append(egress, networkingv1.NetworkPolicyEgressRule{To: mgmt, Ports: tcpPorts(443, 6443)})
+	for _, way := range in.KubernetesAPI {
+		// Without ports the rule would open every port of those addresses.
+		if len(way.Addresses) == 0 || len(way.Ports) == 0 {
+			continue
+		}
+		var to []networkingv1.NetworkPolicyPeer
+		for _, a := range way.Addresses {
+			to = append(to, networkingv1.NetworkPolicyPeer{IPBlock: &networkingv1.IPBlock{CIDR: hostCIDR(a)}})
+		}
+		egress = append(egress, networkingv1.NetworkPolicyEgressRule{To: to, Ports: tcpPorts(way.Ports...)})
 	}
 	return policy(in.Cluster, ns, "autoscaler", roleSelector(in.Cluster, roleAutoscaler), nil, egress)
 }
@@ -259,13 +272,32 @@ func (r *clusterRun) applyPolicies(ctx context.Context) error {
 	return apply(ctx, r.Client, objs...)
 }
 
-// kubernetesAddresses are the Service and the endpoints of this cluster's own API server.
-func kubernetesAddresses(ctx context.Context, c client.Client) ([]string, error) {
+// kubernetesAddresses are the Service of this cluster's own API server and what is behind it, each with its ports.
+func kubernetesAddresses(ctx context.Context, c client.Client) ([]apiPeer, error) {
 	svc := &corev1.Service{}
 	if err := c.Get(ctx, client.ObjectKey{Namespace: "default", Name: "kubernetes"}, svc); err != nil {
 		return nil, client.IgnoreNotFound(err)
 	}
-	out := slices.Clone(svc.Spec.ClusterIPs)
-	endpoints, err := endpointAddresses(ctx, c, "default", "kubernetes")
-	return append(out, endpoints...), err
+	front := apiPeer{Addresses: slices.Clone(svc.Spec.ClusterIPs)}
+	for _, p := range svc.Spec.Ports {
+		front.Ports = append(front.Ports, p.Port)
+	}
+	l := &discoveryv1.EndpointSliceList{}
+	if err := c.List(ctx, l, client.InNamespace("default"), client.MatchingLabels{discoveryv1.LabelServiceName: "kubernetes"}); err != nil {
+		return nil, err
+	}
+	out := []apiPeer{front}
+	for _, s := range l.Items {
+		behind := apiPeer{}
+		for _, e := range s.Endpoints {
+			behind.Addresses = append(behind.Addresses, e.Addresses...)
+		}
+		for _, p := range s.Ports {
+			if p.Port != nil {
+				behind.Ports = append(behind.Ports, *p.Port)
+			}
+		}
+		out = append(out, behind)
+	}
+	return out, nil
 }

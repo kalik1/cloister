@@ -31,6 +31,12 @@ func TestValidateCluster(t *testing.T) {
 		"port with a load balancer": {func(h *v1.HostedCluster) {
 			h.Spec.Endpoint = v1.EndpointSpec{Type: v1.EndpointLoadBalancer, Port: 30000}
 		}, "NodePort only"},
+		"a node port that is none": {func(h *v1.HostedCluster) {
+			h.Spec.Endpoint = v1.EndpointSpec{Type: v1.EndpointNodePort, Port: 6443}
+		}, "between 30000 and 32767"},
+		"a node port one too high": {func(h *v1.HostedCluster) {
+			h.Spec.Endpoint = v1.EndpointSpec{Type: v1.EndpointNodePort, Port: 32768}
+		}, "between 30000 and 32767"},
 		"two minors at once": {func(h *v1.HostedCluster) { h.Status.Version, h.Spec.KubernetesVersion = "v1.35.1", "v1.37.0" }, "1.36"},
 	} {
 		hc := testCluster()

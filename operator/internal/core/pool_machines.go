@@ -60,6 +60,10 @@ func (r *poolRun) removeMachine(ctx context.Context, name string) error {
 	}
 	switch {
 	case refusal != "":
+	case auto != nil && r.md == nil:
+		// With autoscaling the number of nodes is the MachineDeployment's. Without it there is nothing to make smaller,
+		// and the Machine must not be marked for a removal that does not come.
+		refusal = "the pool's MachineDeployment is not there: it is made again in a moment, ask then"
 	case auto != nil && count <= auto.Min:
 		refusal = fmt.Sprintf("the pool has %d nodes, and autoscaling.min keeps %d", count, auto.Min)
 	case count < 1:

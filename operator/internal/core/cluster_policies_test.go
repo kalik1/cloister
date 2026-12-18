@@ -18,7 +18,7 @@ func testPolicies() map[string]*networkingv1.NetworkPolicy {
 	for _, p := range networkPolicies(policyInput{
 		Cluster: "demo", Spec: testCluster().Spec, Management: []string{"10.96.0.0/16", "10.100.0.0/18", "192.0.2.10/32"},
 		Endpoint:        &endpoint{Type: v1.EndpointNodePort, Address: "192.0.2.10", Port: 30443, KonnectivityPort: 30444},
-		SystemNamespace: "cloister-system", KubernetesAPI: []string{"192.0.2.10"},
+		SystemNamespace: "cloister-system", KubernetesAPI: []apiPeer{{Addresses: []string{"10.96.0.1"}, Ports: []int32{443}}, {Addresses: []string{"192.0.2.10"}, Ports: []int32{6443}}},
 	}) {
 		out[p.Namespace+"/"+p.Name] = p
 	}

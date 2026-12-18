@@ -9,7 +9,6 @@ import (
 	"strconv"
 
 	corev1 "k8s.io/api/core/v1"
-	discoveryv1 "k8s.io/api/discovery/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -161,21 +160,6 @@ func ingressRoute(cluster string, e *endpoint) client.Object {
 		"tls": map[string]any{"passthrough": true},
 	}
 	return u
-}
-
-// endpointAddresses are the addresses behind a Service.
-func endpointAddresses(ctx context.Context, c client.Client, ns, service string) ([]string, error) {
-	l := &discoveryv1.EndpointSliceList{}
-	if err := c.List(ctx, l, client.InNamespace(ns), client.MatchingLabels{discoveryv1.LabelServiceName: service}); err != nil {
-		return nil, err
-	}
-	var out []string
-	for _, s := range l.Items {
-		for _, e := range s.Endpoints {
-			out = append(out, e.Addresses...)
-		}
-	}
-	return out, nil
 }
 
 func oidcPort(issuer string) int32 {
