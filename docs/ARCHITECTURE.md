@@ -123,6 +123,12 @@ resourceNames. None of them can read Secrets of the control-plane namespace.
 4. NetworkPolicies, default deny both ways in both namespaces. Nodes: own API server and konnectivity, DNS, each other,
    the internet minus the management cluster's pod, Service and node networks, link-local (169.254.0.0/16) and
    `blockedCIDRs`. The rest of the local network stays open unless `blockedCIDRs` names it.
+   The management networks are found: pod and Service networks, the addresses of the nodes, and the address of this
+   cluster's API server from kubeadm (`controlPlaneEndpoint`, the address that keepalived or kube-vip moves between
+   the control-plane nodes, or a load balancer; a name is asked from DNS). `CloisterConfig.status.platform.managementCIDRs`
+   shows the result. Cloister cannot see everything: put into `spec.managementCIDRs` of the CloisterConfig every
+   other network of the hosts (storage, a second interface, the baseboard controllers), and the API server's address
+   if it has a name that only `/etc/hosts` of the nodes knows, or if the cluster was not made with kubeadm.
    **Physical nodes are not covered**: a NetworkPolicy binds pods of this cluster, and a physical machine is none. What
    it reaches is decided by your own switches and firewalls: give it a VLAN that reaches only the hosted API server, the
    boot server and the internet.

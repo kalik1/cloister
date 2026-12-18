@@ -2,9 +2,13 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net"
+	"net/netip"
 	"slices"
 	"strings"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -13,6 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/yaml"
 
 	v1 "github.com/kalik1/cloister/operator/api/v1alpha1"
@@ -266,7 +271,8 @@ func defaultStorageClass(ctx context.Context, c client.Client, wanted string) (s
 	return "", nil
 }
 
-// managementCIDRs are this cluster's own networks: pods, Services and node addresses, and what the settings add.
+// managementCIDRs are this cluster's own networks: pods, Services, node addresses and the address of its API server,
+// and what the settings add.
 func managementCIDRs(ctx context.Context, c client.Client, nodes []corev1.Node, more []string) ([]string, error) {
 	all := slices.Clone(more)
 	for _, n := range nodes {
@@ -295,7 +301,7 @@ func managementCIDRs(ctx context.Context, c client.Client, nodes []corev1.Node, 
 			all = append(all, s.Spec.CIDRs...)
 		}
 	}
-	kubeadm, err := kubeadmCIDRs(ctx, c)
+	kubeadm, err := kubeadmCIDRs(ctx, c, net.DefaultResolver.LookupNetIP)
 	if err != nil {
 		return nil, err
 	}
@@ -307,8 +313,15 @@ func managementCIDRs(ctx context.Context, c client.Client, nodes []corev1.Node, 
 	return out, nil
 }
 
-// kubeadmCIDRs reads the networks kubeadm was given. Clusters made otherwise have no such ConfigMap.
-func kubeadmCIDRs(ctx context.Context, c client.Client) ([]string, error) {
+// lookupIP finds the addresses of a name, as net.Resolver.LookupNetIP does.
+type lookupIP func(ctx context.Context, network, host string) ([]netip.Addr, error)
+
+// lookupTimeout bounds the question to DNS: the platform is looked at every minute.
+const lookupTimeout = 5 * time.Second
+
+// kubeadmCIDRs reads the networks kubeadm was given, and the address of the API server that it gave the nodes.
+// Clusters made otherwise have no such ConfigMap.
+func kubeadmCIDRs(ctx context.Context, c client.Client, lookup lookupIP) ([]string, error) {
 	cm := &corev1.ConfigMap{}
 	err := c.Get(ctx, client.ObjectKey{Namespace: "kube-system", Name: "kubeadm-config"}, cm)
 	if absent(err) {
@@ -318,7 +331,8 @@ func kubeadmCIDRs(ctx context.Context, c client.Client) ([]string, error) {
 		return nil, err
 	}
 	var conf struct {
-		Networking struct {
+		ControlPlaneEndpoint string `json:"controlPlaneEndpoint"`
+		Networking           struct {
 			PodSubnet     string `json:"podSubnet"`
 			ServiceSubnet string `json:"serviceSubnet"`
 		} `json:"networking"`
@@ -331,6 +345,47 @@ func kubeadmCIDRs(ctx context.Context, c client.Client) ([]string, error) {
 		if s != "" {
 			out = append(out, s)
 		}
+	}
+	endpoint, err := controlPlaneAddresses(ctx, conf.ControlPlaneEndpoint, lookup)
+	if err != nil {
+		return nil, err
+	}
+	return append(out, endpoint...), nil
+}
+
+// controlPlaneAddresses are the addresses behind kubeadm's controlPlaneEndpoint ("host" or "host:port"). With several
+// control-plane nodes it is an address that moves between them (keepalived, kube-vip) or a load balancer: no node
+// has it, so the nodes' addresses do not cover it, and a hosted node could reach this cluster's API server there.
+//
+// A name that DNS does not know gives no address and no error: it may live in /etc/hosts of the nodes only, and
+// then spec.managementCIDRs must name the address. DNS that does not answer is an error: the round is tried again,
+// and the networks found before stay in the status meanwhile, instead of a list with a hole.
+func controlPlaneAddresses(ctx context.Context, endpoint string, lookup lookupIP) ([]string, error) {
+	host := strings.TrimSpace(endpoint)
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.Trim(host, "[]")
+	if host == "" {
+		return nil, nil
+	}
+	if a, err := netip.ParseAddr(host); err == nil {
+		return []string{a.Unmap().String()}, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, lookupTimeout)
+	defer cancel()
+	found, err := lookup(ctx, "ip", host)
+	var dns *net.DNSError
+	if errors.As(err, &dns) && dns.IsNotFound {
+		log.FromContext(ctx).Info("The control-plane endpoint of this cluster has no address in DNS, so hosted nodes are not kept from it: add its address to spec.managementCIDRs of the CloisterConfig", "name", host)
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("find the address of this cluster's control-plane endpoint %s, which hosted nodes must not reach: %w", host, err)
+	}
+	var out []string
+	for _, a := range found {
+		out = append(out, a.Unmap().String())
 	}
 	return out, nil
 }
