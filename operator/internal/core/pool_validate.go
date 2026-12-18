@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 
+	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/apimachinery/pkg/util/validation"
 
 	v1 "github.com/kalik1/cloister/operator/api/v1alpha1"
@@ -54,6 +55,9 @@ func ValidatePool(p *v1.NodePool, hc *v1.HostedCluster, provider *v1.NodeProvide
 	if err != nil {
 		return bad("parameters", "%s", err)
 	}
+	if err := checkRollout(p.Spec.Rollout); err != nil {
+		return bad("rollout", "%s", err)
+	}
 	if err := checkAllowed(hc, provider, params); err != nil {
 		return bad("parameters", "%s", err)
 	}
@@ -61,6 +65,40 @@ func ValidatePool(p *v1.NodePool, hc *v1.HostedCluster, provider *v1.NodeProvide
 		return bad("autoscaling.min", "the autoscaler cannot know how big the next physical machine will be: keep at least 1")
 	}
 	return params, nil
+}
+
+// checkRollout refuses numbers that are mistakes. A percentage of a large pool can still come out above the most
+// that is made at once; it is then cut to it, since the pool's size changes by itself.
+func checkRollout(r v1.RolloutSpec) error {
+	for name, v := range map[string]*intstr.IntOrString{"maxSurge": r.MaxSurge, "maxUnavailable": r.MaxUnavailable} {
+		if v == nil {
+			continue
+		}
+		n, err := intstr.GetScaledValueFromIntOrPercent(v, 100, true)
+		switch {
+		case err != nil:
+			return fmt.Errorf("%s %q is neither a number of nodes nor a percentage like 25%%", name, v.String())
+		case n < 0:
+			return fmt.Errorf("%s is %s: it cannot be less than 0", name, v.String())
+		case v.Type == intstr.String && n > 100:
+			return fmt.Errorf("%s is %s: a pool has no more than 100%% of its nodes", name, v.String())
+		case v.Type == intstr.Int && name == "maxSurge" && n > maxRolloutSurge:
+			return fmt.Errorf("maxSurge is %d: at most %d new nodes are made at once", n, maxRolloutSurge)
+		}
+	}
+	if isZero(r.MaxSurge, 1) && isZero(r.MaxUnavailable, 0) {
+		return fmt.Errorf("maxSurge and maxUnavailable are both 0: no node could ever be replaced")
+	}
+	return nil
+}
+
+// isZero says whether a number of nodes or a percentage is none at all; def is what a missing one means.
+func isZero(v *intstr.IntOrString, def int) bool {
+	if v == nil {
+		return def == 0
+	}
+	n, err := intstr.GetScaledValueFromIntOrPercent(v, 100, true)
+	return err == nil && n == 0
 }
 
 // checkAllowed refuses what the pool names of this cluster and its HostedCluster does not allow. The drivers check

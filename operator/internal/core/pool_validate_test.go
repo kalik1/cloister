@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/intstr"
 
 	v1 "github.com/kalik1/cloister/operator/api/v1alpha1"
 )
@@ -55,6 +56,19 @@ func TestValidatePool(t *testing.T) {
 		}, "isolation.allowedRuntimeClasses"},
 		"an allowed runtime class": {v1.ProviderPod, func(p *v1.NodePool, h *v1.HostedCluster) {
 			p.Spec.Parameters, h.Spec.Isolation = rawJSON(`{"runtimeClassName":"fast"}`), v1.IsolationSpec{AllowSharedKernel: true, AllowedRuntimeClasses: []string{"fast"}}
+		}, ""},
+		"a surge of hundreds": {v1.ProviderVM, func(p *v1.NodePool, _ *v1.HostedCluster) { p.Spec.Rollout.MaxSurge = ptrTo(intstr.FromInt32(1000)) }, "at most 50"},
+		"a surge of 300%":     {v1.ProviderVM, func(p *v1.NodePool, _ *v1.HostedCluster) { p.Spec.Rollout.MaxSurge = ptrTo(intstr.FromString("300%")) }, "100%"},
+		"a surge of words":    {v1.ProviderVM, func(p *v1.NodePool, _ *v1.HostedCluster) { p.Spec.Rollout.MaxSurge = ptrTo(intstr.FromString("many")) }, "neither a number"},
+		"a negative surge":    {v1.ProviderVM, func(p *v1.NodePool, _ *v1.HostedCluster) { p.Spec.Rollout.MaxSurge = ptrTo(intstr.FromInt32(-1)) }, "less than 0"},
+		"no way to replace": {v1.ProviderVM, func(p *v1.NodePool, _ *v1.HostedCluster) {
+			p.Spec.Rollout.MaxSurge = ptrTo(intstr.FromInt32(0))
+		}, "no node could ever be replaced"},
+		"all at once": {v1.ProviderVM, func(p *v1.NodePool, _ *v1.HostedCluster) {
+			p.Spec.Rollout = v1.RolloutSpec{MaxSurge: ptrTo(intstr.FromString("100%")), MaxUnavailable: ptrTo(intstr.FromString("100%"))}
+		}, ""},
+		"in place": {v1.ProviderMetal, func(p *v1.NodePool, _ *v1.HostedCluster) {
+			p.Spec.Rollout = v1.RolloutSpec{MaxSurge: ptrTo(intstr.FromInt32(0)), MaxUnavailable: ptrTo(intstr.FromInt32(1))}
 		}, ""},
 		"a name with a dot": {v1.ProviderVM, func(p *v1.NodePool, _ *v1.HostedCluster) { p.Name = "a.b" }, "metadata.name"},
 	} {

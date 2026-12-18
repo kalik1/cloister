@@ -8,7 +8,6 @@ import (
 	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	v1 "github.com/kalik1/cloister/operator/api/v1alpha1"
@@ -116,7 +115,7 @@ func (r *clusterRun) applyQuotas(ctx context.Context) error {
 	machines := corev1.ResourceList{}
 	if q.Nodes != nil {
 		// A rolling replacement makes the new node first: without room for it the rollout would never move.
-		machines[machinesResource] = *resource.NewQuantity(int64(*q.Nodes)+int64(r.surge()), resource.DecimalSI)
+		machines[machinesResource] = *resource.NewQuantity(int64(*q.Nodes)+int64(rolloutRoom(r.pools, *q.Nodes)), resource.DecimalSI)
 	}
 	for ns, hard := range map[string]corev1.ResourceList{r.nodesNS(): nodes, r.cpNS(): machines} {
 		rq := &corev1.ResourceQuota{
@@ -136,19 +135,17 @@ func (r *clusterRun) applyQuotas(ctx context.Context) error {
 	return nil
 }
 
-// surge is how many nodes more than wanted the pools may have during a rollout.
-func (r *clusterRun) surge() int {
-	total := 0
-	for _, p := range r.pools {
-		replicas := 1
-		if p.Spec.Replicas != nil {
-			replicas = int(*p.Spec.Replicas)
-		}
-		if s := p.Spec.Rollout.MaxSurge; s != nil {
-			if n, err := intstr.GetScaledValueFromIntOrPercent(s, replicas, true); err == nil {
-				total += n
-			}
+// rolloutRoom is how many nodes more than the quota may exist while pools replace their nodes.
+//
+// A pool decides its own maxSurge, so the number itself must not count: it would raise the limit it stands under.
+// One node for each pool that replaces by making the new node first is enough for every rollout to move, and never
+// more than the quota once again, however many pools there are. Physical machines have no other limit than this one.
+func rolloutRoom(pools []v1.NodePool, quota int32) int32 {
+	var room int32
+	for i := range pools {
+		if wantedReplicas(&pools[i]) > 0 && rolloutSurge(&pools[i]) > 0 {
+			room++
 		}
 	}
-	return total
+	return min(room, max(quota, 0))
 }

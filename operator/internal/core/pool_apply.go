@@ -143,7 +143,7 @@ func (r *poolRun) machineDeployment(bootstrap, machine *unstructured.Unstructure
 		"paused":      false,
 		"selector":    map[string]any{"matchLabels": map[string]any{v1.LabelCluster: p.Spec.ClusterName, v1.LabelPool: p.Name}},
 		"rollout": map[string]any{"strategy": map[string]any{"type": "RollingUpdate", "rollingUpdate": map[string]any{
-			"maxSurge": intOrString(p.Spec.Rollout.MaxSurge, 1), "maxUnavailable": intOrString(p.Spec.Rollout.MaxUnavailable, 0),
+			"maxSurge": int64(rolloutSurge(p)), "maxUnavailable": intOrString(p.Spec.Rollout.MaxUnavailable, 0),
 		}}},
 		"template": map[string]any{
 			"metadata": map[string]any{"labels": anyMap(machineLabels)},
@@ -313,6 +313,24 @@ func wantedReplicas(p *v1.NodePool) int32 {
 		return 1
 	}
 	return *p.Spec.Replicas
+}
+
+// maxRolloutSurge is the most new nodes a pool makes at once. More would not make a rollout quicker than the hosts
+// and the registry allow, and one mistake in a pool would ask this cluster for hundreds of nodes.
+const maxRolloutSurge = 50
+
+// rolloutSurge is the pool's maxSurge in nodes. A percentage is of the wanted nodes, rounded up, as Cluster API does;
+// of a pool without nodes it is still 1, because Cluster API refuses a rollout that may neither add nor take a node.
+func rolloutSurge(p *v1.NodePool) int32 {
+	s := p.Spec.Rollout.MaxSurge
+	if s == nil {
+		return 1
+	}
+	n, err := intstr.GetScaledValueFromIntOrPercent(s, int(max(wantedReplicas(p), 1)), true)
+	if err != nil {
+		return 1
+	}
+	return clamp(int32(min(n, maxRolloutSurge)), 0, maxRolloutSurge)
 }
 
 func clamp(n, low, high int32) int32 { return max(low, min(n, high)) }
