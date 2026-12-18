@@ -29,7 +29,7 @@ func (r *controlPlaneReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	if !obj.DeletionTimestamp.IsZero() {
 		return ctrl.Result{}, nil
 	}
-	paused, err := isPaused(ctx, r.Client, obj)
+	paused, err := isPaused(ctx, r.Client, obj, ownCluster(obj))
 	if err != nil {
 		return ctrl.Result{}, err
 	}

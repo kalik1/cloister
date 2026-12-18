@@ -259,6 +259,51 @@ users:
 	}
 }
 
+// Parse writes the node name's placeholder wherever the Jinja expression was, also in what it does not interpret.
+func TestReplaceReachesEveryText(t *testing.T) {
+	c, err := Parse([]byte(`## template: jinja
+#cloud-config
+hostname: '{{ ds.meta_data.local_hostname }}'
+fqdn: "{{ v1.local_hostname }}.example.org"
+mounts:
+  - [/dev/vdb, '/data/{{ ds.meta_data.local_hostname }}', ext4]
+ntp: {enabled: true, servers: [10.0.0.1]}
+labels: {'{{ ds.meta_data.local_hostname }}': 3}
+users:
+  - name: ops
+    gecos: 'Operator of {{ ds.meta_data.local_hostname }}'
+    homedir: '/home/{{ ds.meta_data.local_hostname }}'
+    sudo: ['ALL=(ALL) NOPASSWD: /usr/bin/journalctl -M {{ ds.meta_data.local_hostname }}']
+    ssh_authorized_keys: ['ssh-ed25519 AAAA ops@{{ ds.meta_data.local_hostname }}']
+runcmd:
+  - [echo, CLOISTER_PROVIDER_ID]
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := c.UserData()
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := c.Replace("cloister://vm/demo/n1", "n1")
+	out, err := n.UserData()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), "CLOISTER_") {
+		t.Errorf("a placeholder reaches the node:\n%s", out)
+	}
+	for _, want := range []string{"hostname: n1\n", "fqdn: n1.example.org", "/data/n1", "Operator of n1", "homedir: /home/n1", "journalctl -M n1", "ops@n1", "n1: 3", "cloister://vm/demo/n1", "enabled: true", "10.0.0.1"} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("no %q in\n%s", want, out)
+		}
+	}
+	// A template is the same for every machine: the first node must not leave its name in it.
+	if again, _ := c.UserData(); string(again) != string(before) {
+		t.Errorf("Replace changed the config it was called on:\n%s", again)
+	}
+}
+
 func TestCloudInitOnlyKeysAreRefused(t *testing.T) {
 	c, err := Parse([]byte("#cloud-config\nntp: {enabled: true}\nmounts: [[a, b]]\n"))
 	if err != nil {
@@ -329,6 +374,11 @@ func TestIgnition(t *testing.T) {
 			if !u.Enabled || !strings.Contains(u.Contents, want) {
 				t.Errorf("unit without %q", want)
 			}
+		}
+		// The unit tries again after a failure, and kubeadm refuses to join over what a failed join left.
+		reset, start := strings.Index(u.Contents, "\n"+ResetBeforeJoin+"\n"), strings.Index(u.Contents, "\nExecStart=")
+		if reset < 0 || reset > start || !strings.Contains(u.Contents, "Restart=on-failure") {
+			t.Errorf("the next try would fail on the files of the last one:\n%s", u.Contents)
 		}
 	}
 }

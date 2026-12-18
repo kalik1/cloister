@@ -43,7 +43,8 @@ type State struct {
 	Reason, Message string
 	// Failed: waiting does not help, and another machine would end the same way: the pool or the host must change.
 	Failed bool
-	// Lost: the node's disk is gone. Only a new machine helps, and Cluster API is made to bring one.
+	// Lost: the node's disk, or what it needs to start again, is gone. Only a new machine helps, and Cluster API is
+	// made to bring one.
 	Lost         bool
 	RequeueAfter time.Duration
 }

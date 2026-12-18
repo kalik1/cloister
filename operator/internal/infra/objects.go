@@ -75,7 +75,7 @@ func bootstrapSecret(m Machine, role string, data map[string][]byte) (*corev1.Se
 func secretName(m Machine) string { return m.Name + "-bootstrap" }
 
 // controlledBy makes a Secret, as the API server stored it, the controller of another object in its namespace.
-func controlledBy(secret *unstructured.Unstructured) []metav1.OwnerReference {
+func controlledBy(secret client.Object) []metav1.OwnerReference {
 	return []metav1.OwnerReference{{
 		APIVersion: "v1", Kind: "Secret", Name: secret.GetName(), UID: secret.GetUID(), Controller: ptr.To(true),
 	}}

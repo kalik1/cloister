@@ -102,7 +102,7 @@ What happens to a node whose pod is evicted, deleted or ended by the host depend
 | The pool has | What happens |
 |---|---|
 | no storage class | The disk is an `emptyDir` and goes with the pod, the node's identity with it. Cloister deletes the node's Machine, and Cluster API makes a new node with a new name. `kubectl drain` wants `--delete-emptydir-data` for such a pod. |
-| `storageClassName` | The volume stays. Cloister makes the pod again and it goes on as the same node, with its pods. A volume that is tied to one host keeps the pod waiting until that host is back. |
+| `storageClassName` | The volume stays. Cloister makes the pod again and it goes on as the same node, with its pods. A volume that is tied to one host keeps the pod waiting until that host is back. The pod starts from the Secret `<node>-bootstrap`; if that is gone, and Cluster API's own bootstrap data too, the node is replaced. |
 
 This needs no person and no health check: it also works when the pool's health check is off, or stops because too many
 nodes are down. It waits while the cluster is paused, and until a node is a minute old, so that a host that ends every

@@ -72,11 +72,21 @@ type User struct {
 // nothing useful with "inactive: true": depending on its version it ignores the key or fails to make the user.
 const AlreadyExpired = "1970-01-02"
 
-// Replace returns a copy with the node's provider ID and name in place of the placeholders, in file contents,
-// file paths and commands.
+// Replace returns a copy with the node's provider ID and name in place of the placeholders, wherever a text is:
+// files and their paths, commands, users and the keys left to cloud-init. Parse puts the name's placeholder all over
+// the document, so it has to be taken out of all of it.
 func (c *Config) Replace(providerID, nodeName string) *Config {
 	r := strings.NewReplacer(PlaceholderProviderID, providerID, PlaceholderNodeName, nodeName)
-	out := &Config{Users: append([]User(nil), c.Users...), Other: c.Other}
+	out := &Config{}
+	for _, u := range c.Users {
+		u.Gecos, u.HomeDir, u.Shell = r.Replace(u.Gecos), r.Replace(u.HomeDir), r.Replace(u.Shell)
+		u.Groups = append([]string(nil), u.Groups...)
+		u.Sudo, u.SSHAuthorizedKeys = replaceAll(u.Sudo, r), replaceAll(u.SSHAuthorizedKeys, r)
+		out.Users = append(out.Users, u)
+	}
+	if c.Other != nil {
+		out.Other = replaceValue(c.Other, r).(map[string]any)
+	}
 	for _, f := range c.Files {
 		f.Path = r.Replace(f.Path)
 		// The replacer works on bytes: binary content without a placeholder comes out unchanged.
@@ -91,13 +101,45 @@ func (c *Config) Replace(providerID, nodeName string) *Config {
 func replaceCommands(in []Command, r *strings.Replacer) []Command {
 	var out []Command
 	for _, c := range in {
-		n := Command{Shell: r.Replace(c.Shell)}
-		for _, a := range c.Args {
-			n.Args = append(n.Args, r.Replace(a))
-		}
-		out = append(out, n)
+		out = append(out, Command{Shell: r.Replace(c.Shell), Args: replaceAll(c.Args, r)})
 	}
 	return out
+}
+
+func replaceAll(in []string, r *strings.Replacer) []string {
+	var out []string
+	for _, s := range in {
+		out = append(out, r.Replace(s))
+	}
+	return out
+}
+
+// replaceValue copies what the YAML reader made of a value, with the replacer applied to every text in it, keys
+// included.
+func replaceValue(v any, r *strings.Replacer) any {
+	switch v := v.(type) {
+	case string:
+		return r.Replace(v)
+	case []any:
+		out := make([]any, len(v))
+		for i, item := range v {
+			out[i] = replaceValue(item, r)
+		}
+		return out
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for k, item := range v {
+			out[r.Replace(k)] = replaceValue(item, r)
+		}
+		return out
+	case map[any]any:
+		out := make(map[any]any, len(v))
+		for k, item := range v {
+			out[replaceValue(k, r)] = replaceValue(item, r)
+		}
+		return out
+	}
+	return v
 }
 
 // SSHAuthorizedKeys are the keys of every user, without duplicates.

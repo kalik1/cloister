@@ -25,7 +25,7 @@ func (r *clusterReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	if !obj.DeletionTimestamp.IsZero() {
 		return ctrl.Result{}, nil
 	}
-	paused, err := isPaused(ctx, r.Client, obj)
+	paused, err := isPaused(ctx, r.Client, obj, ownCluster(obj))
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -50,14 +50,21 @@ func reportCluster(obj *infrav1.CloisterCluster) {
 	setReady(&obj.Status.Conditions, obj.Generation, true, "Provisioned", "The API server has an address")
 }
 
-// isPaused says whether the object, or the Cluster API Cluster it belongs to, is paused.
-func isPaused(ctx context.Context, c client.Reader, obj client.Object) (bool, error) {
+// ownCluster is the Cluster API Cluster of a CloisterCluster or CloisterControlPlane: they have its name.
+func ownCluster(obj client.Object) string {
+	if name := obj.GetLabels()[capiClusterLabel]; name != "" {
+		return name
+	}
+	return obj.GetName()
+}
+
+// isPaused says whether the object, or the Cluster API Cluster of that name, is paused.
+func isPaused(ctx context.Context, c client.Reader, obj client.Object, name string) (bool, error) {
 	if _, ok := obj.GetAnnotations()[capiPaused]; ok {
 		return true, nil
 	}
-	name := obj.GetLabels()[capiClusterLabel]
 	if name == "" {
-		name = obj.GetName() // CloisterCluster and CloisterControlPlane have the cluster's name
+		return false, nil
 	}
 	cluster := newObject(kindCluster, "", "")
 	if err := c.Get(ctx, client.ObjectKey{Namespace: obj.GetNamespace(), Name: name}, cluster); err != nil {

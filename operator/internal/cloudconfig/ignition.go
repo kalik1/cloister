@@ -14,6 +14,11 @@ const (
 	UnitName = "cloister-bootstrap.service"
 )
 
+// ResetBeforeJoin is a line for the [Service] part of a unit that runs the bootstrap script again after a failure.
+// A join that failed halfway leaves files that kubeadm refuses to write over, so every later try would fail in its
+// first second. The line's own failure does not count: there may be no kubeadm yet.
+const ResetBeforeJoin = `ExecStartPre=-/bin/bash -c '[ ! -e /etc/kubernetes/pki/ca.crt ] || kubeadm reset --force'`
+
 // unit runs the script once the network is up, and again every 30 seconds until it succeeds: a package mirror or an
 // API server that does not answer yet is no reason to walk to the machine. The script holds a token, so it goes away
 // after the success.
@@ -27,6 +32,7 @@ StartLimitIntervalSec=0
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+` + ResetBeforeJoin + `
 ExecStart=/bin/bash ` + ScriptPath + `
 ExecStartPost=/bin/touch ` + DonePath + `
 ExecStartPost=/bin/rm -f ` + ScriptPath + `

@@ -60,9 +60,6 @@ func (d *podDriver) Ensure(ctx context.Context, m Machine) (State, error) {
 }
 
 func (d *podDriver) create(ctx context.Context, m Machine, p podParameters) (State, error) {
-	if m.Bootstrap == nil {
-		return State{}, invalidf("the machine has no bootstrap data to start a node pod with")
-	}
 	if p.RuntimeClassName != "" {
 		refusal, err := askCluster(ctx, d.live, m, func(hc *v1.HostedCluster) error { return CheckRuntimeClass(hc, p.RuntimeClassName) })
 		if err != nil {
@@ -76,17 +73,12 @@ func (d *podDriver) create(ctx context.Context, m Machine, p podParameters) (Sta
 	if err != nil {
 		return State{}, err
 	}
-	data, err := podBootstrap(m)
+	stored, err := d.nodeSecret(ctx, m)
 	if err != nil {
 		return State{}, err
 	}
-	secret, err := bootstrapSecret(m, roleNodePod, data)
-	if err != nil {
-		return State{}, err
-	}
-	stored, err := apply(ctx, d.client, secret)
-	if err != nil {
-		return State{}, err
+	if stored == nil {
+		return State{Lost: true, Reason: "BootstrapDataGone", Message: "The node pod is gone, and nothing is left to start it again: Cluster API's bootstrap data and the node's own copy are both deleted"}, nil
 	}
 	// The pod is managed, and this is how Kubernetes is told: without a controller `kubectl drain` wants --force. An
 	// owner must be in the pod's namespace, where the CloisterMachine is not. The Secret is made and deleted with the
@@ -110,6 +102,37 @@ func (d *podDriver) create(ctx context.Context, m Machine, p podParameters) (Sta
 		return refused(err)
 	}
 	return State{Workload: podWorkload(m), Reason: "Creating", Message: "The node pod was made"}, nil
+}
+
+// nodeSecret writes the node's copy of its bootstrap data and returns it as the API server stored it.
+//
+// A machine that ran already may come without bootstrap data, when Cluster API's Secret is gone. Its pod has to come
+// back all the same after an eviction, and the copy that is there serves: the node has joined, so it only starts
+// again. nil means that this copy is gone too.
+func (d *podDriver) nodeSecret(ctx context.Context, m Machine) (client.Object, error) {
+	if m.Bootstrap == nil {
+		if !ptr.Deref(m.Object.Status.Initialization.Provisioned, false) {
+			return nil, invalidf("the machine has no bootstrap data to start a node pod with")
+		}
+		have := &corev1.Secret{}
+		err := d.live.Get(ctx, client.ObjectKey{Namespace: m.NodesNamespace, Name: secretName(m)}, have)
+		if apierrors.IsNotFound(err) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, fmt.Errorf("read the node's bootstrap data: %w", err)
+		}
+		return have, nil
+	}
+	data, err := podBootstrap(m)
+	if err != nil {
+		return nil, err
+	}
+	secret, err := bootstrapSecret(m, roleNodePod, data)
+	if err != nil {
+		return nil, err
+	}
+	return apply(ctx, d.client, secret)
 }
 
 // refused turns an admission answer (Pod Security, a quota) into a state: the namespace may change, so it is tried

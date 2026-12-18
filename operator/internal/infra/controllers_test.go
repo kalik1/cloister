@@ -162,6 +162,15 @@ func TestMachinePaused(t *testing.T) {
 			w.cluster.Object["spec"] = map[string]any{"paused": true}
 			w.machine.DeletionTimestamp, w.machine.Finalizers = ptr.To(metav1.Now()), []string{v1.Finalizer}
 		},
+		// The owner Machine names the cluster before the labels do, or instead of them.
+		"cluster, machine without labels": func(w *world) {
+			w.cluster.Object["spec"] = map[string]any{"paused": true}
+			w.machine.Labels = nil
+		},
+		"cluster, machine without Cluster API's label": func(w *world) {
+			w.cluster.Object["spec"] = map[string]any{"paused": true}
+			delete(w.machine.Labels, capiClusterLabel)
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w, d := newWorld(), &fakeDriver{gone: true}
@@ -175,6 +184,32 @@ func TestMachinePaused(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A machine that only its owner ties to a cluster is still a machine of that cluster.
+func TestMachineWithoutLabels(t *testing.T) {
+	for name, labels := range map[string]map[string]string{
+		"none":            nil,
+		"Cloister's only": {v1.LabelCluster: "demo", v1.LabelPool: "workers"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, d := newWorld(), &fakeDriver{state: State{Provisioned: true}}
+			w.machine.Labels = labels
+			m, _, err := w.run(t, d, 1)
+			if err != nil || len(d.ensured) != 1 || d.ensured[0].Cluster != "demo" || readyReason(m) != "Running" {
+				t.Errorf("%v, driver asked %d times, %s", err, len(d.ensured), readyReason(m))
+			}
+		})
+	}
+	t.Run("nothing names a cluster", func(t *testing.T) {
+		w, d := newWorld(), &fakeDriver{}
+		w.machine.Labels = nil
+		_ = unstructured.SetNestedField(w.owner.Object, "", "spec", "clusterName")
+		m, _, err := w.run(t, d, 1)
+		if err != nil || len(d.ensured) != 0 || readyReason(m) != "Invalid" {
+			t.Errorf("%v, driver asked %d times, %s", err, len(d.ensured), readyReason(m))
+		}
+	})
 }
 
 func TestMachineProblems(t *testing.T) {
@@ -309,6 +344,25 @@ func TestWhoWakesWhom(t *testing.T) {
 	pod.Namespace = "default"
 	if got := fromWorkload(ctx, pod); got != nil {
 		t.Errorf("a pod of another namespace with the labels: %v", got)
+	}
+	// A Cluster wakes its machines, and those that do not say yet whose they are; never another cluster's.
+	machine := func(name, cluster string) *infrav1.CloisterMachine {
+		m := &infrav1.CloisterMachine{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "cloister-demo"}}
+		if cluster != "" {
+			m.Labels = map[string]string{capiClusterLabel: cluster}
+		}
+		return m
+	}
+	elsewhere := machine("elsewhere", "demo")
+	elsewhere.Namespace = "cloister-other"
+	c := testClient(t, interceptor.Funcs{}, machine("mine", "demo"), machine("unlabelled", ""), machine("theirs", "other"), elsewhere)
+	var woken []string
+	for _, req := range (&machineReconciler{Client: c}).fromCluster(ctx, w.cluster) {
+		woken = append(woken, req.Name)
+	}
+	slices.Sort(woken)
+	if !slices.Equal(woken, []string{"mine", "unlabelled"}) {
+		t.Errorf("cluster: %v", woken)
 	}
 	tcp := newObject(kindTenantControlPlane, "cloister-demo", "demo-cp")
 	tcp.SetLabels(map[string]string{v1.LabelCluster: "demo"})

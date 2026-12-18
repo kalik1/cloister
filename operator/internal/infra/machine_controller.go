@@ -1,6 +1,7 @@
 package infra
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -60,7 +61,14 @@ func (r *machineReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 
 // reconcile works on obj and leaves its findings in obj.Status; only metadata and spec are written here.
 func (r *machineReconciler) reconcile(ctx context.Context, obj *infrav1.CloisterMachine) (ctrl.Result, error) {
-	paused, err := isPaused(ctx, r.Client, obj)
+	owner, err := r.ownerMachine(ctx, obj)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	// One name for the pause and for the readiness below. The label alone is not enough: a machine that has only its
+	// owner yet would be worked on while its cluster is paused.
+	cluster := machineCluster(obj, owner)
+	paused, err := isPaused(ctx, r.Client, obj, cluster)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -75,10 +83,6 @@ func (r *machineReconciler) reconcile(ctx context.Context, obj *infrav1.Cloister
 	driver := r.drivers[obj.Spec.Driver]
 	if driver == nil {
 		return wait("DriverNotAvailable", "The driver "+obj.Spec.Driver+" is not turned on in this installation")
-	}
-	owner, err := r.ownerMachine(ctx, obj)
-	if err != nil {
-		return ctrl.Result{}, err
 	}
 	m, err := describe(obj, owner)
 	if err != nil {
@@ -97,7 +101,7 @@ func (r *machineReconciler) reconcile(ctx context.Context, obj *infrav1.Cloister
 	if err := r.addFinalizer(ctx, obj); err != nil {
 		return ctrl.Result{}, err
 	}
-	ready, err := r.infrastructureReady(ctx, obj)
+	ready, err := r.infrastructureReady(ctx, obj.Namespace, cluster)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -216,13 +220,18 @@ func (r *machineReconciler) ownerMachine(ctx context.Context, obj *infrav1.Clois
 	return nil, nil
 }
 
-func (r *machineReconciler) infrastructureReady(ctx context.Context, obj *infrav1.CloisterMachine) (bool, error) {
-	name := obj.Labels[capiClusterLabel]
+// machineCluster is the name of the machine's Cluster API Cluster: Cluster API's label, what the owner Machine says,
+// then Cloister's label. Empty when nothing says it yet.
+func machineCluster(obj *infrav1.CloisterMachine, owner *unstructured.Unstructured) string {
+	return cmp.Or(obj.Labels[capiClusterLabel], str(owner, "spec", "clusterName"), obj.Labels[v1.LabelCluster])
+}
+
+func (r *machineReconciler) infrastructureReady(ctx context.Context, namespace, name string) (bool, error) {
 	if name == "" {
-		name = obj.Labels[v1.LabelCluster]
+		return false, nil
 	}
 	cluster := newObject(kindCluster, "", "")
-	if err := r.Get(ctx, client.ObjectKey{Namespace: obj.Namespace, Name: name}, cluster); err != nil {
+	if err := r.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, cluster); err != nil {
 		if absent(err) {
 			return false, nil
 		}
@@ -292,16 +301,19 @@ func fromMachine(_ context.Context, o client.Object) []reconcile.Request {
 	return []reconcile.Request{{NamespacedName: client.ObjectKey{Namespace: u.GetNamespace(), Name: str(u, "spec", "infrastructureRef", "name")}}}
 }
 
-// fromCluster wakes every machine of a cluster: it was unpaused, or its infrastructure is ready.
+// fromCluster wakes every machine of a cluster: it was unpaused, or its infrastructure is ready. A machine without
+// Cluster API's label may be one of them, so it is woken too.
 func (r *machineReconciler) fromCluster(ctx context.Context, o client.Object) []reconcile.Request {
 	list := &infrav1.CloisterMachineList{}
-	if err := r.List(ctx, list, client.InNamespace(o.GetNamespace()), client.MatchingLabels{capiClusterLabel: o.GetName()}); err != nil {
+	if err := r.List(ctx, list, client.InNamespace(o.GetNamespace())); err != nil {
 		ctrl.LoggerFrom(ctx).Error(err, "cannot list the machines of a cluster", "cluster", client.ObjectKeyFromObject(o))
 		return nil
 	}
 	var out []reconcile.Request
 	for i := range list.Items {
-		out = append(out, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&list.Items[i])})
+		if of := list.Items[i].Labels[capiClusterLabel]; of == "" || of == o.GetName() {
+			out = append(out, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&list.Items[i])})
+		}
 	}
 	return out
 }

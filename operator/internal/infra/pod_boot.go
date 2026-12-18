@@ -46,9 +46,8 @@ ln -sf ../` + cloudconfig.UnitName + ` /etc/systemd/system/multi-user.target.wan
 exec /sbin/init
 `
 
-// podUnit joins the node once. The marker is on the node's disk, so a restarted pod goes on as the node it was. A
-// join that failed halfway leaves files that stop the next one: kubeadm reset clears them. The output also goes to
-// the pod's log.
+// podUnit joins the node once. The marker is on the node's disk, so a restarted pod goes on as the node it was. The
+// output also goes to the pod's log.
 const podUnit = `[Unit]
 Description=Join the hosted cluster (Cloister)
 Wants=containerd.service
@@ -59,7 +58,7 @@ StartLimitIntervalSec=0
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStartPre=-/bin/bash -c '[ ! -e /etc/kubernetes/pki/ca.crt ] || kubeadm reset --force'
+` + cloudconfig.ResetBeforeJoin + `
 ExecStart=/bin/bash /cloister/bootstrap.sh
 ExecStartPost=/bin/touch ` + cloudconfig.DonePath + `
 Restart=on-failure

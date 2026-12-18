@@ -2,7 +2,9 @@ package infra
 
 import (
 	"context"
+	"errors"
 	"os/exec"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -14,6 +16,8 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+
+	"github.com/kalik1/cloister/operator/internal/cloudconfig"
 )
 
 func TestPodObjects(t *testing.T) {
@@ -55,6 +59,9 @@ func TestPodScriptsAreValidShell(t *testing.T) {
 	}
 	if !strings.Contains(string(data["bootstrap.sh"]), "kubeadm join") || len(data["init"]) == 0 || len(data["unit"]) == 0 {
 		t.Error("the node pod's Secret is not complete")
+	}
+	if unit := string(data["unit"]); !strings.Contains(unit, "\n"+cloudconfig.ResetBeforeJoin+"\nExecStart=") {
+		t.Errorf("a join that failed halfway would stop every later one:\n%s", unit)
 	}
 }
 
@@ -157,6 +164,82 @@ func TestDeletedNodePod(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Cluster API's bootstrap Secret may be gone when a node that joined long ago loses its pod. The node's own copy is
+// enough to start it again; without that copy only a new machine helps.
+func TestPodComesBackWithoutNewBootstrapData(t *testing.T) {
+	for name, tc := range map[string]struct {
+		copyGone bool
+		lost     bool
+	}{
+		"the node's copy is there": {false, false},
+		"the copy is gone too":     {true, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			c := testClient(t, secretsWithUID)
+			d := NewPodDriver(c, c)
+			m := testMachine(t, "pod", `{"storageClassName":"fast"}`)
+			key := client.ObjectKey{Namespace: m.NodesNamespace, Name: m.Name}
+			if _, err := d.Ensure(ctx, m); err != nil {
+				t.Fatal(err)
+			}
+			copyKey := client.ObjectKey{Namespace: m.NodesNamespace, Name: secretName(m)}
+			before := &corev1.Secret{}
+			if err := c.Get(ctx, copyKey, before); err != nil {
+				t.Fatal(err)
+			}
+			// The fake API server stores no UID; a real one made it long ago.
+			before.UID = "uid-from-the-first-day"
+			if err := c.Update(ctx, before); err != nil {
+				t.Fatal(err)
+			}
+			// The node joined, its pod was evicted and removed, and the controller comes without bootstrap data.
+			if err := c.Delete(ctx, &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: key.Namespace, Name: key.Name}}); err != nil {
+				t.Fatal(err)
+			}
+			if tc.copyGone {
+				if err := c.Delete(ctx, before); err != nil {
+					t.Fatal(err)
+				}
+			}
+			m.Object.Status.Initialization.Provisioned = ptr.To(true)
+			m.Bootstrap, m.BootstrapRaw = nil, nil
+			st, err := d.Ensure(ctx, m)
+			if err != nil || st.Lost != tc.lost || st.Failed {
+				t.Fatalf("%+v %v", st, err)
+			}
+			pod := &corev1.Pod{}
+			err = c.Get(ctx, key, pod)
+			if tc.lost {
+				if err == nil || st.Reason != "BootstrapDataGone" {
+					t.Errorf("a pod without its Secret was made, or the reason is wrong: %+v %v", st, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("no new pod: %v", err)
+			}
+			if owner := metav1.GetControllerOf(pod); owner == nil || owner.Kind != "Secret" || owner.Name != before.Name || owner.UID != before.UID {
+				t.Errorf("the pod's controller is %+v", owner)
+			}
+			after := &corev1.Secret{}
+			if err := c.Get(ctx, copyKey, after); err != nil || !reflect.DeepEqual(after.Data, before.Data) {
+				t.Errorf("the node's copy changed: %v", err)
+			}
+		})
+	}
+	t.Run("a machine that never ran needs its data", func(t *testing.T) {
+		c := testClient(t, secretsWithUID)
+		m := testMachine(t, "pod", "")
+		m.Bootstrap = nil
+		_, err := NewPodDriver(c, c).Ensure(context.Background(), m)
+		var invalid *invalidError
+		if !errors.As(err, &invalid) {
+			t.Errorf("got %v", err)
+		}
+	})
 }
 
 func TestPodDriverLifecycle(t *testing.T) {
