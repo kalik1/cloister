@@ -4,7 +4,8 @@
  * a newer operator adds reads as it is written, not as an error.
  */
 
-import { count } from './format';
+import { count, ms } from './format';
+import { plain } from './plain';
 import { BootMedia, Condition, Host, HostedCluster, MachineStatus, NodePool, NodeProvider } from './types';
 
 /** ok: works; warn: needs a look; err: broken; move: something runs; idle: waiting, off, unknown. */
@@ -58,14 +59,32 @@ const POOL: Record<string, PhaseWord> = {
 
 export function poolPhase(p: NodePool | null | undefined): PhaseWord {
   if (p?.metadata.deletionTimestamp) return POOL.Deleting;
-  return from(POOL, p?.status?.phase, POOL.Pending);
+  return removesOnly(p) ? P('move', 'Removing nodes') : from(POOL, p?.status?.phase, POOL.Pending);
 }
 
-/** A machine from birth to death. A machine that runs but whose node is not ready needs a look. */
-export function machinePhase(m: MachineStatus): PhaseWord {
+/** The operator says Updating too when a pool only gets smaller; nothing is replaced then. */
+function removesOnly(p: NodePool | null | undefined): boolean {
+  const all = p?.status?.machines ?? [];
+  const going = all.filter(m => m.phase === 'Deleting' || m.phase === 'Deleted');
+  return p?.status?.phase === 'Updating' && going.length > 0 && going.length < all.length && all.every(m => m.upToDate || going.includes(m)) && all.length - going.length >= (p.spec.replicas ?? 1);
+}
+
+/** What the pool says about itself, without the count of nodes that stands beside it already. */
+export function poolSays(p: NodePool | null | undefined): string {
+  const s = plain(p?.status?.message ?? '');
+  const rest = s.replace(/^\d+ of \d+ nodes? (are|is) ready\.?\s*/, '');
+  return (removesOnly(p) ? rest.replace(/^Replacing nodes: \d+ of \d+ (are|is) up to date\.?\s*/, '') : rest).trim();
+}
+
+/** A new node needs some minutes for its pod network: not ready is no fault before that. */
+const NODE_STARTS = 5 * 60_000;
+export const nodeStarts = (m: MachineStatus, now = Date.now()) => !m.ready && now - (ms(m.createdAt) ?? 0) < NODE_STARTS;
+
+/** A machine from birth to death. A machine that has run for a while and whose node is not ready needs a look. */
+export function machinePhase(m: MachineStatus, now = Date.now()): PhaseWord {
   switch (m.phase) {
     case 'Running':
-      return m.ready ? P('ok', 'Ready') : P('warn', 'Running, node not ready');
+      return m.ready ? P('ok', 'Ready') : nodeStarts(m, now) ? P('move', 'Starting') : P('warn', 'Running, node not ready');
     case 'Pending':
       return P('idle', 'Waiting to start');
     case 'Provisioning':

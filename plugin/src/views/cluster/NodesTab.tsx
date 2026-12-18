@@ -11,7 +11,7 @@ import { HostedList, useHostedList } from '../../api/gateway';
 import { useClusterRights } from '../../api/permissions';
 import { count, nodesOf } from '../../model/format';
 import { liveNode, machineWord } from '../../model/machines';
-import { poolPhase } from '../../model/phase';
+import { poolPhase, poolSays } from '../../model/phase';
 import { plain } from '../../model/plain';
 import { MachineStatus, NodePool, Obj } from '../../model/types';
 import { poolTarget } from '../../model/version';
@@ -118,7 +118,7 @@ export function NodesTab({ c, pools, item }: TabProps) {
           >
             <Box sx={{ px: 2, py: 1, fontSize: t.type.small, color: t.muted, borderBottom: `1px solid ${t.rule}`, overflowWrap: 'anywhere' }}>
               {provider?.spec.displayName ?? p.spec.provider}, {size}, {poolTarget(p, c)}
-              {p.spec.kubernetesVersion ? ' (kept at this version)' : ''}. {ph.tone !== 'ok' && plain(st?.message)}
+              {p.spec.kubernetesVersion ? ' (kept at this version)' : ''}. {ph.tone !== 'ok' && poolSays(p)}
             </Box>
             <MachineTable
               cluster={name}

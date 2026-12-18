@@ -5,7 +5,7 @@
  */
 
 import { parseQuantity } from './format';
-import { machinePhase, Tone } from './phase';
+import { machinePhase, nodeStarts, Tone } from './phase';
 import { plain } from './plain';
 import { MachineStatus, Obj } from './types';
 
@@ -18,7 +18,7 @@ export interface LifeStep {
 
 const MADE_BY: Record<string, string> = { VirtualMachine: 'Its virtual machine exists.', Pod: 'Its pod exists.', Host: 'A host was chosen for it and installed.' };
 
-export function lifeSteps(m: MachineStatus): LifeStep[] {
+export function lifeSteps(m: MachineStatus, now = Date.now()): LifeStep[] {
   const kind = m.workload?.split('/')[0] ?? '';
   const failed = m.phase === 'Failed';
   const leaving = m.phase === 'Deleting' || m.phase === 'Deleted';
@@ -32,7 +32,7 @@ export function lifeSteps(m: MachineStatus): LifeStep[] {
     { id: 'asked', title: 'Asked for', state: 'done', text: 'Its pool wants one more node.' },
     { id: 'made', title: 'Made', state: state(1), text: reached[1] ? MADE_BY[kind] ?? 'Its machine exists.' : `The machine is being made.${why}` },
     { id: 'joined', title: 'Joined', state: state(2), text: reached[2] ? `It is the node ${m.nodeName || m.name} of the hosted cluster.` : `It starts, gets its keys and joins.${reached[1] ? why : ''}` },
-    { id: 'ready', title: 'Ready', state: joined && !m.ready && !failed && !leaving ? 'failed' : state(3), text: m.ready ? 'It runs workloads.' : joined ? `The node is there but not ready.${why}` : 'Its pod network starts and it can run workloads.' },
+    { id: 'ready', title: 'Ready', state: joined && !m.ready && !failed && !leaving && !nodeStarts(m, now) ? 'failed' : state(3), text: m.ready ? 'It runs workloads.' : joined ? `The node is there but not ready.${why}` : 'Its pod network starts and it can run workloads.' },
   ];
   if (leaving) steps.push({ id: 'leaving', title: 'Leaving', state: 'now', text: `Its pods are moved away, then the machine is removed.${why}` });
   return steps;

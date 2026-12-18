@@ -9,7 +9,7 @@ import { useCloister, useHostedCluster } from '../../api/context';
 import { useClusterRights } from '../../api/permissions';
 import { ms, spanWords } from '../../model/format';
 import { hostShortage } from '../../model/hosts';
-import { machinePhase, poolConditionTone, poolPhase } from '../../model/phase';
+import { machinePhase, poolConditionTone, poolPhase, poolSays } from '../../model/phase';
 import { plain } from '../../model/plain';
 import { machineAskRefusal, poolCountWords, poolVersionTargets, rolloutWords, scaleRefusal } from '../../model/poolSpec';
 import { summaryRows } from '../../model/schemaForm';
@@ -85,7 +85,7 @@ export function PoolPage({ clusterName, name, tab }: { clusterName: string; name
             <Box sx={{ fontSize: t.type.title, fontWeight: 600 }}>{poolCountWords(pool)}</Box>
             <StateLabel tone={ph.tone} wrap>
               {ph.word}
-              {pool.status?.message ? `. ${plain(pool.status.message)}` : ''}
+              {poolSays(pool) && `. ${poolSays(pool)}`}
             </StateLabel>
           </Box>
           <Box sx={{ flex: '0 1 420px', minWidth: 0 }}>

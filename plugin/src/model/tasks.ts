@@ -15,6 +15,7 @@
  * Kept per cluster in localStorage (the last 200).
  */
 
+import { plain } from './plain';
 import { Obj } from './types';
 
 export type TaskStatus = 'running' | 'done' | 'failed' | 'warning';
@@ -185,9 +186,9 @@ export function phaseWords(ph: string): string {
 /** What an object's status says about itself: its message, else the first condition that is False. */
 export function statusReason(o: Obj | null | undefined): string | undefined {
   const s = o?.status ?? {};
-  if (typeof s.message === 'string' && s.message) return s.message;
+  if (typeof s.message === 'string' && s.message) return plain(s.message);
   const bad = (s.conditions ?? []).find((c: { status?: string; message?: string }) => c.status === 'False' && c.message);
-  return bad?.message;
+  return plain(bad?.message);
 }
 
 /** Progress 0..100 when the status says: a host's installation, a boot media's download. */

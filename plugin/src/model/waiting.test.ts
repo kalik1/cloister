@@ -2,11 +2,13 @@
 
 import { attention, summarize } from './attention';
 import { conditionRows } from './conditions';
-import { cond, CONFIG, host, hostedCluster, nodePool, NOW, PROVIDERS } from './fixtures';
+import { cond, CONFIG, host, hostedCluster, machine, nodePool, NOW, PROVIDERS } from './fixtures';
 import { parseQuantity } from './format';
-import { clusterPhase, hostConditionTone, poolConditionTone } from './phase';
+import { lifeSteps } from './machines';
+import { clusterPhase, hostConditionTone, machinePhase, poolConditionTone, poolPhase, poolSays } from './phase';
 import { plain } from './plain';
 import { planOf } from './plan';
+import { statusReason } from './tasks';
 import { HostedCluster } from './types';
 import { verdict } from './verdict';
 
@@ -73,5 +75,34 @@ describe('plain words', () => {
   it('reads what the metrics server measures in billionths', () => {
     expect(parseQuantity('5564370n')).toBeCloseTo(0.00556, 4);
     expect(parseQuantity('250u')).toBeCloseTo(0.00025);
+  });
+});
+
+describe('a node that has just started, a pool that only gets smaller', () => {
+  const young = machine('a', { ready: false, createdAt: new Date(NOW - 60_000).toISOString() });
+  const old = machine('a', { ready: false });
+
+  it('a new node is starting, an old one that is not ready needs a look', () => {
+    expect(machinePhase(young, NOW)).toEqual({ tone: 'move', word: 'Starting' });
+    expect(machinePhase(old, NOW)).toEqual({ tone: 'warn', word: 'Running, node not ready' });
+    expect(lifeSteps(young, NOW).map(s => s.state)).toEqual(['done', 'done', 'done', 'now']);
+    expect(lifeSteps(old, NOW).map(s => s.state)).toEqual(['done', 'done', 'done', 'failed']);
+  });
+
+  it.each([
+    ['one leaves, the rest is up to date', 1, [machine('a'), machine('b', { phase: 'Deleting' })], 'Removing nodes', 'b: The node is being removed'],
+    ['one is old: a real replacement', 2, [machine('a', { upToDate: false }), machine('b', { phase: 'Deleting' }), machine('c')], 'Replacing nodes', 'Replacing nodes: 1 of 1 are up to date. b: The node is being removed'],
+    ['nobody leaves', 2, [machine('a'), machine('b')], 'Replacing nodes', 'Replacing nodes: 1 of 1 are up to date. b: The node is being removed'],
+  ])('%s', (_n, replicas, machines, word, says) => {
+    const p = nodePool('a', 'w', { replicas }, { phase: 'Updating', message: 'Replacing nodes: 1 of 1 are up to date. b: The node is being removed', machines });
+    expect(poolPhase(p).word).toBe(word);
+    expect(poolSays(p)).toBe(says);
+  });
+
+  it('the count is not said twice, and tasks speak plainly', () => {
+    expect(poolSays(nodePool('a', 'w', {}, { phase: 'Scaling', message: '1 of 2 nodes are ready. w-1: Waiting for a Node with spec.providerID pod://x to exist' }))).toBe('w-1 has not joined yet');
+    expect(poolSays(nodePool('a', 'w', {}, { phase: 'Scaling', message: '0 of 1 nodes are ready' }))).toBe('');
+    expect(poolSays(null)).toBe('');
+    expect(statusReason({ metadata: { name: 'a' }, status: { message: '0 of 1 nodes are ready' } })).toBe('0 of 1 node is ready');
   });
 });
