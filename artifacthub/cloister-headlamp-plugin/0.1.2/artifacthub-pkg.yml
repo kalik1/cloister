@@ -1,0 +1,18 @@
+version: 0.1.2
+name: cloister-headlamp-plugin
+displayName: "Cloister"
+createdAt: "2026-12-18T11:41:13Z"
+description: "Hosted Kubernetes clusters inside your cluster: control planes as pods, nodes as virtual machines, pods or physical machines, with isolation you can see."
+license: GPL-3.0-only
+homeURL: https://github.com/kalik1/cloister
+keywords: [kubernetes, hosted control plane, multi-tenancy, cluster-api, kamaji, kubevirt, bare metal]
+links:
+  - name: Source
+    url: https://github.com/kalik1/cloister
+  - name: Image (initContainer)
+    url: https://github.com/kalik1/cloister/pkgs/container/cloister-headlamp-plugin
+annotations:
+  headlamp/plugin/archive-url: "https://github.com/kalik1/cloister/releases/download/v0.1.2/cloister-headlamp-plugin-0.1.2.tar.gz"
+  headlamp/plugin/archive-checksum: "SHA256:cbb0e9582cfb114ad967976166cb1c646c0b43b87d1e63111be51ff323a73e71"
+  headlamp/plugin/version-compat: ">=0.46"
+  headlamp/plugin/distro-compat: "in-cluster,web"
