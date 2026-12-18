@@ -46,8 +46,8 @@ export function scalePool(v: CloisterData, p: NodePool) {
   openDialog(close => <ScaleDialog pool={p} provider={providerOf(v, p)} hosts={v.hosts.items} onClose={close} />);
 }
 
-export function autoscalePool(_v: CloisterData, p: NodePool) {
-  openDialog(close => <AutoscalingDialog pool={p} onClose={close} />);
+export function autoscalePool(v: CloisterData, p: NodePool) {
+  openDialog(close => <AutoscalingDialog pool={p} provider={providerOf(v, p)} onClose={close} />);
 }
 
 export function upgradePool(v: CloisterData, p: NodePool) {

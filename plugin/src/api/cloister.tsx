@@ -17,11 +17,10 @@
 
 import { K8s } from '@kinvolk/headlamp-plugin/lib';
 import React from 'react';
-import { cpNamespace } from '../model/names';
-import { CloisterConfig, CONFIG_NAME, GATEWAY_GROUP, GATEWAY_VERSION, HostedCluster, LABELS, NodePool, Obj, SYSTEM_NAMESPACE } from '../model/types';
+import { CloisterConfig, CONFIG_NAME, GATEWAY_GROUP, GATEWAY_VERSION, LABELS, Obj, SYSTEM_NAMESPACE } from '../model/types';
 import { useKnownClusters } from '../shell/settings';
 import { BootMediaClass, CloisterConfigClass, HostClass, HostedClusterClass, NodePoolClass, NodeProviderClass } from './classes';
-import { currentCluster, kget, objPath } from './client';
+import { currentCluster, kget } from './client';
 import { Capabilities, CloisterContext, CloisterData, GatewayState, InstallState, Lists, ListState, Permissions } from './context';
 import { apiGroupServed, useApiGroupServed } from './discovery';
 import { freshen, refetchAll, refetchKey, useFreshVersion } from './fresh';
@@ -29,6 +28,7 @@ import { useK4all } from './k4all';
 import { KeyedLists, listsFor, reportList } from './keyedLists';
 import { markAnswer } from './live';
 import { lookupFrom } from './lookup';
+import { Named, NONE_NAMED, readNamed, taskLists } from './named';
 import { cloisterAttrs, useCanState } from './permissions';
 import { KINDS } from './resources';
 
@@ -107,24 +107,16 @@ const Feed = React.memo(function Feed({ def, listKey, report }: { def: FeedDef; 
 /* ------------------------------------------------- clusters opened by name */
 
 /** Reads the named clusters and the pools of their namespaces one by one, every 10 s, while the role cannot list them. */
-function useNamedClusters(names: string[], on: boolean): { clusters: HostedCluster[]; pools: NodePool[]; loaded: boolean } {
-  const [st, setSt] = React.useState<{ clusters: HostedCluster[]; pools: NodePool[]; loaded: boolean }>({ clusters: [], pools: [], loaded: false });
+function useNamedClusters(names: string[], on: boolean): Named {
+  const [st, setSt] = React.useState<Named>(NONE_NAMED);
   const fresh = useFreshVersion();
   const sig = names.join(',');
   React.useEffect(() => {
     if (!on) return;
     let alive = true;
     const read = async () => {
-      const wanted = sig ? sig.split(',') : [];
-      const got = await Promise.all(
-        wanted.map(async n => ({
-          cluster: await kget<HostedCluster>(objPath(KINDS.HostedCluster.apiVersion, KINDS.HostedCluster.plural, n)).catch(() => null),
-          pools: await kget<{ items?: NodePool[] }>(objPath(KINDS.NodePool.apiVersion, KINDS.NodePool.plural, undefined, cpNamespace(n)))
-            .then(l => l.items ?? [])
-            .catch(() => []),
-        }))
-      );
-      if (alive) setSt({ clusters: got.map(g => g.cluster).filter((c): c is HostedCluster => !!c), pools: got.flatMap(g => g.pools), loaded: true });
+      const got = await readNamed(sig ? sig.split(',') : []);
+      if (alive) setSt(got);
     };
     read();
     const id = window.setInterval(read, 10_000);
@@ -260,7 +252,7 @@ export function CloisterProvider({ children }: { children: React.ReactNode }) {
       now,
       known,
       // Tasks wait for the cluster's own answer, never for Cloister's writes: get reads the lists as they came.
-      get: lookupFrom(new Map(FEEDS.map(f => [f.kind, read[f.name] as ListState]))),
+      get: lookupFrom(taskLists(new Map(FEEDS.map(f => [f.kind, lists[f.name] as ListState])), named)),
       refresh,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

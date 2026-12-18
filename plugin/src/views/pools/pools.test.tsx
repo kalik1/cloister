@@ -1,13 +1,14 @@
 vi.mock('@kinvolk/headlamp-plugin/lib', () => vi.importActual('../../testing/headlamp'));
 
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { fixtureData, FORBIDDEN } from '../../api/fixtureData';
 import { clearPermissionCache } from '../../api/permissions';
-import { hostedCluster, PROVIDERS } from '../../model/fixtures';
+import { hostedCluster, nodePool, PROVIDERS } from '../../model/fixtures';
 import { useNav } from '../../shell/nav';
 import { answer, forgetAnswers, list } from '../../testing/headlamp';
 import { RenderOptions, renderView } from '../../testing/render';
 import PoolsView from '.';
+import { autoscalePool } from './actions';
 
 // A whole page is drawn each time: seconds on a busy machine.
 vi.setConfig({ testTimeout: 30_000 });
@@ -106,5 +107,33 @@ describe('a new pool', () => {
     const dialog = await screen.findByRole('dialog');
     expect(dialog.textContent).toContain('clusterName: demo');
     expect(dialog.textContent).toContain('namespace: cloister-demo');
+  });
+});
+
+describe('the autoscaling of a pool', () => {
+  // A provider of physical machines under a name of its own: its driver says what it is.
+  const racks = { ...PROVIDERS.find(p => p.spec.driver === 'metal')!, metadata: { name: 'racks' } };
+  const ask = async (provider: string) => {
+    const pool = nodePool('demo', 'elastic', { provider, replicas: 1, autoscaling: { min: 1, max: 3 } });
+    const data = fixtureData({ providers: [...PROVIDERS, racks], pools: [pool] });
+    renderView(null, { data });
+    act(() => autoscalePool(data, pool));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'One less: Least nodes' }));
+    return dialog;
+  };
+
+  it('of physical machines keeps at least one node, as the operator asks', async () => {
+    const dialog = await ask('racks');
+    // Said at the field and beside the button.
+    for (const said of within(dialog).getAllByRole('alert')) expect(said.textContent).toMatch(/At least 1: the autoscaler cannot know how big the next physical machine is/);
+    expect(within(dialog).getByRole('button', { name: 'Preview the change' }).hasAttribute('disabled')).toBe(true);
+    expect(dialog.textContent).toContain('It takes free hosts of the inventory');
+  });
+
+  it('of virtual machines may go down to none', async () => {
+    const dialog = await ask('vm');
+    expect(within(dialog).queryByRole('alert')).toBeNull();
+    expect(within(dialog).getByRole('button', { name: 'Preview the change' }).hasAttribute('disabled')).toBe(false);
   });
 });

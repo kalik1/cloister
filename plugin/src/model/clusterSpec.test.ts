@@ -122,7 +122,7 @@ describe('problems', () => {
     ['a network that is not one', 'isolation.blockedCIDRs', ['lan'], 'isolation.blockedCIDRs', /lan is not a network/],
     ['an even etcd', 'etcd.replicas', 2, 'etcd.replicas', /majority/],
     ['a tiny etcd', 'etcd.size', '100Mi', 'etcd.size', /At least 1Gi/],
-    ['a bad schedule', 'etcd.snapshots', { enabled: true, schedule: 'daily' }, 'etcd.snapshots.schedule', /Five fields/],
+    ['a bad schedule', 'etcd.snapshots', { enabled: true, schedule: 'daily' }, 'etcd.snapshots.schedule', /five fields/],
     ['a node port out of range', 'endpoint.port', 8443, 'endpoint.port', /30000/],
     ['no load balancer here', 'endpoint.type', 'LoadBalancer', 'endpoint.type', /MetalLB/],
     ['a flag without dashes', 'controlPlane.apiServer.extraArgs', ['v=4'], 'controlPlane.apiServer.extraArgs', /--name=value/],
@@ -135,6 +135,25 @@ describe('problems', () => {
     const p = clusterProblems(spec(draft(), path, value), ctx());
     expect(p.map(x => x.field)).toContain(field);
     expect(p.find(x => x.field === field)?.text).toMatch(re);
+  });
+  it.each<[string, RegExp | null]>([
+    ['0 */6 * * *', null],
+    ['30 1 * * mon-fri', null],
+    ['@daily', null],
+    ['@every 6h', null],
+    ['  0 2 * * *  ', null],
+    ['0 25 * * *', /Kubernetes refuses it \(.*25.*23/],
+    ['61 * * * *', /Kubernetes refuses it \(.*61.*59/],
+    ['a b c d e', /Kubernetes refuses it/],
+    ['0 2 * *', /expected exactly 5 fields, found 4/],
+    ['@sometimes', /unrecognized descriptor/],
+    ['@every soon', /Kubernetes refuses it/],
+    ['CRON_TZ=Europe/Rome 0 2 * * *', /without a time zone.*UTC/],
+    ['TZ=UTC 0 2 * * *', /without a time zone/],
+  ])('the schedule of the snapshots: %s', (schedule, re) => {
+    const said = clusterProblems(spec(draft(), 'etcd.snapshots', { enabled: true, schedule }), ctx()).find(x => x.field === 'etcd.snapshots.schedule')?.text ?? null;
+    if (re) expect(said).toMatch(re);
+    else expect(said).toBeNull();
   });
   it('a taken name, a reserved one, and a namespace left behind', () => {
     const other: HostedCluster = { metadata: { name: 'demo' }, spec: { kubernetesVersion: 'v1.34.2' } };

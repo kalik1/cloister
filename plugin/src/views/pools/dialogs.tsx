@@ -78,9 +78,10 @@ export function ScaleDialog({ pool, provider, hosts, onClose }: { pool: NodePool
   );
 }
 
-export function AutoscalingDialog({ pool, onClose }: { pool: NodePool; onClose: () => void }) {
+export function AutoscalingDialog({ pool, provider, onClose }: { pool: NodePool; provider: NodeProvider | undefined; onClose: () => void }) {
   const [draft, setDraft] = React.useState(pool);
-  const problems = poolProblems(draft, { existing: true });
+  // With the provider: some bounds depend on what makes the nodes (physical machines: at least one).
+  const problems = poolProblems(draft, { existing: true, provider });
   return (
     <FormDialog
       title={`Autoscaling of ${pool.metadata.name}`}
@@ -89,7 +90,7 @@ export function AutoscalingDialog({ pool, onClose }: { pool: NodePool; onClose: 
       onNext={() => previewPool(pool, draft, { title: `Change the autoscaling of ${pool.metadata.name}`, action: 'Apply' })}
     >
       <Box>
-        <NodeCount pool={draft} set={(path, x) => setDraft(d => ({ ...d, spec: setAt(d.spec, path.split('.'), x) as NodePoolSpec }))} bad={f => problemOf(problems, f)} id={x => `autoscaling-${x}`} metal={pool.spec.provider === 'metal'} />
+        <NodeCount pool={draft} set={(path, x) => setDraft(d => ({ ...d, spec: setAt(d.spec, path.split('.'), x) as NodePoolSpec }))} bad={f => problemOf(problems, f)} id={x => `autoscaling-${x}`} metal={provider?.spec.driver === 'metal'} />
       </Box>
     </FormDialog>
   );

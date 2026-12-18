@@ -9,6 +9,7 @@ import { networkNameProblem, runtimeClassNameProblem } from './allowed';
 import { controlPlaneFootprint, Footprint, mostNodes, nodeNeeds, times } from './clusterSpecCapacity';
 import { cidrProblem, firstOverlap, freeRange, isIP, nodesOfPodRange, overlaps,parseCidr } from './clusterSpecCidr';
 import { poolWithPreset, PresetId, PRESETS, without,withPreset } from './clusterSpecPresets';
+import { parseCron } from './cron';
 import { bytes, count, listWords } from './format';
 import { LEVEL_MEANING, outsidePools, poolLevel, weakest } from './isolation';
 import { clusterNameProblem, cpNamespace, nodesNamespace } from './names';
@@ -157,7 +158,18 @@ export interface ClusterContext {
 
 type Say = (field: string, text: string | null | undefined, warn?: boolean) => void;
 
-const CRON = /^(@(yearly|annually|monthly|weekly|daily|midnight|hourly)|(\S+\s+){4}\S+)$/;
+/**
+ * Why Kubernetes would refuse the schedule of the snapshots' CronJob, or
+ * null. Nothing checks it before: the API server stores any text, and a bad
+ * one shows only when the operator cannot make the CronJob. A time zone in
+ * the text is refused with the zone the operator sets (UTC).
+ */
+export function scheduleProblem(schedule: string): string | null {
+  if (/TZ/.test(schedule)) return 'Write it without a time zone: snapshots are planned in UTC.';
+  const p = parseCron(schedule);
+  return p.ok ? null : `Kubernetes refuses it (${p.error.replace(/^invalid schedule: /, '')}). Write five fields, as "0 */6 * * *", or @daily, or @every 6h.`;
+}
+
 const DNS_NAME = /^(\*\.)?[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$/;
 
 /** Ranges for network rules: a single address is a range too, and one given by any of its addresses is understood. */
@@ -265,7 +277,7 @@ function controlPlaneProblems(say: Say, s: HostedClusterSpec) {
   componentProblems(say, 'etcd', e);
   const sn = e?.snapshots;
   if (sn?.enabled) {
-    if (sn.schedule && !CRON.test(sn.schedule.trim())) say('etcd.snapshots.schedule', 'Five fields, as "0 */6 * * *".');
+    if (sn.schedule) say('etcd.snapshots.schedule', scheduleProblem(sn.schedule));
     if (sn.keep !== undefined && !(sn.keep >= 1 && sn.keep <= 100)) say('etcd.snapshots.keep', 'From 1 to 100.');
     if (sn.size !== undefined) say('etcd.snapshots.size', quantityProblem(sn.size));
   }
