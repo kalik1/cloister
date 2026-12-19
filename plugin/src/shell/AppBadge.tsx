@@ -2,9 +2,8 @@
  * The app-bar badge on every Headlamp page: the worst thing that needs
  * attention among the hosted clusters (src/model/attention.ts), from lists
  * polled once a minute. Nothing is asked of a cluster that does not serve
- * Cloister's API (discovery, cached for the session), and the badge hides
- * when nothing needs a person: it is a call, not a status light. A click
- * opens Cloister.
+ * Cloister's API (discovery), and the badge hides when nothing needs a
+ * person: it is a call, not a status light. A click opens Cloister.
  */
 
 import Box from '@mui/material/Box';

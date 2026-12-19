@@ -3,7 +3,7 @@
  * cluster Headlamp shows.
  *
  * - Install: whether cloister.magesgate.com is served (discovery), and
- *   whether the gateway, the aggregated API, answers.
+ *   whether the gateway, the aggregated API, answers (src/api/install.ts).
  * - Lists: the FEEDS table. HostedClusters, NodePools and Hosts are watched
  *   (people wait for them: Headlamp watches a list only without
  *   refetchInterval); the rest are polled. A 404 means the kind is not
@@ -17,20 +17,20 @@
 
 import { K8s } from '@kinvolk/headlamp-plugin/lib';
 import React from 'react';
-import { CloisterConfig, CONFIG_NAME, GATEWAY_GROUP, GATEWAY_VERSION, LABELS, Obj, SYSTEM_NAMESPACE } from '../model/types';
+import { CloisterConfig, CONFIG_NAME, GATEWAY_GROUP, LABELS, Obj, SYSTEM_NAMESPACE } from '../model/types';
 import { useKnownClusters } from '../shell/settings';
 import { BootMediaClass, CloisterConfigClass, HostClass, HostedClusterClass, NodePoolClass, NodeProviderClass } from './classes';
-import { currentCluster, kget } from './client';
-import { Capabilities, CloisterContext, CloisterData, GatewayState, InstallState, Lists, ListState, Permissions } from './context';
-import { apiGroupServed, useApiGroupServed } from './discovery';
+import { currentCluster } from './client';
+import { Capabilities, CloisterContext, CloisterData, Lists, ListState, Permissions } from './context';
+import { useApiGroupServed } from './discovery';
 import { freshen, refetchAll, refetchKey, useFreshVersion } from './fresh';
+import { useGateway, useInstall } from './install';
 import { useK4all } from './k4all';
 import { KeyedLists, listsFor, reportList } from './keyedLists';
 import { markAnswer } from './live';
 import { lookupFrom } from './lookup';
 import { Named, NONE_NAMED, readNamed, taskLists } from './named';
 import { cloisterAttrs, useCanState } from './permissions';
-import { KINDS } from './resources';
 
 export { useCloister } from './context';
 
@@ -125,50 +125,6 @@ function useNamedClusters(names: string[], on: boolean): Named {
       window.clearInterval(id);
     };
   }, [sig, on, fresh]);
-  return st;
-}
-
-/* ---------------------------------------------------------------- install */
-
-function useInstall(cluster: string, gen: number): InstallState {
-  const [st, setSt] = React.useState<InstallState>({ status: 'checking' });
-  React.useEffect(() => {
-    let alive = true;
-    apiGroupServed(KINDS.HostedCluster.apiVersion.split('/')[0]).then(served => {
-      if (!alive) return;
-      if (served === true) setSt({ status: 'ready' });
-      else if (served === false) setSt({ status: 'notInstalled' });
-      else setSt({ status: 'unknown', reason: 'The API server did not say which APIs it serves. Check the connection and try again.' });
-    });
-    return () => {
-      alive = false;
-    };
-  }, [cluster, gen]);
-  return st;
-}
-
-/** Whether the gateway answers: asked at its version, since the group stays listed while its service is down. Asked again every minute. */
-function useGateway(cluster: string, gen: number): GatewayState {
-  const [st, setSt] = React.useState<GatewayState>('checking');
-  React.useEffect(() => {
-    let alive = true;
-    const ask = () =>
-      kget(`/apis/${GATEWAY_VERSION}`).then(
-        () => alive && setSt('ready'),
-        (e: any) => {
-          if (!alive) return;
-          const s = Number(e?.status);
-          // A 403 comes from the API server's own check: the gateway is there.
-          setSt(s === 403 ? 'ready' : s === 404 ? 'missing' : s === 502 || s === 503 ? 'unavailable' : 'unknown');
-        }
-      );
-    ask();
-    const id = window.setInterval(ask, 60_000);
-    return () => {
-      alive = false;
-      window.clearInterval(id);
-    };
-  }, [cluster, gen]);
   return st;
 }
 

@@ -5,6 +5,7 @@
  */
 
 import React from 'react';
+import { K4allPart } from '../model/k4allInstall';
 import { Lookup } from '../model/tasks';
 import { BootMedia, CloisterConfig, Host, HostedCluster, NodePool, NodeProvider, Obj } from '../model/types';
 
@@ -20,8 +21,8 @@ export interface ListState<T extends Obj = Obj> {
 
 export type InstallState =
   | { status: 'checking' }
-  /** cloister.magesgate.com is not served. */
-  | { status: 'notInstalled' }
+  /** cloister.magesgate.com is not served, or k4all has not finished with it. `k4all`: the parts it is installing. */
+  | { status: 'notInstalled'; k4all?: K4allPart[] }
   /** Discovery could not tell. */
   | { status: 'unknown'; reason: string }
   | { status: 'ready' };

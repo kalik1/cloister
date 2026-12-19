@@ -46,6 +46,21 @@ describe('without the engine', () => {
     expect(screen.getByRole('link', { name: 'its settings' }).getAttribute('href')).toBe('/k4all/settings?tab=features');
   });
 
+  it('says how far k4all is with installing it, not what to install', () => {
+    gate({ status: 'notInstalled', k4all: [{ name: 'cloister-engine', state: 'done' }, { name: 'cloister', state: 'running' }] }, true);
+    expect(screen.getByRole('heading', { name: 'k4all is installing Cloister' })).toBeTruthy();
+    expect(screen.getAllByRole('listitem').map(li => li.textContent)).toEqual(['cloister-engineInstalled', 'cloisterBeing installed']);
+    expect(screen.getByRole('link', { name: "k4all's settings" }).getAttribute('href')).toBe('/k4all/settings?tab=features');
+    expect(screen.queryByText(/a cluster administrator installs/)).toBeNull();
+  });
+
+  it('says why k4all could not', () => {
+    gate({ status: 'notInstalled', k4all: [{ name: 'cloister-engine', state: 'failed', message: 'dial tcp: no such host' }] }, true);
+    expect(screen.getByRole('heading', { name: 'k4all could not install Cloister yet' })).toBeTruthy();
+    expect(screen.getByText('dial tcp: no such host')).toBeTruthy();
+    expect(screen.getByText(/tries again on its own/)).toBeTruthy();
+  });
+
   it('says when it cannot tell, and tries again', () => {
     gate({ status: 'unknown', reason: 'The API server answers 503.' } as InstallState);
     expect(screen.getByText('The API server answers 503.')).toBeTruthy();

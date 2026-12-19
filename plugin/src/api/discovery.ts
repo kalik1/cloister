@@ -1,8 +1,9 @@
 /*
  * API group discovery: whether the current cluster serves a group
- * (GET /apis/<group>), asked once per cluster and group. Each caller says
- * how to read the answer; an answer read as unknown (null) is not kept, so
- * the next caller asks again.
+ * (GET /apis/<group>). Each caller says how to read the answer. Only "it is
+ * served" is kept for the session: what is not there now may be installed a
+ * minute later, so the next caller asks again, and lookAgain() makes every
+ * useApiGroupServed() on screen ask too.
  */
 
 import React from 'react';
@@ -16,7 +17,15 @@ export const servedOrNot: DiscoveryRead = status => (status === 200 ? true : sta
 
 const cache = new Map<string, Promise<boolean | null>>();
 
-/** Whether the current cluster serves `group`, as `read` takes the answer; kept for the session unless unknown. */
+/** Every useApiGroupServed() on screen. */
+const listeners = new Set<() => void>();
+
+/** Asks again about the groups on screen that were not served. */
+export function lookAgain() {
+  listeners.forEach(l => l());
+}
+
+/** Whether the current cluster serves `group`, as `read` takes the answer. Callers at the same time share one request; a yes is kept for the session. */
 export function apiGroupServed(group: string, read: DiscoveryRead = servedOrNot): Promise<boolean | null> {
   const key = `${currentCluster()}\n${group}`;
   let p = cache.get(key);
@@ -27,7 +36,7 @@ export function apiGroupServed(group: string, read: DiscoveryRead = servedOrNot)
         (e: any) => read(Number(e?.status) || 0)
       )
       .then(v => {
-        if (v === null) cache.delete(key);
+        if (v !== true) cache.delete(key);
         return v;
       });
     cache.set(key, p);
@@ -35,16 +44,21 @@ export function apiGroupServed(group: string, read: DiscoveryRead = servedOrNot)
   return p;
 }
 
-/** Whether the current cluster serves `group`; null until discovery answers, or when it cannot tell. `read`: a module-level function. */
+/** Whether the current cluster serves `group`; null until discovery answers, or when it cannot tell. Asked again on lookAgain(). `read`: a module-level function. */
 export function useApiGroupServed(group: string, read: DiscoveryRead = servedOrNot): boolean | null {
   const [on, setOn] = React.useState<boolean | null>(null);
+  const [looks, again] = React.useReducer((n: number) => n + 1, 0);
   const cluster = currentCluster();
+  React.useEffect(() => {
+    listeners.add(again);
+    return () => void listeners.delete(again);
+  }, []);
   React.useEffect(() => {
     let alive = true;
     apiGroupServed(group, read).then(v => alive && setOn(v));
     return () => {
       alive = false;
     };
-  }, [cluster, group, read]);
+  }, [cluster, group, read, looks]);
   return on;
 }

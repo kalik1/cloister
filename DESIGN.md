@@ -179,6 +179,12 @@ badge). Sibling of Cairn's stones, Hangar's chassis and Cellar's doorway.
   provider): whether the API group is served, whether the gateway answers (asked at its
   version: the group stays listed while its service is down), every list, permissions,
   one clock for ages.
+- **Until Cloister is there** (`api/install.ts`) the page looks for it every 5 seconds,
+  and discovery keeps only a yes: the console may start before what it shows, and nobody
+  should have to reload. The gateway is asked as often until it answers. While k4all
+  installs Cloister, the page says how far it is (`model/k4allInstall.ts`: the components
+  behind the feature's gate), also when it stopped between the CRDs and the gateway; a
+  role that may not read k4all's objects gets the general page.
 - **Lists** (the FEEDS table): HostedClusters, NodePools and Hosts are watched (people
   wait for them); the rest are polled every 10 to 60 seconds. A 404 marks a kind
   missing, a 403 forbidden: never "none".
@@ -212,14 +218,15 @@ plugin/src/
   api/          client, context (useCloister), cloister (the provider, FEEDS), keyedLists,
                 polled (lists read while shown), gateway, podData (pods, logs, jobs, use of
                 a namespace here), lookup, permissions, resources (KINDS), classes,
-                discovery, k4all, fresh, apply, tasks, files, derived, fixtureData (tests)
+                discovery, install (is Cloister here), k4all, fresh, apply, tasks, files,
+                derived, fixtureData (tests)
   model/        pure logic with tests: types, names, phase, version, isolation, reach (who
                 reaches whom), conditions, attention, verdict, plan (the drawing), capacity,
                 machines, workloads, snapshots, restore, cron, certificates, upgrade, access,
                 belongs, logs, search, tasks, diff, patch, steps, format, plain (the
                 operator's words put plainly), allowed (what a cluster lets its pools
-                choose), fixtures; and the wizards' (schemaForm, poolSpec, clusterSpec*,
-                hosts, bootmedia)
+                choose), k4allInstall (how far k4all is with installing it), fixtures; and
+                the wizards' (schemaForm, poolSpec, clusterSpec*, hosts, bootmedia)
   ui/           tokens, kit, Mark, Plan, DataTable, EventTable, Subtabs, Copy, LogViewer,
                 PodLogs, YamlPanel, ChangeDialog, dialogs, form, FieldTheme
   views/        overview, clusters, cluster (the page and its tabs), activity; create,

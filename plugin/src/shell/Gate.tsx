@@ -1,16 +1,20 @@
 /*
  * What Cloister shows instead of a view when the engine is not there:
- * still looking, not installed (what to install), or an API server that
- * does not say. Also the small notice a view shows for a list it may not
- * read, and for the gateway when it does not answer.
+ * still looking, being installed by k4all (how far it is), not installed
+ * (what to install), or an API server that does not say. Also the small
+ * notice a view shows for a list it may not read, and for the gateway when
+ * it does not answer.
  */
 
 import Box from '@mui/material/Box';
 import CircularProgress from '@mui/material/CircularProgress';
 import React from 'react';
 import { InstallState, ListState, useCloister } from '../api/context';
+import { K4allPart } from '../model/k4allInstall';
+import { Tone } from '../model/phase';
 import { GATEWAY_VERSION } from '../model/types';
 import { Action, Mono, Notice, Page, RLink } from '../ui/kit';
+import { StateLabel } from '../ui/Mark';
 import { useTokens } from '../ui/useTokens';
 import { k4allAddonUrl } from './nav';
 
@@ -59,10 +63,51 @@ export function NotInstalled() {
   );
 }
 
+const PART: Record<K4allPart['state'], [Tone, string]> = {
+  waiting: ['idle', 'Not installed yet'],
+  running: ['move', 'Being installed'],
+  done: ['ok', 'Installed'],
+  failed: ['err', 'Failed'],
+};
+
+/** k4all is installing Cloister: how far it is. */
+export function Installing({ parts }: { parts: K4allPart[] }) {
+  const v = useCloister();
+  const t = useTokens();
+  const features = k4allAddonUrl('features');
+  const failed = parts.some(p => p.state === 'failed');
+  return (
+    <Page title={failed ? 'k4all could not install Cloister yet' : 'k4all is installing Cloister'} actions={<Action icon="mdi:refresh" onClick={v.refresh}>Check again</Action>}>
+      <Box sx={{ maxWidth: '75ch', fontSize: t.type.body, lineHeight: 1.6 }}>
+        <p>
+          Cloister is turned on in {features ? <RLink to={features}>k4all&apos;s settings</RLink> : "k4all's settings"}. This page opens on its own when it is there: you do not have to
+          reload.
+        </p>
+        <Box component="ul" aria-label="What k4all installs" sx={{ listStyle: 'none', m: 0, p: 0, '& li': { mb: 1 } }}>
+          {parts.map(p => (
+            <li key={p.name}>
+              <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'baseline', flexWrap: 'wrap' }}>
+                <Mono>{p.name}</Mono>
+                <StateLabel tone={PART[p.state][0]}>{PART[p.state][1]}</StateLabel>
+              </Box>
+              {p.message && <Box sx={{ color: t.muted, overflowWrap: 'anywhere' }}>{p.message}</Box>}
+            </li>
+          ))}
+        </Box>
+        <p>
+          {failed
+            ? 'k4all tries again on its own, unless its message asks for something.'
+            : 'It takes a few minutes. k4all goes through all its components before it says which are done, and waits while it upgrades a node.'}
+        </p>
+      </Box>
+    </Page>
+  );
+}
+
 export function InstallGate({ install }: { install: InstallState }) {
   const v = useCloister();
   if (install.status === 'checking') return <Loading />;
-  if (install.status === 'notInstalled') return <NotInstalled />;
+  if (install.status === 'notInstalled') return install.k4all ? <Installing parts={install.k4all} /> : <NotInstalled />;
   if (install.status === 'unknown')
     return (
       <Page title="Cloister cannot tell whether its engine is here">
