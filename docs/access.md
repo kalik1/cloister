@@ -7,7 +7,7 @@ You get in by one of three ways:
 
 | Way | Good for | Ends |
 |---|---|---|
-| The console, or `kubectl` through the gateway | daily work | when your rights here end |
+| The console, [Headlamp's own pages](#in-headlamps-list-of-clusters), or `kubectl` through the gateway | daily work | when your rights here end |
 | A kubeconfig | tools and pipelines outside this cluster | on the date you choose, 10 minutes to 30 days |
 | A join token | adding a machine you prepare by hand | on the date you choose, 10 minutes to 24 hours |
 
@@ -20,6 +20,7 @@ The chart installs three ClusterRoles. Nobody has one until you bind it. They ar
 |---|---|---|---|
 | See clusters, pools, machines, hosts and boot media | yes | yes | yes |
 | Look inside a hosted cluster, without Secrets | yes | yes | yes |
+| Open a hosted cluster that is in Headlamp's list | to look | to look | as administrator |
 | Make, change, scale and delete node pools; take snapshots | | yes | yes |
 | Get a read-only kubeconfig | | yes | yes |
 | Work inside a hosted cluster as its administrator; restore a snapshot | | | yes |
@@ -96,8 +97,68 @@ SERVER=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}
 kubectl --server "$SERVER/apis/gateway.cloister.magesgate.com/v1alpha1/hostedclusters/demo/proxy" get nodes
 ```
 
-Watches, logs, `exec`, `attach` and `port-forward` work too. With read-only access `kubectl auth can-i` does not: it
-asks with a POST, which the gateway lets only administrators send.
+Watches, logs, `exec`, `attach` and `port-forward` work too. So does `kubectl auth can-i`: it tells what you may do
+inside as the person the gateway lets you in as.
+
+## In Headlamp's list of clusters
+
+Cloister's own pages show what runs in a hosted cluster. Headlamp can also have the cluster in its own list of
+clusters, next to this one: every page Headlamp has then works on it, with a terminal in a pod and the YAML editor.
+
+Turn it on for a cluster in the console (**Access**, or **People** when you make or edit it), or in its object:
+
+```yaml
+spec:
+  access:
+    listInHeadlamp: true
+```
+
+Headlamp is given no credential. Cloister writes a kubeconfig without one into the ConfigMap `cloister-clusters` of
+Headlamp's namespace; the address of each cluster in it is the gateway's, at this cluster's own API server. So:
+
+- you sign in to the cluster in Headlamp with the token you use for this cluster, once for each hosted cluster;
+- you do in it what your role here allows, and the gateway checks that at every call;
+- nothing has to be kept safe or taken back, and taking the cluster off the list takes no right from anybody.
+
+Until you have signed in, Headlamp's list of clusters says "Insufficient permissions" beside the cluster: open it,
+and Headlamp asks for the token. Everybody who can open Headlamp sees the names of the listed clusters.
+
+A cluster cannot be listed under the name Headlamp gives this cluster (`main`, unless Headlamp was told another):
+Headlamp would show the hosted cluster in its place. At most 200 clusters are listed.
+
+### What Headlamp needs
+
+k4all sets this up. Elsewhere, tell Cloister's chart where Headlamp runs, and by what name Headlamp calls this
+cluster:
+
+```yaml
+headlamp:
+  namespace: kube-system   # the default is headlamp; empty keeps no list
+  clusterName: main        # config.inClusterContextName of Headlamp's chart
+```
+
+and give Headlamp's chart these values. Headlamp then reads the list again whenever it changes, within a minute:
+
+```yaml
+config:
+  watchPlugins: true                             # Headlamp watches its kubeconfig files only with this
+  extraArgs:
+    - -kubeconfig=/headlamp/cloister/config
+volumes:
+  - name: cloister-clusters
+    configMap: {name: cloister-clusters, optional: true}
+volumeMounts:
+  - name: cloister-clusters
+    mountPath: /headlamp/cloister                # the whole directory: a single file (subPath) is never updated
+    readOnly: true
+```
+
+Headlamp must run in this cluster, with its ServiceAccount's files mounted (the default): the list names the
+certificate authority every pod has. `CloisterConfig.status.headlamp` and its condition `HeadlampList` say what
+Cloister wrote, and Settings shows it.
+
+If Headlamp signs people in with OIDC, it still asks for a token for each listed cluster: Headlamp keeps one
+sign-in for each cluster of its list, and its own OIDC settings are for this cluster only.
 
 ## Kubeconfigs
 
@@ -189,6 +250,7 @@ rules:
 | To do | You need on `gateway.cloister.magesgate.com` |
 |---|---|
 | read, without Secrets | `get hostedclusters/proxy` |
+| ask what you may do inside (`kubectl auth can-i`, the sign-in of Headlamp) | `get` and `create hostedclusters/proxy` |
 | everything, also reading Secrets and `exec` | `get`, `create`, `update`, `patch` and `delete hostedclusters/proxy` |
 | get a read-only kubeconfig | `create hostedclusters/kubeconfig` and `create hostedclusters/viewerkubeconfig` |
 | get an administrator kubeconfig | `create hostedclusters/kubeconfig` and `create hostedclusters/adminkubeconfig` |
@@ -196,7 +258,9 @@ rules:
 | download boot media | `create bootmedia/download` |
 
 It is `update` that makes you the administrator inside. With `create` or `delete` and no `update`, you can change
-nothing.
+nothing: `create` then lets through only the three questions Kubernetes asks with a POST and stores nowhere, who
+you are and what you may do (SelfSubjectReview, SelfSubjectAccessReview, SelfSubjectRulesReview). Headlamp asks one
+when you sign in, so a role of your own with `get` alone cannot open a cluster in Headlamp.
 
 ## If it does not work
 
@@ -209,6 +273,8 @@ nothing.
 | `demo answered that the call is not signed in (401)` | Try again in a moment: the cluster's keys may have just changed. If it goes on, a node or an added API of that cluster refuses its API server: see their logs. |
 | `demo answered with a redirect to another server` | The gateway follows no redirect that leaves the hosted cluster. Open that address yourself, if you trust it. |
 | `you have 300 watches and sessions open` | Close some console windows. |
+| Headlamp does not show a cluster that is listed | Look at the condition `HeadlampList` of the CloisterConfig. If it is true, Headlamp does not mount the ConfigMap `cloister-clusters`, or does not watch it: see [What Headlamp needs](#what-headlamp-needs). |
+| Headlamp says `Insufficient permissions` beside a cluster | You have not signed in to it in Headlamp: open it and give your token of this cluster. If it stays, your role here has no `get` and `create` on `hostedclusters/proxy` for it. |
 
 While the gateway's APIService exists and no gateway runs, Kubernetes cannot finish deleting any namespace. `helm
 uninstall` removes both. If you remove the gateway by hand, delete the APIService first.

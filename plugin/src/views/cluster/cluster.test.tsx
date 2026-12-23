@@ -5,7 +5,7 @@ import { fixtureData, FORBIDDEN } from '../../api/fixtureData';
 import { clearPermissionCache } from '../../api/permissions';
 import { clusterPod, CONFIG, fixtureLists, hostedCluster, nodePool } from '../../model/fixtures';
 import { useNav } from '../../shell/nav';
-import { answer, forgetAnswers, list, refusal, requests } from '../../testing/headlamp';
+import { answer, forgetAnswers, list, refusal, requests, setHeadlampClusters } from '../../testing/headlamp';
 import { RenderOptions,renderView } from '../../testing/render';
 import ClustersView from '../clusters';
 
@@ -29,6 +29,7 @@ function allow(no: RegExp = /^$/) {
 
 beforeEach(() => {
   forgetAnswers();
+  setHeadlampClusters([{ name: 'lab', server: 'https://10.96.0.1:443' }]);
   clearPermissionCache();
   window.localStorage.clear();
   allow();
@@ -277,6 +278,42 @@ describe('access', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Give access' }));
     expect((await screen.findByRole('dialog')).textContent).toContain('They see this cluster here');
   });
+
+  it('lists the cluster in Headlamp through the preview, and says that no credential goes there', async () => {
+    open('demo/access');
+    fireEvent.click(screen.getByRole('button', { name: 'List it in Headlamp' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.textContent).toContain('Headlamp is given no credential');
+    expect(dialog.textContent).toContain('listInHeadlamp: true');
+  });
+
+  it('opens a listed cluster in Headlamp, and says that Headlamp asks for a sign-in', () => {
+    const lists = fixtureLists();
+    const demo = lists.clusters.find(c => c.metadata.name === 'demo')!;
+    demo.spec.access = { ...demo.spec.access, listInHeadlamp: true };
+    const config = { ...CONFIG, status: { ...CONFIG.status, headlamp: { ...CONFIG.status!.headlamp!, clusters: ['demo'] } } };
+    setHeadlampClusters([{ name: 'lab' }, { name: 'demo', server: 'https://kubernetes.default.svc/apis/gateway.cloister.magesgate.com/v1alpha1/hostedclusters/demo/proxy' }]);
+    open('demo/access', { data: fixtureData({ clusters: lists.clusters, config }) });
+    expect(screen.getByRole('button', { name: 'Open it in Headlamp' })).toBeTruthy();
+    expect(screen.getByText(/give the token you use for this cluster/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Take it off the list' })).toBeTruthy();
+  });
+
+  it('says where a cluster waits that Headlamp does not show yet', () => {
+    const lists = fixtureLists();
+    const demo = lists.clusters.find(c => c.metadata.name === 'demo')!;
+    demo.spec.access = { ...demo.spec.access, listInHeadlamp: true };
+    const config = { ...CONFIG, status: { ...CONFIG.status, headlamp: { ...CONFIG.status!.headlamp!, clusters: ['demo'] } } };
+    open('demo/access', { data: fixtureData({ clusters: lists.clusters, config }) });
+    expect(screen.getByText(/Headlamp does not mount that ConfigMap/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Open it in Headlamp' })).toBeNull();
+  });
+
+  it('a Cloister that keeps no list for Headlamp turns the switch off, with the reason', () => {
+    const config = { ...CONFIG, status: { ...CONFIG.status, headlamp: undefined } };
+    open('demo/access', { data: fixtureData({ config }) });
+    expect((screen.getByRole('button', { name: 'List it in Headlamp' }) as HTMLButtonElement).disabled).toBe(true);
+  });
 });
 
 describe('the upgrade', () => {
@@ -318,6 +355,14 @@ describe('edit, events and YAML', () => {
     expect(screen.getByLabelText('Quota: memory').closest('[inert]')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /^Add-ons/ }));
     expect(screen.getByRole('checkbox', { name: /^Metrics server/ }).closest('[inert]')).toBeNull();
+  });
+
+  it('edit: the switch that lists the cluster in Headlamp is with the people', () => {
+    open('demo/edit');
+    fireEvent.click(screen.getByRole('button', { name: /^People/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /^List it in Headlamp/ }));
+    expect(screen.getByRole('button', { name: /^People.*listed in Headlamp/ })).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Review the change' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('edit: who can create clusters changes those parts too, and limits the Services with an address', () => {

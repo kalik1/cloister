@@ -8,8 +8,18 @@
 # Helm replaces lists instead of merging them: if your values already have
 # initContainers, volumes or volumeMounts (other plugins, for example), add
 # these entries to your lists instead of passing this file as it is.
+#
+# The entries named cloister-clusters let Headlamp list the hosted clusters
+# that ask for it (spec.access.listInHeadlamp, docs/access.md): Cloister
+# writes a kubeconfig without credentials into that ConfigMap of Headlamp's
+# namespace, and Headlamp reads it again when it changes. Without them the
+# console works all the same. If your values already pass -kubeconfig, add
+# this path to it after a colon.
 config:
   pluginsDir: /headlamp/plugins
+  watchPlugins: true
+  extraArgs:
+    - -kubeconfig=/headlamp/cloister/config
 initContainers:
   - name: cloister-plugin
     image: ghcr.io/kalik1/cloister-headlamp-plugin:0.1.4
@@ -27,5 +37,7 @@ initContainers:
     volumeMounts: [{name: cloister-plugin, mountPath: /cloister-plugin}]
 volumes:
   - {name: cloister-plugin, emptyDir: {sizeLimit: 16Mi}}
+  - {name: cloister-clusters, configMap: {name: cloister-clusters, optional: true}}
 volumeMounts:
   - {name: cloister-plugin, mountPath: /headlamp/plugins/cloister-headlamp-plugin, readOnly: true}
+  - {name: cloister-clusters, mountPath: /headlamp/cloister, readOnly: true}

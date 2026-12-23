@@ -17,10 +17,12 @@ rules:
   - apiGroups: [cluster.x-k8s.io]
     resources: [clusters, machines, machinesets, machinedeployments, machinehealthchecks]
     verbs: [get, list, watch]
-  # What is inside the hosted clusters, without Secrets.
+  # What is inside the hosted clusters, without Secrets. "create" is for the questions about oneself, which Kubernetes
+  # makes a POST (who am I, what may I do): Headlamp's sign-in and "kubectl auth can-i" ask them. The gateway
+  # forwards no other POST without "update".
   - apiGroups: [gateway.cloister.magesgate.com]
     resources: [hostedclusters/proxy]
-    verbs: [get]
+    verbs: [get, create]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -49,7 +51,7 @@ rules:
     verbs: [patch]
   - apiGroups: [gateway.cloister.magesgate.com]
     resources: [hostedclusters/proxy]
-    verbs: [get]
+    verbs: [get, create]
   - apiGroups: [gateway.cloister.magesgate.com]
     resources: [hostedclusters/kubeconfig, hostedclusters/viewerkubeconfig]
     verbs: [create]

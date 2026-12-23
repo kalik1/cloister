@@ -32,6 +32,7 @@ const ROUTES: Record<string, (p: Record<string, string>) => string> = {
   cloister: p => ['/cloister', p.view, p.a, p.b, p.c].filter(Boolean).join('/'),
   Pod: p => `/pods/${p.namespace}/${p.name}`,
   'k4all-settings': () => '/k4all/settings',
+  cluster: p => `/c/${p.cluster}/`,
   hangar: p => `/hangar/${p.view}/${p.a}/${p.b}`,
 };
 
@@ -54,7 +55,13 @@ export const Router = {
   },
 };
 
-export const K8s = { ResourceClasses: {} };
+/** The clusters Headlamp lists, as its own configuration has them; null while it has not loaded. */
+let clustersConf: Record<string, { name: string; server?: string }> | null = { lab: { name: 'lab', server: 'https://10.96.0.1:443' } };
+export function setHeadlampClusters(clusters: { name: string; server?: string }[] | null) {
+  clustersConf = clusters && Object.fromEntries(clusters.map(c => [c.name, c]));
+}
+
+export const K8s = { ResourceClasses: {}, useClustersConf: () => clustersConf };
 export const CommonComponents = { SectionBox: ({ children }: { children: unknown }) => children };
 /** The sections registered on Headlamp's details pages, for tests to render. */
 export const detailsSections: ((p: { resource: unknown }) => unknown)[] = [];

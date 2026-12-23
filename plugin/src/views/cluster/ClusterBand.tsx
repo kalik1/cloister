@@ -11,6 +11,7 @@ import React from 'react';
 import { useCloister } from '../../api/context';
 import { useClusterRights } from '../../api/permissions';
 import { count, nodesOf } from '../../model/format';
+import { headlampBlock } from '../../model/headlamp';
 import { isolationSentence, layers, LEVEL_WORDS } from '../../model/isolation';
 import { titleOf } from '../../model/names';
 import { awaitedNodes, clusterPhase } from '../../model/phase';
@@ -26,7 +27,7 @@ import { Plan } from '../../ui/Plan';
 import { bandButton, bandPrimaryButton, tabular } from '../../ui/tokens';
 import { useTokens } from '../../ui/useTokens';
 import { usePlan } from '../clusters/PlanCard';
-import { deleteCluster, deleteReason, editReason, setPaused, setProtection, snapshotNow, snapshotReason } from './actions';
+import { deleteCluster, deleteReason, editReason, setHeadlamp, setPaused, setProtection, snapshotNow, snapshotReason } from './actions';
 import { kubeconfigReason, openKubeconfig } from './kubeconfig';
 
 /** Why "Upgrade" is off, or null. */
@@ -72,6 +73,9 @@ function MoreMenu({ c, pools }: { c: HostedCluster; pools: NodePool[] }) {
         {item('Take an etcd snapshot now', snapshotReason(c, rights), () => snapshotNow(c))}
         {item(c.spec.paused ? 'Resume it' : 'Pause it', edit, () => setPaused(c, !c.spec.paused))}
         {item(c.spec.deletionProtection ? 'Stop protecting it from deletion' : 'Protect it from deletion', edit, () => setProtection(c, !c.spec.deletionProtection))}
+        {c.spec.access?.listInHeadlamp
+          ? item("Take it off Headlamp's list of clusters", edit, () => setHeadlamp(c, false))
+          : item('List it in Headlamp', edit ?? headlampBlock(name, v.config), () => setHeadlamp(c, true))}
         {item('Delete the cluster', deleteReason(c, rights), () => deleteCluster(c, pools, v.hosts.items, () => nav.push(hrefFor('clusters'))), true)}
       </Menu>
     </>

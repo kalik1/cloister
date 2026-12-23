@@ -15,11 +15,14 @@ import (
 
 // Decide says as whom a call to a hosted cluster is forwarded:
 //
-//	call               without "update hostedclusters/proxy"    with it
-//	GET, HEAD          viewer, if "get" is allowed              administrator, if "get" is allowed
-//	any other method   refused                                  administrator
+//	call                    without "update hostedclusters/proxy"    with it
+//	GET, HEAD               viewer, if "get" is allowed              administrator, if "get" is allowed
+//	a question about self   viewer, if "get" is allowed              administrator
+//	any other method        refused                                  administrator
 //
 // Reading Secrets, sessions in pods (a GET, over WebSocket) and proxied applications need the administrator.
+// A question about self is a POST that changes nothing (Target.asksAboutSelf). The management API server lets it
+// through to the gateway only with "create hostedclusters/proxy", which the roles of readers have for this alone.
 // The returned error is the API status to answer with.
 func Decide(ctx context.Context, authz authorizer.Authorizer, caller user.Info, cluster, method string, t *Target) (api.Role, error) {
 	read := false
@@ -30,13 +33,19 @@ func Decide(ctx context.Context, authz authorizer.Authorizer, caller user.Info, 
 	default:
 		return "", apierrors.NewMethodNotSupported(proxyResource, method)
 	}
-	if read {
+	mayRead := func() error {
 		allowed, err := Allowed(ctx, authz, caller, "get", cluster, api.SubresourceProxy)
 		if err != nil {
-			return "", err
+			return err
 		}
 		if !allowed {
-			return "", forbidden(cluster, fmt.Errorf("this needs the right to get %s", proxyResource))
+			return forbidden(cluster, fmt.Errorf("this needs the right to get %s", proxyResource))
+		}
+		return nil
+	}
+	if read {
+		if err := mayRead(); err != nil {
+			return "", err
 		}
 	}
 	admin, err := Allowed(ctx, authz, caller, "update", cluster, api.SubresourceProxy)
@@ -48,6 +57,12 @@ func Decide(ctx context.Context, authz authorizer.Authorizer, caller user.Info, 
 	}
 	if err := t.checkViewer(method); err != nil {
 		return "", forbidden(cluster, fmt.Errorf("%w: this needs the right to update %s", err, proxyResource))
+	}
+	if !read {
+		// The question about self: it is answered to those who may read.
+		if err := mayRead(); err != nil {
+			return "", err
+		}
 	}
 	return api.RoleViewer, nil
 }

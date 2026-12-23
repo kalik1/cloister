@@ -97,6 +97,12 @@ spec:
                       type: object
                       x-kubernetes-map-type: atomic
                     type: array
+                  listInHeadlamp:
+                    description: |-
+                      ListInHeadlamp puts the cluster in Headlamp's own list of clusters, next to this one: every page Headlamp has
+                      for a cluster then works on it. Headlamp gets no credential: it reaches the cluster through the gateway, and
+                      each person signs in to it as to this cluster, with the rights they have here.
+                    type: boolean
                   viewers:
                     description: Viewers see the cluster and get read-only kubeconfigs.
                     items:

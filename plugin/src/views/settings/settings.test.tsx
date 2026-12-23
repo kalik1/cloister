@@ -2,10 +2,12 @@ vi.mock('@kinvolk/headlamp-plugin/lib', () => vi.importActual('../../testing/hea
 
 import { fireEvent, screen } from '@testing-library/react';
 import { fixtureData, FORBIDDEN } from '../../api/fixtureData';
+import { cond, CONFIG } from '../../model/fixtures';
 import { useNav } from '../../shell/nav';
 import { forgetAnswers } from '../../testing/headlamp';
 import { RenderOptions, renderView } from '../../testing/render';
 import SettingsView from '.';
+import { headlampFinding } from './info';
 
 // A whole page is drawn each time: seconds on a busy machine.
 vi.setConfig({ testTimeout: 30_000 });
@@ -61,4 +63,21 @@ it('keeps the preferences in the browser', () => {
 it('shows why a role cannot read the settings', () => {
   open('', { data: fixtureData({ configs: FORBIDDEN }) });
   expect(document.body.textContent).toMatch(/role/i);
+});
+
+describe("Headlamp's list of clusters, among what Cloister found", () => {
+  const listed = (clusters: string[], conditions: ReturnType<typeof cond>[] = []) => ({ ...CONFIG, status: { ...CONFIG.status, headlamp: { ...CONFIG.status!.headlamp!, clusters }, conditions } });
+  it('is off without a fault when the chart names no namespace of Headlamp', () => {
+    expect(headlampFinding({ ...CONFIG, status: { ...CONFIG.status, headlamp: undefined } }, 0)).toMatchObject({ tone: 'idle', word: 'Off' });
+  });
+  it('counts the clusters it lists, and says where', () => {
+    const f = headlampFinding(listed(['a', 'b']), 2);
+    expect(f).toMatchObject({ tone: 'ok', word: '2 clusters listed' });
+    expect(f.text).toContain('headlamp/cloister-clusters');
+  });
+  it('is a fault only while a cluster waits for a list that cannot be written', () => {
+    const broken = listed([], [cond('HeadlampList', 'False', 'There is no namespace headlamp')]);
+    expect(headlampFinding(broken, 0)).toMatchObject({ tone: 'idle', word: 'Not written', text: 'There is no namespace headlamp' });
+    expect(headlampFinding(broken, 1)).toMatchObject({ tone: 'warn' });
+  });
 });

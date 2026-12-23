@@ -118,9 +118,31 @@ func (t *Target) AuditPath() string {
 	return t.Path
 }
 
+// asksAboutSelf tells the three calls that ask the hosted API server who the caller is and what the caller may do:
+// a SelfSubjectAccessReview, a SelfSubjectRulesReview and a SelfSubjectReview. Kubernetes makes them a POST, and
+// they store nothing: the answer is about the identity the gateway forwards as, so a reader learns a reader's
+// rights. Headlamp sends one to check a sign-in, and "kubectl auth can-i" is one.
+func (t *Target) asksAboutSelf(method string) bool {
+	info := t.Info
+	if method != http.MethodPost || t.Upgrade != "" || !info.IsResourceRequest || info.Verb != "create" ||
+		info.Namespace != "" || info.Name != "" || info.Subresource != "" {
+		return false
+	}
+	switch info.APIGroup {
+	case "authorization.k8s.io":
+		return info.Resource == "selfsubjectaccessreviews" || info.Resource == "selfsubjectrulesreviews"
+	case "authentication.k8s.io":
+		return info.Resource == "selfsubjectreviews"
+	}
+	return false
+}
+
 // checkViewer refuses what the read-only identity must never do. RBAC in the hosted cluster refuses it too (see
 // grants.Hosted); this holds even if somebody there gives the viewers' group, or everybody, more.
 func (t *Target) checkViewer(method string) error {
+	if t.asksAboutSelf(method) {
+		return nil
+	}
 	if method != http.MethodGet && method != http.MethodHead {
 		return errors.New("a read-only user cannot change anything")
 	}

@@ -100,6 +100,7 @@ Authentication: the API aggregator's request headers. Authorization: a SubjectAc
 | Request | Needs | Does |
 |---|---|---|
 | `GET hostedclusters/{name}/proxy/{path}` (also watch) | `get hostedclusters/proxy` | forwards to the hosted API server as a read-only identity (no Secrets); with `update hostedclusters/proxy`, as administrator |
+| `POST .../proxy/apis/authorization.k8s.io/v1/selfsubject{access,rules}reviews`, `.../authentication.k8s.io/v1/selfsubjectreviews` | `get` and `create hostedclusters/proxy` | forwards as the caller's identity inside: a question about oneself, which stores nothing (Headlamp's sign-in, `kubectl auth can-i`) |
 | other methods on `.../proxy/{path}` | `update hostedclusters/proxy` | forwards as administrator |
 | `POST hostedclusters/{name}/kubeconfig` `{"role":"viewer"\|"admin","ttlSeconds":3600}` | `create hostedclusters/viewerkubeconfig` or `create hostedclusters/adminkubeconfig` | signs a new client certificate (CN `cloister:<user>`), answers `{"kubeconfig":"...","expiresAt":"..."}` |
 | `POST hostedclusters/{name}/jointoken` `{"ttlSeconds":3600}` | `create hostedclusters/jointoken` | a kubeadm token and a ready script for a machine the user prepares by hand: `{"command":"...","script":"...","expiresAt":"..."}` |
@@ -107,6 +108,23 @@ Authentication: the API aggregator's request headers. Authorization: a SubjectAc
 
 In the hosted cluster requests carry `Impersonate-User: cloister:<user>` and group `cloister:admins` (bound to
 cluster-admin) or `cloister:viewers` (bound to `view` plus nodes, metrics, CRDs, storage classes, events).
+
+## Headlamp's list of clusters
+
+A HostedCluster with `spec.access.listInHeadlamp` is listed in Headlamp's own list of clusters (ADR 0005). The
+CloisterConfig controller (`internal/core/headlamp.go`) keeps a kubeconfig in the ConfigMap `cloister-clusters`, key
+`config`, of Headlamp's namespace (chart value `headlamp.namespace`, flag `--headlamp-namespace`), which Headlamp
+mounts and watches. For a cluster `demo` it holds:
+
+- server `https://kubernetes.default.svc/apis/gateway.cloister.magesgate.com/v1alpha1/hostedclusters/demo/proxy`;
+- certificate authority `/var/run/secrets/kubernetes.io/serviceaccount/ca.crt`, the file every pod has;
+- the user `cloister`, without a credential.
+
+Headlamp forwards the token of whoever signed in to that address, which is this cluster's API server: the gateway
+then does what it does for the console. The file is JSON with one entry a line, because the admission policy
+`cloister-controller-headlamp` reads it line by line (Isolation, 7). A cluster named as Headlamp names this cluster
+(`headlamp.clusterName`, `main`) is left out; so is everything after the first 200. `CloisterConfig.status.headlamp`
+and the condition `HeadlampList` say what was written.
 
 ## Roles
 
@@ -138,7 +156,11 @@ resourceNames. None of them can read Secrets of the control-plane namespace.
    cluster, and two admission policies of the chart (`cloister-controller-scope`, `cloister-controller-workloads`) see
    to it that it can bind those roles nowhere else and to nobody else, cannot take over a namespace it did not make,
    cannot lower Pod Security on a control-plane namespace, and cannot run a pod or a virtual machine with a way to the
-   host. A controller that is taken over still has every hosted cluster; it does not have this cluster.
+   host. A third (`cloister-controller-headlamp`) is for the one object it writes outside those namespaces, the list
+   of clusters for Headlamp: Headlamp sends people's tokens to the addresses such a list names, so the policy lets
+   through only the lines the controller's code writes, the gateway of a hosted cluster at this cluster's own API
+   server, and RBAC gives the controller that one ConfigMap by name. A controller that is taken over still has every
+   hosted cluster; it does not have this cluster.
    `operator/internal/policytest` runs these policies on a real API server (`KUBEBUILDER_ASSETS`, `helm`).
 8. One hosted cluster cannot starve the controller, which all of them share (`internal/core/hosted_limits.go`). An
    answer of a hosted API server over 32 MiB is an error; lists are read in pages of 50 and at most 5000 objects of a

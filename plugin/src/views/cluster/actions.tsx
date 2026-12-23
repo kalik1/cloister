@@ -8,6 +8,7 @@
 import React from 'react';
 import { ClusterRights } from '../../api/permissions';
 import { count, listWords } from '../../model/format';
+import { withHeadlamp } from '../../model/headlamp';
 import { namespacesOf, titleOf } from '../../model/names';
 import { restoreRuns } from '../../model/restore';
 import { Host, HostedCluster, NodePool } from '../../model/types';
@@ -69,6 +70,22 @@ export function setProtection(c: HostedCluster, on: boolean) {
     after,
     action: on ? 'Protect' : 'Stop protecting',
     consequences: [on ? 'Deleting the cluster is refused, from here and from kubectl, until you turn this off.' : 'The cluster can be deleted again by anyone whose role allows it.'],
+  });
+}
+
+export function setHeadlamp(c: HostedCluster, on: boolean) {
+  return previewChange({
+    title: on ? `List ${titleOf(c)} in Headlamp` : `Take ${titleOf(c)} off Headlamp's list of clusters`,
+    op: 'update',
+    before: c,
+    after: withHeadlamp(c, on),
+    action: on ? 'List it' : 'Take it off',
+    consequences: on
+      ? [
+          `Headlamp shows it in its own list of clusters, as ${c.metadata.name}, to everybody who opens Headlamp.`,
+          'Nobody gets rights by it. Headlamp is given no credential: each person signs in to it with their token of this cluster, and does in it what their role here allows.',
+        ]
+      : ["It leaves Headlamp's list within a minute. It stays here, and nobody loses a right."],
   });
 }
 

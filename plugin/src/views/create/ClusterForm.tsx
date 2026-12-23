@@ -11,6 +11,7 @@ import React from 'react';
 import { useCloister } from '../../api/context';
 import { DEFAULT_MAX_LOAD_BALANCERS, endpointChoices, managementRanges, NETWORK_DEFAULTS, offeredVersions, sharedRanges, uniqueRanges } from '../../model/clusterSpec';
 import { count, listWords } from '../../model/format';
+import { headlampBlock } from '../../model/headlamp';
 import { outsidePools } from '../../model/isolation';
 import { FieldProblem, problemOf } from '../../model/poolSpec';
 import { setAt } from '../../model/schemaForm';
@@ -227,13 +228,24 @@ export function ClusterForm({ value, onChange, problems, pools, existing, withou
           <ListInput id="addons-manifests" value={s.addons?.manifests?.map(m => m.configMapName)} onChange={x => set('addons.manifests', x?.map(configMapName => ({ configMapName })))} placeholder="Name of a ConfigMap, then Enter" />
         </Field>
       </Fold>
-      <Fold title="People" summary={people ? `${count(people, 'person or group', 'people or groups')} of this cluster` : 'Only administrators of this cluster'} problems={within('access')}>
+      <Fold
+        title="People"
+        summary={[people ? `${count(people, 'person or group', 'people or groups')} of this cluster` : 'Only administrators of this cluster', s.access?.listInHeadlamp ? 'listed in Headlamp' : ''].filter(Boolean).join(', ')}
+        problems={within('access')}
+      >
         <Field label="Administrators" field="spec.access.admins" problem={bad('access.admins')} help="They manage its pools, and can download an administrator's kubeconfig. They get no rights on this cluster.">
           <Subjects value={s.access?.admins} onChange={x => set('access.admins', x)} />
         </Field>
         <Field label="Readers" field="spec.access.viewers" problem={bad('access.viewers')} help="They see the cluster and can download a read-only kubeconfig.">
           <Subjects value={s.access?.viewers} onChange={x => set('access.viewers', x)} />
         </Field>
+        <Check
+          label="List it in Headlamp, next to this cluster"
+          help="Headlamp then has it in its own list of clusters, with every page it has for this one. It is given no credential: people sign in to it with their token of this cluster, and do in it what their role here allows."
+          checked={!!s.access?.listInHeadlamp}
+          onChange={x => set('access.listInHeadlamp', x || undefined)}
+          reason={s.access?.listInHeadlamp ? null : headlampBlock(value.metadata.name, v.config)}
+        />
       </Fold>
       <Fold title="Safety" summary={[s.deletionProtection ? 'Protected from deletion' : 'It can be deleted', s.paused ? 'paused' : ''].filter(Boolean).join(', ')}>
         <Check label="Protect it from deletion" help="Deleting the cluster is refused, here and from kubectl, until somebody turns this off." checked={!!s.deletionProtection} onChange={x => set('deletionProtection', x || undefined)} />

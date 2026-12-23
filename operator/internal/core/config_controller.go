@@ -42,7 +42,8 @@ func (r *ConfigReconciler) setup(mgr ctrl.Manager) error {
 		return []reconcile.Request{{NamespacedName: client.ObjectKey{Name: v1.ConfigName}}}
 	})
 	return ctrl.NewControllerManagedBy(mgr).Named("cloisterconfig").
-		For(&v1.CloisterConfig{}).Watches(&corev1.Node{}, one, onlyNewOrGone()).Complete(r)
+		For(&v1.CloisterConfig{}).Watches(&corev1.Node{}, one, onlyNewOrGone()).
+		Watches(&v1.HostedCluster{}, one, headlampListChanges()).Complete(r)
 }
 
 // createIfAbsent makes the settings object once, at start. Deleting it brings it back at the next start or change.
@@ -83,6 +84,9 @@ func (r *ConfigReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 	}
 	meta.SetStatusCondition(&st.Conditions, cond)
 	if err := r.bootURL(ctx, cfg); err != nil {
+		return ctrl.Result{}, err
+	}
+	if err := r.headlamp(ctx, cfg); err != nil {
 		return ctrl.Result{}, err
 	}
 	if !reflect.DeepEqual(before.Status, cfg.Status) {

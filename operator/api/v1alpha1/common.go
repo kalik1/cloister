@@ -37,6 +37,11 @@ const (
 	// ConfigName is the name of the one CloisterConfig.
 	ConfigName = "cloister"
 
+	// HeadlampConfigMap is the ConfigMap, in Headlamp's namespace, with the hosted clusters Headlamp lists.
+	HeadlampConfigMap = "cloister-clusters"
+	// HeadlampConfigKey is its one key: a kubeconfig without credentials.
+	HeadlampConfigKey = "config"
+
 	// ProviderVM runs nodes as KubeVirt virtual machines.
 	ProviderVM = "vm"
 	// ProviderPod runs nodes as pods in a user namespace.
@@ -67,4 +72,6 @@ const (
 	ConditionProviderReady     = "ProviderReady"
 	ConditionUpToDate          = "UpToDate"
 	ConditionAutoscalerReady   = "AutoscalerReady"
+	// ConditionHeadlampList, on the CloisterConfig: the list of clusters for Headlamp is written.
+	ConditionHeadlampList = "HeadlampList"
 )

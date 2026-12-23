@@ -29,6 +29,12 @@ type Options struct {
 	// SystemNamespace.
 	ImagePullPolicy  corev1.PullPolicy
 	ImagePullSecrets []string
+	// HeadlampNamespace is where Headlamp runs: the hosted clusters with spec.access.listInHeadlamp are listed for it
+	// in a ConfigMap there. Empty: no list is kept.
+	HeadlampNamespace string
+	// HeadlampClusterName is the name Headlamp gives this cluster (its -in-cluster-context-name). A hosted cluster of
+	// that name is never listed: Headlamp would show it in place of this one.
+	HeadlampClusterName string
 }
 
 // HostedAPIPath is the way to a hosted API server.
@@ -51,6 +57,9 @@ func (o *Options) Validate() error {
 	}
 	if o.SystemNamespace == "" || o.ServiceAccount == "" {
 		return fmt.Errorf("the system namespace and the service account must be set")
+	}
+	if o.HeadlampNamespace != "" && o.HeadlampClusterName == "" {
+		return fmt.Errorf("with a namespace of Headlamp, the name Headlamp gives this cluster must be set")
 	}
 	switch o.ImagePullPolicy {
 	case "", corev1.PullAlways, corev1.PullIfNotPresent, corev1.PullNever:

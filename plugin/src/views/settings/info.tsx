@@ -7,7 +7,9 @@ import { GatewayState, useCloister } from '../../api/context';
 import { ENGINE_WORDS } from '../../model/attention';
 import { offeredVersions } from '../../model/clusterSpec';
 import { count, upperFirst } from '../../model/format';
+import { HEADLAMP_LIST_CONDITION } from '../../model/headlamp';
 import { conditionTone, Tone } from '../../model/phase';
+import { CloisterConfig, condition } from '../../model/types';
 import { hrefFor, k4allAddonUrl } from '../../shell/nav';
 import { useSettings } from '../../shell/settings';
 import { Field, RadioRows } from '../../ui/form';
@@ -23,6 +25,18 @@ interface Finding {
   /** What it gives, or what is missing without it. */
   text: string;
   fix?: { label: string; to: string };
+}
+
+/** The list of hosted clusters for Headlamp: kept or not, and where. Off by choice is no fault; a list somebody waits for is. */
+export function headlampFinding(config: CloisterConfig | null, asking: number): Finding {
+  const name = "Headlamp's list of clusters";
+  const list = config?.status?.headlamp;
+  if (!list) return { name, tone: 'idle', word: 'Off', text: "Cloister keeps no list of hosted clusters for Headlamp: its chart names no namespace of Headlamp (headlamp.namespace)." };
+  const where = `the ConfigMap ${list.namespace}/${list.configMap}`;
+  const written = condition(config, HEADLAMP_LIST_CONDITION);
+  if (written && written.status !== 'True') return { name, tone: asking ? 'warn' : 'idle', word: 'Not written', text: written.message || `Cloister could not write ${where}.` };
+  const n = list.clusters?.length ?? 0;
+  return { name, tone: 'ok', word: n ? `${count(n, 'cluster')} listed` : 'Ready', text: `Hosted clusters that ask for it are listed for Headlamp in ${where}, without a credential. Headlamp must mount it.` };
 }
 
 export function PlatformTab() {
@@ -69,6 +83,7 @@ export function PlatformTab() {
       word: p.defaultStorageClass || 'No default class',
       text: p.defaultStorageClass ? 'etcd and node disks use it unless you choose another.' : 'Choose a class under Defaults, or in each cluster.',
     },
+    headlampFinding(v.config, v.clusters.items.filter(c => c.spec.access?.listInHeadlamp).length),
   ];
   return (
     <Panel title="What Cloister found here" dense>

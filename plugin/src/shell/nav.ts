@@ -108,6 +108,9 @@ export function headlampUrl(route: string, params: Record<string, string>): stri
   }
 }
 
+/** A hosted cluster as Headlamp's own cluster, once it is in Headlamp's list (spec.access.listInHeadlamp). */
+export const headlampClusterUrl = (name: string): string => headlampUrl('cluster', { cluster: name }) ?? `/c/${encodeURIComponent(name)}/`;
+
 /** Pages of the k4all addon's settings Cloister points at, as that plugin addresses them: some are tabs of one page. */
 const K4ALL_PAGES = { features: '?tab=features', networking: '?tab=networking', virtualization: '/virtualization' };
 

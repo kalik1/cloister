@@ -13,6 +13,9 @@ Each **hosted cluster** has a control plane of its own, running as pods here, an
 Clouds (AWS, GCP, ...) plug in through Cluster API with one `NodeProvider` object and no code: see
 [examples/providers](examples/providers).
 
+A hosted cluster can also be in Headlamp's own list of clusters, with every page Headlamp has, and Headlamp holds
+no credential for it: see [access](docs/access.md#in-headlamps-list-of-clusters).
+
 Cloister works on any cluster. On [k4all](https://github.com/gpillon/k4all) it uses what k4all brings. Sibling of
 [Hangar](https://github.com/kalik1/hangar) (virtual machines), [Cairn](https://github.com/kalik1/cairn) (Ceph) and
 [Cellar](https://github.com/kalik1/cellar) (backups).

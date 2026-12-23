@@ -108,8 +108,10 @@ func ClusterRules(cluster string, role api.Role) []rbacv1.PolicyRule {
 			rule([]string{"create"}, api.SubresourceKubeconfig, api.SubresourceViewerKubeconfig, api.SubresourceAdminKubeconfig, api.SubresourceJoinToken),
 		}
 	}
+	// "create" lets a reader ask who they are and what they may do in the hosted cluster, and no more: the gateway
+	// forwards no other POST without "update" (hosted.Decide).
 	return []rbacv1.PolicyRule{
-		rule([]string{"get"}, api.SubresourceProxy),
+		rule([]string{"get", "create"}, api.SubresourceProxy),
 		rule([]string{"create"}, api.SubresourceKubeconfig, api.SubresourceViewerKubeconfig),
 	}
 }
