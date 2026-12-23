@@ -147,6 +147,11 @@ resourceNames. None of them can read Secrets of the control-plane namespace.
    shows the result. Cloister cannot see everything: put into `spec.managementCIDRs` of the CloisterConfig every
    other network of the hosts (storage, a second interface, the baseboard controllers), and the API server's address
    if it has a name that only `/etc/hosts` of the nodes knows, or if the cluster was not made with kubeadm.
+   **With Cilium** an address of one of this cluster's nodes is, to a policy, the node and not an address: no
+   NetworkPolicy opens it. Where the endpoint is a node port, Cloister adds a CiliumNetworkPolicy
+   (`cloister-nodes-api`) to the nodes namespace: the two node ports of the cluster's own control plane, on this
+   cluster's nodes, and nothing else. Without it the kubelet joins, but nothing in the node reaches the Service
+   `kubernetes` of the hosted cluster, and its pod network never starts.
    **Physical nodes are not covered**: a NetworkPolicy binds pods of this cluster, and a physical machine is none. What
    it reaches is decided by your own switches and firewalls: give it a VLAN that reaches only the hosted API server, the
    boot server and the internet.

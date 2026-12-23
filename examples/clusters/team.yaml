@@ -4,6 +4,10 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: cloister-team-blue
+  # The namespace of the pool below is the cluster's own, which Cloister makes. It is here so that the pool can be
+  # applied in the same go, and the label says whose it is: Cloister takes no namespace that somebody else made.
+  labels:
+    cloister.magesgate.com/cluster: team-blue
 ---
 apiVersion: cloister.magesgate.com/v1alpha1
 kind: HostedCluster
