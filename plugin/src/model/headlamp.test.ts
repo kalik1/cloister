@@ -43,6 +43,7 @@ describe('where a cluster is on its way into the list', () => {
   it('is blocked with the reason Cloister gives', () => {
     expect(headlampEntry(asked, config([], cond('HeadlampList', 'False', 'There is no namespace headlamp')), [])).toEqual({ state: 'blocked', reason: 'There is no namespace headlamp' });
     expect(headlampEntry(asked, config(['a'], cond('HeadlampList', 'True', 'Headlamp lists 200 hosted clusters. 3 clusters are not listed: the list holds 200 at most')), [])).toMatchObject({ state: 'blocked' });
+    expect(headlampEntry(asked, config(['a'], cond('HeadlampList', 'True', 'Headlamp lists 1 hosted cluster. demo is not listed: a hosted cluster cannot have that name')), [])).toEqual({ state: 'blocked', reason: 'demo is not listed: a hosted cluster cannot have that name' });
     // Another cluster that is left out for its name says nothing about this one.
     expect(headlampEntry(asked, config(['a'], cond('HeadlampList', 'True', 'Headlamp lists 1 hosted cluster. main is not listed: Headlamp calls this cluster main')), [])).toMatchObject({ state: 'waiting' });
     expect(headlampEntry(asked, without, [])).toMatchObject({ state: 'blocked' });

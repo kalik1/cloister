@@ -29,14 +29,15 @@ export function subjectProblem(s: Subject, have: AccessRow[]): string | null {
   return have.some(r => sameSubject(r.subject, t)) ? 'It is in the list already.' : null;
 }
 
-/** The access list after adding (level) or removing (null) a subject; an empty list is left out. */
+/** The access list after adding (level) or removing (null) a subject; an empty list is left out. What else spec.access holds stays. */
 export function withAccess(c: HostedCluster, s: Subject, level: Level | null): HostedCluster {
   const after: HostedCluster = JSON.parse(JSON.stringify(c));
-  const next: AccessSpec = {};
+  const next: AccessSpec = { ...after.spec.access };
   for (const l of ['admins', 'viewers'] as const) {
     const list = (after.spec.access?.[l] ?? []).filter(x => !sameSubject(x, s));
     if (l === level) list.push(tidySubject(s));
     if (list.length) next[l] = list;
+    else delete next[l];
   }
   if (Object.keys(next).length) after.spec.access = next;
   else delete after.spec.access;

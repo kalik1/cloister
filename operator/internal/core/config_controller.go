@@ -86,13 +86,15 @@ func (r *ConfigReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 	if err := r.bootURL(ctx, cfg); err != nil {
 		return ctrl.Result{}, err
 	}
-	if err := r.headlamp(ctx, cfg); err != nil {
-		return ctrl.Result{}, err
-	}
+	// The list for Headlamp is the least of this status: what it could not read is told after the rest is saved.
+	listErr := r.headlamp(ctx, cfg)
 	if !reflect.DeepEqual(before.Status, cfg.Status) {
 		if err := r.Status().Update(ctx, cfg); err != nil {
 			return retryConflict(err)
 		}
+	}
+	if listErr != nil {
+		return ctrl.Result{}, listErr
 	}
 	return ctrl.Result{RequeueAfter: configInterval}, nil
 }
