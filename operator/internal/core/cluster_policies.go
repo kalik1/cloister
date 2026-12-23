@@ -3,11 +3,14 @@ package core
 import (
 	"context"
 	"slices"
+	"strconv"
 
 	corev1 "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -37,7 +40,14 @@ type policyInput struct {
 	Issuer []string
 	// Ingress is the address at which Traefik publishes this cluster's ingress. Empty: there is no Traefik.
 	Ingress string
+	// Engine is the network plugin that enforces the policies. Empty: none was found.
+	Engine string
 }
+
+// engineCilium is Cilium, as the platform names the network plugin that enforces the policies.
+const engineCilium = "Cilium"
+
+var gvkCiliumNetworkPolicy = schema.GroupVersionKind{Group: "cilium.io", Version: "v2", Kind: "CiliumNetworkPolicy"}
 
 // traefikPods are the pods of k4all's ingress, in whatever namespace. traefikHTTPS is the name of their HTTPS port.
 var traefikPods = metav1.LabelSelector{MatchLabels: map[string]string{"app.kubernetes.io/name": "traefik"}}
@@ -164,6 +174,44 @@ func nodesPolicy(in policyInput, ns string) *networkingv1.NetworkPolicy {
 	return policy(in.Cluster, ns, "nodes", metav1.LabelSelector{}, ingress, egress)
 }
 
+// ciliumNodesPolicy opens the nodes' way to their own API server where Cilium enforces the policies and the endpoint
+// is a node port. Nil: there is nothing to open.
+//
+// To Cilium an address of one of this cluster's nodes is the node, not an address: no ipBlock selects it, so the
+// published address in nodesPolicy opens nothing there. The kubelet gets through all the same, because Cilium
+// rewrites its connection to the control plane's pod when it is opened, and the pod is allowed. A program that
+// asks for the Service "kubernetes" inside the hosted cluster does not: the node's own kube-proxy rewrites that
+// connection to the published address, after Cilium looked, and the packet leaves for a node. Calico's installer
+// is such a program, so without this the nodes never get a pod network.
+//
+// The two ports are node ports of this hosted cluster's own control plane, the same on every node of this cluster,
+// so every node is opened on them, and on nothing else. Cilium adds what this allows to what nodesPolicy allows.
+func ciliumNodesPolicy(in policyInput) *unstructured.Unstructured {
+	e := in.Endpoint
+	if in.Engine != engineCilium || e == nil || e.Type != v1.EndpointNodePort {
+		return nil
+	}
+	var ports []any
+	for _, p := range []int32{e.Port, e.KonnectivityPort} {
+		if p > 0 {
+			ports = append(ports, map[string]any{"port": strconv.Itoa(int(p)), "protocol": "TCP"})
+		}
+	}
+	if len(ports) == 0 {
+		return nil
+	}
+	u := newObject(gvkCiliumNetworkPolicy, v1.NodesNamespace(in.Cluster), "cloister-nodes-api")
+	u.SetLabels(clusterLabels(in.Cluster, ""))
+	u.Object["spec"] = map[string]any{
+		"endpointSelector": map[string]any{},
+		"egress": []any{map[string]any{
+			"toEntities": []any{"host", "remote-node"},
+			"toPorts":    []any{map[string]any{"ports": ports}},
+		}},
+	}
+	return u
+}
+
 // outside is the world without this cluster, link-local addresses and the blocked networks; then the exceptions to
 // the blocked networks, themselves without this cluster. There is no rule for IPv6, so it stays closed.
 //
@@ -255,7 +303,7 @@ func ptrTo[T any](v T) *T { return &v }
 func (r *clusterRun) applyPolicies(ctx context.Context) error {
 	in := policyInput{
 		Cluster: r.hc.Name, Spec: r.hc.Spec, Management: r.platform().ManagementCIDRs, Endpoint: r.endpoint,
-		SystemNamespace: r.Options.SystemNamespace, NodePorts: r.publishedPorts,
+		SystemNamespace: r.Options.SystemNamespace, NodePorts: r.publishedPorts, Engine: r.platform().NetworkPolicyEngine,
 	}
 	in.Issuer = r.issuerAddresses(ctx)
 	if r.platform().Traefik {
@@ -267,6 +315,10 @@ func (r *clusterRun) applyPolicies(ctx context.Context) error {
 	}
 	var objs []client.Object
 	for _, p := range networkPolicies(in) {
+		objs = append(objs, p)
+	}
+	// A cluster whose Cilium does not serve this kind is left as it is: the policies above still close it.
+	if p := ciliumNodesPolicy(in); p != nil && serves(r.Client, gvkCiliumNetworkPolicy) {
 		objs = append(objs, p)
 	}
 	return apply(ctx, r.Client, objs...)

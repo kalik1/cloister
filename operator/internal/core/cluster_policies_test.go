@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	networkingv1 "k8s.io/api/networking/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	v1 "github.com/kalik1/cloister/operator/api/v1alpha1"
 )
@@ -171,5 +172,65 @@ func TestIssuerAddresses(t *testing.T) {
 	hc.Spec.ControlPlane.OIDC = nil
 	if got := run.issuerAddresses(t.Context()); got != nil {
 		t.Errorf("%v", got)
+	}
+}
+
+// Cilium selects no node of this cluster by an address, so the nodes' way to their own API server needs a rule of
+// Cilium's own: the two node ports of their control plane on this cluster's nodes, and nothing else.
+func TestCiliumOpensTheNodesTheirOwnAPIServer(t *testing.T) {
+	in := policyInput{Cluster: "demo", Spec: testCluster().Spec, Engine: engineCilium,
+		Endpoint: &endpoint{Type: v1.EndpointNodePort, Address: "192.0.2.10", Port: 30443, KonnectivityPort: 30444}}
+	p := ciliumNodesPolicy(in)
+	if p == nil {
+		t.Fatal("no rule was made")
+	}
+	if p.GetNamespace() != "cloister-demo-nodes" || p.GetLabels()[v1.LabelCluster] != "demo" {
+		t.Errorf("the rule is %s/%s with the labels %v", p.GetNamespace(), p.GetName(), p.GetLabels())
+	}
+	spec, _, _ := unstructured.NestedMap(p.Object, "spec")
+	if len(spec) != 2 || spec["ingress"] != nil {
+		t.Errorf("the rule says more than the nodes' way out: %v", spec)
+	}
+	egress, _, _ := unstructured.NestedSlice(p.Object, "spec", "egress")
+	if len(egress) != 1 {
+		t.Fatalf("one way out is expected: %v", egress)
+	}
+	rule := egress[0].(map[string]any)
+	if len(rule) != 2 || !slices.Equal(rule["toEntities"].([]any), []any{"host", "remote-node"}) {
+		t.Errorf("the rule opens more than this cluster's nodes: %v", rule)
+	}
+	toPorts := rule["toPorts"].([]any)
+	if len(toPorts) != 1 {
+		t.Fatalf("one list of ports is expected: %v", toPorts)
+	}
+	var open []string
+	for _, port := range toPorts[0].(map[string]any)["ports"].([]any) {
+		one := port.(map[string]any)
+		if len(one) != 2 || one["protocol"] != "TCP" {
+			t.Errorf("a port without TCP opens every protocol: %v", one)
+		}
+		open = append(open, one["port"].(string))
+	}
+	if !slices.Equal(open, []string{"30443", "30444"}) {
+		t.Errorf("the ports %v are open, not those of the control plane", open)
+	}
+}
+
+// A port of every node of this cluster is opened only where it is a node port of the hosted control plane: with a
+// load balancer or Passthrough the port is 6443 or 443, which on a node are this cluster's own.
+func TestCiliumRuleOnlyForNodePorts(t *testing.T) {
+	nodePort := endpoint{Type: v1.EndpointNodePort, Address: "192.0.2.10", Port: 30443, KonnectivityPort: 30444}
+	for name, in := range map[string]policyInput{
+		"another engine":    {Engine: "Calico", Endpoint: &nodePort},
+		"no engine":         {Endpoint: &nodePort},
+		"no endpoint yet":   {Engine: engineCilium},
+		"a load balancer":   {Engine: engineCilium, Endpoint: &endpoint{Type: v1.EndpointLoadBalancer, Address: "192.0.2.20", Port: 6443, KonnectivityPort: 8132}},
+		"Passthrough":       {Engine: engineCilium, Endpoint: &endpoint{Type: v1.EndpointPassthrough, Hostname: "api.demo.example.org", Port: 6443, KonnectivityPort: 8132}},
+		"ports not yet set": {Engine: engineCilium, Endpoint: &endpoint{Type: v1.EndpointNodePort, Address: "192.0.2.10"}},
+	} {
+		in.Cluster = "demo"
+		if p := ciliumNodesPolicy(in); p != nil {
+			t.Errorf("%s: a rule was made: %v", name, p.Object["spec"])
+		}
 	}
 }

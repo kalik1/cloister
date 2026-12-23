@@ -41,7 +41,7 @@ var engineParts = []enginePart{
 
 // policyEngines are the DaemonSets of the network plugins known to enforce network policies.
 var policyEngines = []struct{ DaemonSet, Name string }{
-	{"calico-node", "Calico"}, {"canal", "Calico"}, {"rke2-canal", "Calico"}, {"cilium", "Cilium"},
+	{"calico-node", "Calico"}, {"canal", "Calico"}, {"rke2-canal", "Calico"}, {"cilium", engineCilium},
 	{"antrea-agent", "Antrea"}, {"kube-router", "kube-router"}, {"weave-net", "Weave Net"}, {"ovnkube-node", "OVN-Kubernetes"},
 }
 

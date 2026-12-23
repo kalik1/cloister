@@ -39,6 +39,7 @@ func newControllerBench(t *testing.T) *controllerBench {
 	e := policytest.Start(t)
 	e.InstallCRDs(t, kamajiCRDs)
 	e.InstallOpenCRD(t, "kubevirt.io", "v1", "VirtualMachine", "virtualmachines")
+	e.InstallOpenCRD(t, gvkCiliumNetworkPolicy.Group, gvkCiliumNetworkPolicy.Version, gvkCiliumNetworkPolicy.Kind, "ciliumnetworkpolicies")
 	as := e.As(t, policytest.Controller)
 	e.WaitActive(t, scopePolicy, func(ctx context.Context) error {
 		return as.Create(ctx, &corev1.Namespace{ObjectMeta: policytest.Meta("", "cloister-probe")}, client.DryRunAll)
@@ -94,6 +95,14 @@ func TestControllerWorksWithinItsPolicies(t *testing.T) {
 		{"the namespaces a second time", func() error { return r.applyNamespaces(ctx) }},
 		{"the rights of spec.access", func() error { return r.applyAccess(ctx) }},
 		{"network policies", func() error { return r.applyPolicies(ctx) }},
+		{"network policies where Cilium enforces them", func() error {
+			r.cfg.Status.Platform.NetworkPolicyEngine = engineCilium
+			defer func() { r.cfg.Status.Platform.NetworkPolicyEngine = "" }()
+			if err := r.applyPolicies(ctx); err != nil {
+				return err
+			}
+			return b.Admin.Get(ctx, client.ObjectKey{Namespace: r.nodesNS(), Name: "cloister-nodes-api"}, newObject(gvkCiliumNetworkPolicy, "", ""))
+		}},
 		{"etcd and its datastore", func() error { _, err := r.applyEtcd(ctx); return err }},
 		{"snapshots", func() error { return r.applySnapshots(ctx) }},
 		{"the control plane", func() error { return r.applyControlPlane(ctx) }},
