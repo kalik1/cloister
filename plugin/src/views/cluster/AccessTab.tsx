@@ -1,22 +1,25 @@
-/* Access: get a kubeconfig, use it with kubectl, who has access, join a machine by hand. */
+/* Access: get a kubeconfig, use it with kubectl, who has access, join a machine by hand, list it in Headlamp. */
 
 import Box from '@mui/material/Box';
 import TextField from '@mui/material/TextField';
 import React from 'react';
 import { useCloister } from '../../api/context';
+import { useHeadlampClusters } from '../../api/headlampClusters';
 import { useClusterRights } from '../../api/permissions';
 import { AccessRow, accessRows, Level, LEVEL_TITLES, SUBJECT_WORDS, subjectProblem, tidySubject, withAccess } from '../../model/access';
+import { headlampBlock, headlampEntry } from '../../model/headlamp';
 import { titleOf } from '../../model/names';
 import { HostedCluster, Subject } from '../../model/types';
 import { GatewayNotice, useGatewayReason } from '../../shell/Gate';
+import { headlampClusterUrl, useNav } from '../../shell/nav';
 import { previewChange } from '../../ui/ChangeDialog';
 import { CodeBlock } from '../../ui/Copy';
 import { DataTable } from '../../ui/DataTable';
 import { SelectInput } from '../../ui/form';
-import { Action, Columns, Empty, Mono, Panel } from '../../ui/kit';
+import { Action, Columns, Empty, Mono, Notice, Panel } from '../../ui/kit';
 import { useTokens } from '../../ui/useTokens';
 import type { TabProps } from '.';
-import { editReason } from './actions';
+import { editReason, setHeadlamp } from './actions';
 import { openJoin } from './joinToken';
 import { kubeconfigFile, kubeconfigReason, openKubeconfig } from './kubeconfig';
 
@@ -70,6 +73,66 @@ function AddForm({ c, have, off }: { c: HostedCluster; have: AccessRow[]; off: s
         Give access
       </Action>
     </Box>
+  );
+}
+
+/** The cluster in Headlamp's own list of clusters: whether it is there, and the switch. */
+function HeadlampPanel({ c, off }: { c: HostedCluster; off: string | null }) {
+  const t = useTokens();
+  const v = useCloister();
+  const nav = useNav();
+  const name = c.metadata.name;
+  const entry = headlampEntry(c, v.config, useHeadlampClusters());
+  const asked = entry.state !== 'off';
+  return (
+    <Panel
+      title="In Headlamp"
+      actions={
+        asked ? (
+          <Action onClick={() => setHeadlamp(c, false)} reason={off}>
+            Take it off the list
+          </Action>
+        ) : (
+          <Action icon="mdi:playlist-plus" onClick={() => setHeadlamp(c, true)} reason={off ?? headlampBlock(name, v.config)}>
+            List it in Headlamp
+          </Action>
+        )
+      }
+    >
+      <Box sx={{ fontSize: t.type.body, maxWidth: '65ch', '& p': { mt: 0, mb: 1 } }}>
+        {entry.state === 'off' && (
+          <>
+            <p>Headlamp can have this cluster in its own list of clusters, next to this one, with every page it has: workloads, storage, logs, a terminal in a pod.</p>
+            <p style={{ marginBottom: 0 }}>It is given no credential. It reaches the cluster through Cloister's gateway, and each person signs in to it with their token of this cluster and does in it what their role here allows.</p>
+          </>
+        )}
+        {entry.state === 'listed' && (
+          <>
+            <p>
+              Headlamp lists it as <Mono>{name}</Mono>.
+            </p>
+            <Box sx={{ mb: 1 }}>
+              <Action icon="mdi:open-in-app" variant="contained" onClick={() => nav.push(headlampClusterUrl(name))}>
+                Open it in Headlamp
+              </Action>
+            </Box>
+            <Box sx={{ fontSize: t.type.small, color: t.muted }}>
+              The first time, Headlamp asks you to sign in to it: give the token you use for this cluster. Until then Headlamp's list of clusters says "Insufficient permissions" beside it.
+            </Box>
+          </>
+        )}
+        {entry.state === 'waiting' && (
+          <Notice tone="move" title="On its way into Headlamp's list">
+            {entry.where}
+          </Notice>
+        )}
+        {entry.state === 'blocked' && (
+          <Notice tone="warn" title="It is not in Headlamp's list">
+            {entry.reason}
+          </Notice>
+        )}
+      </Box>
+    </Panel>
   );
 }
 
@@ -133,6 +196,7 @@ export function AccessTab({ c }: TabProps) {
             <p style={{ marginBottom: 0 }}>You look after such a node yourself.</p>
           </Box>
         </Panel>
+        <HeadlampPanel c={c} off={off} />
       </Columns>
       <Panel title="Who has access" dense>
         <Box sx={{ px: 2, py: 1, fontSize: t.type.small, color: t.muted, borderBottom: `1px solid ${t.rule}` }}>

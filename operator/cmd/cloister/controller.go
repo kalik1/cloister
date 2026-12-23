@@ -54,6 +54,8 @@ func runController(ctx context.Context, args []string) error {
 		o.ImagePullSecrets = append(o.ImagePullSecrets, name)
 		return nil
 	})
+	fs.StringVar(&o.HeadlampNamespace, "headlamp-namespace", "", "the namespace Headlamp runs in: the hosted clusters that ask for it are listed there for Headlamp; empty keeps no list")
+	fs.StringVar(&o.HeadlampClusterName, "headlamp-cluster-name", "main", "the name Headlamp gives this cluster: a hosted cluster of that name is not listed")
 	logs := zap.Options{}
 	logs.BindFlags(fs)
 	config.RegisterFlags(fs) // --kubeconfig

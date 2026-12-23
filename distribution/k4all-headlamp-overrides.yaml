@@ -14,6 +14,11 @@ spec:
   componentOverrides:
     headlamp:
       values:
+        # Headlamp's own list of clusters (docs/access.md): see headlamp-values.yaml.
+        config:
+          watchPlugins: true
+          extraArgs:
+            - -kubeconfig=/headlamp/cloister/config
         initContainers:
           - name: cloister-plugin
             image: ghcr.io/kalik1/cloister-headlamp-plugin:0.1.4
@@ -31,5 +36,7 @@ spec:
             volumeMounts: [{name: cloister-plugin, mountPath: /cloister-plugin}]
         volumes:
           - {name: cloister-plugin, emptyDir: {sizeLimit: 16Mi}}
+          - {name: cloister-clusters, configMap: {name: cloister-clusters, optional: true}}
         volumeMounts:
           - {name: cloister-plugin, mountPath: /headlamp/plugins/cloister-headlamp-plugin, readOnly: true}
+          - {name: cloister-clusters, mountPath: /headlamp/cloister, readOnly: true}

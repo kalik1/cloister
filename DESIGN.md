@@ -195,6 +195,11 @@ badge). Sibling of Cairn's stones, Hangar's chassis and Cellar's doorway.
   gateway (`api/gateway.ts`), only while a view shows it, every 15 seconds, at most 2000
   objects a kind. What the gateway gives once (a kubeconfig, a join token) stays in its
   dialog: never in the activity list, in storage or in a log.
+- **A cluster in Headlamp's own list** (`spec.access.listInHeadlamp`, ADR 0005) is three
+  facts, and the Access tab says which one is missing (`model/headlamp.ts`): somebody
+  asked for it, Cloister wrote it (`CloisterConfig.status.headlamp`), Headlamp shows it
+  (`K8s.useClustersConf()`). The switch is off, with the reason, on a Cloister that
+  keeps no list: an API server that does not know the field would drop it silently.
 - **Writes** go through the change preview: YAML diff, dry run (Validate), Apply, as a
   task with an `until` on the live object. For a change of something that is Ready
   already, the phase counts only once `status.observedGeneration` reached the change.

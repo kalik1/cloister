@@ -199,6 +199,8 @@ export interface Subject {
 export interface AccessSpec {
   admins?: Subject[];
   viewers?: Subject[];
+  /** The cluster is in Headlamp's own list of clusters, next to this one. */
+  listInHeadlamp?: boolean;
 }
 
 export interface HostedClusterSpec {
@@ -569,12 +571,23 @@ export interface PlatformStatus {
   managementCIDRs?: string[];
 }
 
+/** The list of hosted clusters that Cloister keeps for Headlamp. */
+export interface HeadlampStatus {
+  namespace: string;
+  configMap: string;
+  /** The name Headlamp gives this cluster: a hosted cluster of that name cannot be listed. */
+  clusterName: string;
+  clusters?: string[];
+}
+
 export interface CloisterConfigStatus {
   version?: string;
   engine?: AddonStatus[];
   kubernetesVersions?: string[];
   platform?: PlatformStatus;
   bootURL?: string;
+  /** Absent: this Cloister keeps no list for Headlamp (an older one, or installed without Headlamp's namespace). */
+  headlamp?: HeadlampStatus;
   conditions?: Condition[];
 }
 

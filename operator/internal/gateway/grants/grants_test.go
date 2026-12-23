@@ -62,7 +62,9 @@ func TestClusterRules(t *testing.T) {
 		verb, subresource string
 		viewer            bool
 	}{
-		{"get", "proxy", true}, {"update", "proxy", false}, {"create", "proxy", false}, {"create", "kubeconfig", true},
+		{"get", "proxy", true}, {"update", "proxy", false}, {"patch", "proxy", false}, {"delete", "proxy", false},
+		// A reader's "create" is for the questions about self only: without "update" the gateway forwards no other POST.
+		{"create", "proxy", true}, {"create", "kubeconfig", true},
 		{"create", "viewerkubeconfig", true}, {"create", "adminkubeconfig", false}, {"create", "jointoken", false},
 	} {
 		if has(viewer, tc.verb, tc.subresource) != tc.viewer || !has(admin, tc.verb, tc.subresource) {

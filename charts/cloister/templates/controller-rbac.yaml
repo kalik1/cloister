@@ -15,6 +15,10 @@ what keeps a controller that goes wrong, or that somebody took over, inside the 
 - what it runs has no way to the host: workloads only where Pod Security is restricted, and node pods only in a user
   namespace, without host paths, host namespaces or privileged containers.
 
+The third policy is for the one thing it writes outside those namespaces: the list of hosted clusters for Headlamp.
+Headlamp sends the token of whoever signs in to the address such a list names, so the list may name nothing but the
+gateway of a hosted cluster, at this cluster's own API server, and never a credential.
+
 What stays in its reach is every hosted cluster: their keys, their nodes, and what Kamaji, Cluster API and KubeVirt do
 with the objects it gives them in those namespaces. The Role cloister-metal (boot-rbac.yaml) also lets it read and
 create Secrets in Cloister's own namespace. operator/internal/core/policy_env_test.go tries all of this against a
@@ -67,6 +71,12 @@ rules:
     resources: [configmaps]
     resourceNames: [kubeadm-config]
     verbs: [get]
+  # The hosted clusters that Headlamp lists: one ConfigMap in Headlamp's namespace, which need not exist when the
+  # chart is installed. The third policy at the end holds it to that namespace, and reads every line that is written.
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [cloister-clusters]
+    verbs: [get, create, patch, delete]
   # Which network plugin runs here? Its DaemonSet tells.
   - apiGroups: [apps]
     resources: [daemonsets]
@@ -490,4 +500,66 @@ metadata:
   labels: {{- include "cloister.labels" $c | nindent 4 }}
 spec:
   policyName: cloister-controller-workloads
+  validationActions: [Deny]
+---
+# The list of hosted clusters for Headlamp (operator/internal/core/headlamp.go). Headlamp believes it: it shows each
+# entry as a cluster, and sends the token of whoever signs in to the address the entry names. A controller that
+# somebody took over could name an address of its own there, and wait for an administrator's token. So the policy
+# reads the kubeconfig line by line, and lets through only the lines the controller's code writes: for a cluster
+# named N, the gateway's proxy of N at this cluster's API server, checked with the certificate authority every pod
+# has, and a user without a credential. The name Headlamp gives this cluster is refused: an entry of that name would
+# be shown in place of this cluster.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: cloister-controller-headlamp
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE, DELETE]
+        resources: [configmaps]
+  matchConditions:
+    - name: the-controller
+      expression: request.userInfo.username == 'system:serviceaccount:{{ .Release.Namespace }}:cloister-controller'
+  variables:
+    # One entry a line, as the controller writes them.
+    - name: lines
+      expression: object.data['config'].split('\n')
+  validations:
+    # A list it left behind, where Headlamp was said to be before, may be deleted anywhere.
+    - expression: >-
+        request.name == 'cloister-clusters' &&
+        (request.operation == 'DELETE' || request.namespace == '{{ .Values.headlamp.namespace }}')
+      messageExpression: >-
+        'The Cloister controller may write no ConfigMap but cloister-clusters in the namespace of Headlamp' +
+        '{{ with .Values.headlamp.namespace }} ({{ . }}){{ else }}, and the chart names none (headlamp.namespace){{ end }}' +
+        ': not ' + request.namespace + '/' + request.name
+    - expression: >-
+        request.operation == 'DELETE' ||
+        (object.?binaryData.orValue({}).size() == 0 && object.?data.orValue({}).size() == 1 && 'config' in object.data)
+      message: The ConfigMap cloister-clusters holds the key "config" and nothing else.
+    - expression: >-
+        request.operation == 'DELETE' || variables.lines.all(l,
+        l == '{"apiVersion":"v1","kind":"Config","users":[{"name":"cloister","user":{}}],"clusters":[' ||
+        l == '],"contexts":[' || l == ']}' ||
+        (l.startsWith('{"name":"') && [l.split('"')[3]].all(n,
+        n.matches('^[a-z0-9]([-a-z0-9]{0,38}[a-z0-9])?$') && n != '{{ .Values.headlamp.clusterName }}' &&
+        [l.endsWith(',') ? l.substring(0, l.size() - 1) : l].all(e,
+        e == '{"name":"' + n + '","cluster":{"server":"https://kubernetes.default.svc/apis/gateway.cloister.magesgate.com/v1alpha1/hostedclusters/' + n + '/proxy","certificate-authority":"/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"}}' ||
+        e == '{"name":"' + n + '","context":{"cluster":"' + n + '","user":"cloister"}}'))))
+      message: >-
+        The list of clusters for Headlamp may name only the gateway of a hosted cluster, at this cluster's own API
+        server, without a credential, and no cluster under the name Headlamp gives this one.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: cloister-controller-headlamp
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+spec:
+  policyName: cloister-controller-headlamp
   validationActions: [Deny]

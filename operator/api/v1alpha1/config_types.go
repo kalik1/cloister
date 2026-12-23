@@ -73,10 +73,29 @@ type CloisterConfigStatus struct {
 	// BootURL is the boot server's address, when it runs.
 	// +optional
 	BootURL string `json:"bootURL,omitempty"`
+	// Headlamp is the list of hosted clusters that Cloister keeps for Headlamp. Absent: Cloister was installed
+	// without the namespace of Headlamp, and keeps none.
+	// +optional
+	Headlamp *HeadlampStatus `json:"headlamp,omitempty"`
 	// +listType=map
 	// +listMapKey=type
 	// +optional
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
+}
+
+// HeadlampStatus is the list of the hosted clusters with spec.access.listInHeadlamp: a kubeconfig without
+// credentials, which Headlamp reads from a ConfigMap of its own namespace.
+type HeadlampStatus struct {
+	// Namespace Headlamp runs in, as Cloister was told at its installation.
+	Namespace string `json:"namespace"`
+	// ConfigMap of that namespace that holds the list, under the key "config".
+	ConfigMap string `json:"configMap"`
+	// ClusterName is the name Headlamp gives this cluster. A hosted cluster of that name cannot be listed.
+	ClusterName string `json:"clusterName"`
+	// Clusters in the list now.
+	// +listType=set
+	// +optional
+	Clusters []string `json:"clusters,omitempty"`
 }
 
 // PlatformStatus is what the management cluster offers.

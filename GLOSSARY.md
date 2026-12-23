@@ -45,3 +45,7 @@ Cluster API and Kamaji, as the chart cloister-engine installs them.
 
 **Gateway**:
 Cloister's aggregated API: the way from the console to hosted clusters, checked by RBAC.
+
+**Headlamp's list of clusters**:
+The clusters Headlamp shows on its own home page. A hosted cluster is in it when its `spec.access.listInHeadlamp`
+is on: Cloister lists it there without a credential, and Headlamp reaches it through the gateway.

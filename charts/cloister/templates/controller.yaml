@@ -39,6 +39,10 @@ spec:
             {{- range .Values.imagePullSecrets }}
             - --image-pull-secret={{ .name }}
             {{- end }}
+            {{- with .Values.headlamp.namespace }}
+            - --headlamp-namespace={{ . }}
+            - --headlamp-cluster-name={{ required "headlamp.clusterName is the name Headlamp gives this cluster" $.Values.headlamp.clusterName }}
+            {{- end }}
             {{- with .Values.controller.extraArgs }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

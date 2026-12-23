@@ -242,6 +242,11 @@ export const ICONS: Record<string, IconifyIcon> = {
   "height": 24,
   "body": "<path fill=\"currentColor\" d=\"M21 16H3V4h18m0-2H3c-1.11 0-2 .89-2 2v12a2 2 0 0 0 2 2h7v2H8v2h8v-2h-2v-2h7a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2Z\"/>"
  },
+ "open-in-app": {
+  "width": 24,
+  "height": 24,
+  "body": "<path fill=\"currentColor\" d=\"m12 10l-4 4h3v6h2v-6h3m3-10H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4v-2H5V8h14v10h-4v2h4a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2Z\"/>"
+ },
  "pause": {
   "width": 24,
   "height": 24,
@@ -256,6 +261,11 @@ export const ICONS: Record<string, IconifyIcon> = {
   "width": 24,
   "height": 24,
   "body": "<path fill=\"currentColor\" d=\"M8 5.14v14l11-7l-11-7Z\"/>"
+ },
+ "playlist-plus": {
+  "width": 24,
+  "height": 24,
+  "body": "<path fill=\"currentColor\" d=\"M3 16h7v-2H3m15 0v-4h-2v4h-4v2h4v4h2v-4h4v-2m-8-8H3v2h11m0 2H3v2h11v-2Z\"/>"
  },
  "plus": {
   "width": 24,

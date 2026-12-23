@@ -192,6 +192,34 @@ spec:
                 x-kubernetes-list-map-keys:
                 - name
                 x-kubernetes-list-type: map
+              headlamp:
+                description: |-
+                  Headlamp is the list of hosted clusters that Cloister keeps for Headlamp. Absent: Cloister was installed
+                  without the namespace of Headlamp, and keeps none.
+                properties:
+                  clusterName:
+                    description: ClusterName is the name Headlamp gives this cluster.
+                      A hosted cluster of that name cannot be listed.
+                    type: string
+                  clusters:
+                    description: Clusters in the list now.
+                    items:
+                      type: string
+                    type: array
+                    x-kubernetes-list-type: set
+                  configMap:
+                    description: ConfigMap of that namespace that holds the list,
+                      under the key "config".
+                    type: string
+                  namespace:
+                    description: Namespace Headlamp runs in, as Cloister was told
+                      at its installation.
+                    type: string
+                required:
+                - clusterName
+                - configMap
+                - namespace
+                type: object
               kubernetesVersions:
                 description: KubernetesVersions offered for new clusters and upgrades,
                   newest first.

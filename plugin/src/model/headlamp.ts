@@ -1,0 +1,81 @@
+/*
+ * A hosted cluster in Headlamp's own list of clusters (spec.access.listInHeadlamp).
+ * Cloister writes the list, Headlamp reads it: three things can be asked of each
+ * cluster. Was it asked for, did Cloister list it, does Headlamp show it. Headlamp
+ * itself is the one that knows the last, so its own list is what counts.
+ */
+
+import { CloisterConfig, condition, HostedCluster } from './types';
+
+/** A cluster as Headlamp knows it: its name, and the address Headlamp reaches it at. */
+export interface HeadlampCluster {
+  name: string;
+  server?: string;
+}
+
+export const HEADLAMP_LIST_CONDITION = 'HeadlampList';
+
+/** The end of the address Cloister gives a hosted cluster in Headlamp: the gateway's proxy of that cluster. */
+export const proxyPathOf = (cluster: string) => `/apis/gateway.cloister.magesgate.com/v1alpha1/hostedclusters/${cluster}/proxy`;
+
+export type HeadlampEntry =
+  /** Nobody asked for it. */
+  | { state: 'off' }
+  /** Headlamp shows it. */
+  | { state: 'listed' }
+  /** Cloister listed it; Headlamp does not show it yet, or does not read the list. */
+  | { state: 'waiting'; where: string }
+  /** It was asked for and cannot be listed. */
+  | { state: 'blocked'; reason: string };
+
+/**
+ * Why this Cloister cannot list a cluster of this name in Headlamp, or null. Without a
+ * list in the status the switch must stay off: an older Cloister does not know the
+ * field, and the API server would drop it without a word.
+ */
+export function headlampBlock(name: string, config: CloisterConfig | null | undefined): string | null {
+  const list = config?.status?.headlamp;
+  if (!list) return 'This Cloister keeps no list of clusters for Headlamp: it was installed without the namespace of Headlamp (headlamp.namespace of its chart), or it is older than this page.';
+  if (name && name === list.clusterName) return `Headlamp calls this cluster ${list.clusterName}: a hosted cluster of that name would be shown in its place. Only a cluster with another name can be listed.`;
+  // Cloister says why it cannot write the list: no namespace of Headlamp here, or its rights do not reach it.
+  const written = condition(config, HEADLAMP_LIST_CONDITION);
+  if (written?.status === 'False') return written.message || 'Cloister cannot write the list of clusters for Headlamp.';
+  return null;
+}
+
+/**
+ * Where a cluster is on its way into Headlamp's list. `shown` are the clusters Headlamp
+ * has now, or null while that is not known.
+ */
+export function headlampEntry(c: HostedCluster, config: CloisterConfig | null | undefined, shown: HeadlampCluster[] | null): HeadlampEntry {
+  const name = c.metadata.name;
+  if (!c.spec.access?.listInHeadlamp) return { state: 'off' };
+  const blocked = headlampBlock(name, config);
+  if (blocked) return { state: 'blocked', reason: blocked };
+  if (c.metadata.deletionTimestamp) return { state: 'blocked', reason: 'It is being deleted, and left the list.' };
+  const list = config!.status!.headlamp!;
+  // An entry of that name that leads elsewhere is somebody else's, from another kubeconfig of Headlamp.
+  if (shown?.some(x => x.name === name && (x.server ?? '').endsWith(proxyPathOf(name)))) return { state: 'listed' };
+  const written = condition(config, HEADLAMP_LIST_CONDITION);
+  if (!list.clusters?.includes(name)) {
+    // The list holds a limited number of clusters: the condition says how many it left out.
+    if (written?.message && /clusters are not listed/.test(written.message)) return { state: 'blocked', reason: written.message };
+    return { state: 'waiting', where: 'Cloister has not written it to the list yet.' };
+  }
+  if (shown === null) return { state: 'listed' };
+  return {
+    state: 'waiting',
+    where: `Cloister wrote it to the ConfigMap ${list.namespace}/${list.configMap}. Headlamp reads it within a minute; if it never shows up, Headlamp does not mount that ConfigMap.`,
+  };
+}
+
+/** The cluster with the switch on or off; off leaves no trace in the object. */
+export function withHeadlamp(c: HostedCluster, on: boolean): HostedCluster {
+  const after: HostedCluster = JSON.parse(JSON.stringify(c));
+  const access = { ...after.spec.access };
+  if (on) access.listInHeadlamp = true;
+  else delete access.listInHeadlamp;
+  if (Object.keys(access).length) after.spec.access = access;
+  else delete after.spec.access;
+  return after;
+}

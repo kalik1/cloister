@@ -205,6 +205,7 @@ export const CONFIG: CloisterConfig = {
       managementCIDRs: ['10.128.0.0/14', '172.30.0.0/16', '192.0.2.10/32'],
     },
     bootURL: 'https://192.0.2.10:30443',
+    headlamp: { namespace: 'headlamp', configMap: 'cloister-clusters', clusterName: 'main' },
   },
 };
 

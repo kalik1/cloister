@@ -286,6 +286,11 @@ type AccessSpec struct {
 	// Viewers see the cluster and get read-only kubeconfigs.
 	// +optional
 	Viewers []rbacv1.Subject `json:"viewers,omitempty"`
+	// ListInHeadlamp puts the cluster in Headlamp's own list of clusters, next to this one: every page Headlamp has
+	// for a cluster then works on it. Headlamp gets no credential: it reaches the cluster through the gateway, and
+	// each person signs in to it as to this cluster, with the rights they have here.
+	// +optional
+	ListInHeadlamp bool `json:"listInHeadlamp,omitempty"`
 }
 
 // ClusterPhase is the cluster's state in one word.
