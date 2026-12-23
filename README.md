@@ -27,7 +27,7 @@ nodes, KubeVirt (and CDI for persistent disks). For the isolation Cloister promi
 NetworkPolicies (Calico, Cilium).
 
 ```sh
-V=0.1.4
+V=0.1.5
 R=https://github.com/kalik1/cloister/releases/download/v$V
 helm upgrade --install cloister-engine $R/cloister-engine-$V.tgz -n cloister-system --create-namespace --wait
 helm upgrade --install cloister        $R/cloister-$V.tgz        -n cloister-system --wait

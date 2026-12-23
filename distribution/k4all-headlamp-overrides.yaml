@@ -21,7 +21,7 @@ spec:
             - -kubeconfig=/headlamp/cloister/config
         initContainers:
           - name: cloister-plugin
-            image: ghcr.io/kalik1/cloister-headlamp-plugin:0.1.4
+            image: ghcr.io/kalik1/cloister-headlamp-plugin:0.1.5
             imagePullPolicy: IfNotPresent
             command: [sh, -c, "cp -R /plugins/cloister-headlamp-plugin/. /cloister-plugin/"]
             resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {memory: 32Mi}}
