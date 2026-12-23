@@ -80,6 +80,10 @@ spec:
 `helm uninstall cloister` leaves the hosted clusters running and their objects in place. Delete the HostedClusters
 first if you want them gone: that deletes their control planes, their etcd and their nodes.
 
+If clusters are in Headlamp's list, take them off first, or delete the list afterwards
+(`kubectl -n headlamp delete configmap cloister-clusters`): nothing else removes it, and Headlamp would go on showing
+clusters it cannot reach.
+
 ## License
 
 GPL-3.0-only. Cloister installs [Cluster API](https://cluster-api.sigs.k8s.io) and

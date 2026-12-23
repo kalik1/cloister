@@ -157,6 +157,11 @@ Headlamp must run in this cluster, with its ServiceAccount's files mounted (the 
 certificate authority every pod has. `CloisterConfig.status.headlamp` and its condition `HeadlampList` say what
 Cloister wrote, and Settings shows it.
 
+The list is not part of Cloister's installation: if you remove Cloister, delete the ConfigMap `cloister-clusters`
+yourself. Installed without the gateway (`gateway.enabled: false`), Cloister keeps no list. Neither does a release
+upgraded from 0.1.4 or older with `--reuse-values`, which keeps the values of the old chart: set
+`headlamp.namespace` in that upgrade.
+
 If Headlamp signs people in with OIDC, it still asks for a token for each listed cluster: Headlamp keeps one
 sign-in for each cluster of its list, and its own OIDC settings are for this cluster only.
 

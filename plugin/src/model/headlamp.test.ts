@@ -1,3 +1,4 @@
+import { clusterProblems } from './clusterSpec';
 import { cond, CONFIG, hostedCluster } from './fixtures';
 import { headlampBlock, headlampEntry, proxyPathOf, withHeadlamp } from './headlamp';
 import { CloisterConfig } from './types';
@@ -51,8 +52,28 @@ describe('where a cluster is on its way into the list', () => {
   });
   it('left the list when it is being deleted', () => {
     const going = { ...asked, metadata: { ...asked.metadata, deletionTimestamp: '2026-12-17T11:00:00Z' } };
-    expect(headlampEntry(going, config(['demo']), [{ name: 'demo', server: SERVER }])).toMatchObject({ state: 'blocked' });
+    expect(headlampEntry(going, config(['demo']), [{ name: 'main' }])).toMatchObject({ state: 'blocked' });
   });
+  it('is listed while Headlamp shows it, whatever Cloister cannot do now', () => {
+    // A list that cannot be written still holds what it held: the status goes on naming the cluster, and Headlamp shows it.
+    const refused = config(['demo'], cond('HeadlampList', 'False', 'The list could not be written'));
+    expect(headlampEntry(asked, refused, [{ name: 'demo', server: SERVER }])).toEqual({ state: 'listed' });
+    expect(headlampEntry(asked, without, [{ name: 'demo', server: SERVER }])).toEqual({ state: 'listed' });
+    expect(headlampEntry(asked, refused, [{ name: 'main' }])).toMatchObject({ state: 'waiting' });
+  });
+});
+
+describe('the form', () => {
+  const problems = (name: string, existing?: boolean) => {
+    const cluster = hostedCluster(name, { access: { listInHeadlamp: true } });
+    return clusterProblems({ cluster, pools: [] }, { config: config(), clusters: [], providers: [], existing: existing ? cluster : undefined }).filter(p => p.field === 'access.listInHeadlamp');
+  };
+  it('refuses a new cluster that asks to be listed under the name Headlamp gives this one', () => {
+    expect(problems('main')).toHaveLength(1);
+    expect(problems('main')[0].text).toMatch(/calls this cluster main/);
+    expect(problems('demo')).toEqual([]);
+  });
+  it('leaves a cluster that exists alone: its name cannot change', () => expect(problems('main', true)).toEqual([]));
 });
 
 describe('the switch', () => {

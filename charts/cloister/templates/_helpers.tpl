@@ -28,3 +28,15 @@ runAsGroup: 65532
 fsGroup: 65532
 seccompProfile: {type: RuntimeDefault}
 {{- end }}
+
+{{/*
+The namespace of Headlamp's list of clusters, or nothing: the list leads through the gateway, so there is none
+without it. Read through a guard: an upgrade with --reuse-values has the values of an older chart, without the key.
+*/}}
+{{- define "cloister.headlampNamespace" -}}
+{{- if .Values.gateway.enabled }}{{ (.Values.headlamp | default dict).namespace | default "" }}{{ end -}}
+{{- end }}
+
+{{- define "cloister.headlampClusterName" -}}
+{{ (.Values.headlamp | default dict).clusterName | default "main" }}
+{{- end }}
