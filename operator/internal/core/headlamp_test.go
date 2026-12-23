@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -11,8 +12,10 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/tools/clientcmd"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 
 	v1 "github.com/kalik1/cloister/operator/api/v1alpha1"
@@ -79,6 +82,12 @@ func TestHeadlampList(t *testing.T) {
 		t.Errorf("left out: %v", left)
 	}
 
+	// The API server takes names a hosted cluster cannot have: one of them must not cost the others their place.
+	listed, left = headlampList([]v1.HostedCluster{listedCluster("team.a"), listedCluster("ok"), listedCluster(strings.Repeat("x", 41)), listedCluster("-a")}, "main")
+	if !slices.Equal(listed, []string{"ok"}) || len(left) != 3 || !strings.Contains(left[1], "team.a is not listed") {
+		t.Errorf("listed %v, left out: %v", listed, left)
+	}
+
 	var many []v1.HostedCluster
 	for i := range headlampMaxClusters + 3 {
 		many = append(many, listedCluster(fmt.Sprintf("c%04d", i)))
@@ -121,6 +130,34 @@ func TestHeadlampListIsWrittenAndTold(t *testing.T) {
 	cond := meta.FindStatusCondition(cfg.Status.Conditions, v1.ConditionHeadlampList)
 	if cond == nil || cond.Status != metav1.ConditionTrue || !strings.Contains(cond.Message, "1 hosted cluster") {
 		t.Errorf("the condition is %+v", cond)
+	}
+}
+
+// A list that cannot be written is told in the condition and is no error: the reconciler saves the rest of the
+// status, which hosted clusters wait for.
+func TestHeadlampListThatCannotBeWritten(t *testing.T) {
+	demo := listedCluster("demo")
+	for reason, failure := range map[string]error{
+		"Refused": apierrors.NewBadRequest("admission webhook \"policies.example\" denied the request"),
+		"Failed":  apierrors.NewInternalError(errors.New("failed calling webhook")),
+	} {
+		base := testClient(t, headlampNamespace("headlamp"), &demo).(client.WithWatch)
+		r := &ConfigReconciler{Options: Options{HeadlampNamespace: "headlamp", HeadlampClusterName: "main"}, Client: interceptor.NewClient(base, interceptor.Funcs{
+			Apply: func(context.Context, client.WithWatch, runtime.ApplyConfiguration, ...client.ApplyOption) error {
+				return failure
+			},
+		})}
+		cfg := &v1.CloisterConfig{}
+		if err := r.headlamp(context.Background(), cfg); err != nil {
+			t.Fatalf("%s: %v", reason, err)
+		}
+		c := meta.FindStatusCondition(cfg.Status.Conditions, v1.ConditionHeadlampList)
+		if c == nil || c.Status != metav1.ConditionFalse || c.Reason != reason || !strings.Contains(c.Message, "webhook") {
+			t.Errorf("%s: condition %+v", reason, c)
+		}
+		if st := cfg.Status.Headlamp; st == nil || st.Namespace != "headlamp" || len(st.Clusters) != 0 {
+			t.Errorf("%s: status %+v", reason, st)
+		}
 	}
 }
 

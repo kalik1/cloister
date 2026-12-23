@@ -132,6 +132,13 @@ describe('access', () => {
     expect(withAccess(up, anna, null).spec.access).toBeUndefined();
   });
 
+  it("leaves the cluster in Headlamp's list when a person comes or goes", () => {
+    const listed = hostedCluster('a', { access: { listInHeadlamp: true } });
+    const c = withAccess(listed, anna, 'viewers');
+    expect(c.spec.access).toEqual({ listInHeadlamp: true, viewers: [anna] });
+    expect(withAccess(c, anna, null).spec.access).toEqual({ listInHeadlamp: true });
+  });
+
   it('refuses what would be wrong', () => {
     expect(subjectProblem({ kind: 'ServiceAccount', name: 'x' }, [])).toContain('namespace');
     expect(subjectProblem({ kind: 'Group', name: 'system:unauthenticated' }, [])).toContain('without signing in');

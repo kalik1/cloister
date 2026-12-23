@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -46,6 +47,10 @@ const (
 	headlampTail     = `]}`
 )
 
+// headlampName is a name the policy lets into the list: what ValidateCluster and the CRD ask of a HostedCluster's
+// name together. The API server alone takes more ("a.b"), and one such name would have the whole list refused.
+var headlampName = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,38}[a-z0-9])?$`)
+
 // headlampProxy is the address of a hosted cluster for Headlamp: the gateway's proxy of that cluster.
 func headlampProxy(cluster string) string {
 	return headlampServer + "/apis/" + api.GroupName + "/" + api.Version + "/" + api.ResourceClusters + "/" + cluster + "/" + api.SubresourceProxy
@@ -79,11 +84,16 @@ func headlampKubeconfig(clusters []string) string {
 func headlampList(clusters []v1.HostedCluster, ownName string) (listed, left []string) {
 	for i := range clusters {
 		c := &clusters[i]
-		if c.Spec.Access.ListInHeadlamp && c.DeletionTimestamp == nil {
+		switch {
+		case !c.Spec.Access.ListInHeadlamp || c.DeletionTimestamp != nil:
+		case !headlampName.MatchString(c.Name):
+			left = append(left, fmt.Sprintf("%s is not listed: a hosted cluster cannot have that name", c.Name))
+		default:
 			listed = append(listed, c.Name)
 		}
 	}
 	slices.Sort(listed)
+	slices.Sort(left)
 	if i, found := slices.BinarySearch(listed, ownName); found {
 		listed = slices.Delete(listed, i, i+1)
 		left = append(left, fmt.Sprintf("%s is not listed: Headlamp calls this cluster %s, and would show the hosted one in its place", ownName, ownName))
@@ -104,7 +114,8 @@ func headlampConfigMap(namespace string, clusters []string) *corev1.ConfigMap {
 }
 
 // headlamp keeps the list of clusters for Headlamp, and says in the status what it holds. A list that cannot be
-// written is a condition, not an error: nothing else of Cloister depends on it, and the next round tries again.
+// written is a condition, not an error: nothing else of Cloister depends on it, the rest of the status must be
+// saved all the same (hosted clusters wait for status.engine), and the next round, a minute later, tries again.
 func (r *ConfigReconciler) headlamp(ctx context.Context, cfg *v1.CloisterConfig) error {
 	namespace := r.Options.HeadlampNamespace
 	if before := cfg.Status.Headlamp; before != nil && before.Namespace != namespace {
@@ -122,30 +133,30 @@ func (r *ConfigReconciler) headlamp(ctx context.Context, cfg *v1.CloisterConfig)
 		return fmt.Errorf("list the hosted clusters for Headlamp: %w", err)
 	}
 	listed, left := headlampList(all.Items, r.Options.HeadlampClusterName)
+	err := r.Get(ctx, client.ObjectKey{Name: namespace}, &corev1.Namespace{})
+	if err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("look for the namespace of Headlamp: %w", err)
+	}
 	st := &v1.HeadlampStatus{Namespace: namespace, ConfigMap: v1.HeadlampConfigMap, ClusterName: r.Options.HeadlampClusterName}
 	cfg.Status.Headlamp = st
 	where := namespace + "/" + v1.HeadlampConfigMap
 	set := func(ok bool, reason, message string) {
 		setCondition(&cfg.Status.Conditions, cfg.Generation, v1.ConditionHeadlampList, ok, reason, strings.Join(append([]string{message}, left...), ". "))
 	}
-
-	err := r.Get(ctx, client.ObjectKey{Name: namespace}, &corev1.Namespace{})
-	if apierrors.IsNotFound(err) {
+	if err != nil {
 		set(false, "NoNamespace", fmt.Sprintf("There is no namespace %s: Headlamp does not run where Cloister was told at its installation (headlamp.namespace of the chart)", namespace))
 		return nil
 	}
-	if err != nil {
-		return fmt.Errorf("look for the namespace of Headlamp: %w", err)
-	}
-	err = apply(ctx, r.Client, headlampConfigMap(namespace, listed))
-	switch {
-	case err == nil:
-	case apierrors.IsForbidden(err) || apierrors.IsInvalid(err):
-		// The roles or the policy of the chart do not match this controller: an upgrade that is half done, for one.
-		set(false, "Refused", fmt.Sprintf("The list of clusters for Headlamp could not be written to the ConfigMap %s: %v", where, err))
+	if err := apply(ctx, r.Client, headlampConfigMap(namespace, listed)); err != nil {
+		// Refused: the roles or the policy of the chart do not match this controller (an upgrade that is half done,
+		// for one), or another admission check of that namespace says no. Failed: the API server, or a webhook
+		// that does not answer.
+		reason := "Failed"
+		if apierrors.IsForbidden(err) || apierrors.IsInvalid(err) || apierrors.IsBadRequest(err) {
+			reason = "Refused"
+		}
+		set(false, reason, fmt.Sprintf("The list of clusters for Headlamp could not be written to the ConfigMap %s: %v", where, err))
 		return nil
-	default:
-		return err
 	}
 	st.Clusters = listed
 	switch len(listed) {

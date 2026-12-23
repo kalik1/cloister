@@ -58,8 +58,11 @@ export function headlampEntry(c: HostedCluster, config: CloisterConfig | null | 
   if (shown?.some(x => x.name === name && (x.server ?? '').endsWith(proxyPathOf(name)))) return { state: 'listed' };
   const written = condition(config, HEADLAMP_LIST_CONDITION);
   if (!list.clusters?.includes(name)) {
-    // The list holds a limited number of clusters: the condition says how many it left out.
-    if (written?.message && /clusters are not listed/.test(written.message)) return { state: 'blocked', reason: written.message };
+    // The condition names the clusters it left out, a sentence each, and says how many did not fit.
+    const sentences = (written?.message ?? '').split('. ');
+    const own = sentences.find(x => x.startsWith(`${name} is not listed`));
+    if (own) return { state: 'blocked', reason: own };
+    if (sentences.some(x => /clusters are not listed/.test(x))) return { state: 'blocked', reason: written!.message };
     return { state: 'waiting', where: 'Cloister has not written it to the list yet.' };
   }
   if (shown === null) return { state: 'listed' };
