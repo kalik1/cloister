@@ -533,10 +533,10 @@ spec:
     # A list it left behind, where Headlamp was said to be before, may be deleted anywhere.
     - expression: >-
         request.name == 'cloister-clusters' &&
-        (request.operation == 'DELETE' || request.namespace == '{{ .Values.headlamp.namespace }}')
+        (request.operation == 'DELETE' || request.namespace == '{{ include "cloister.headlampNamespace" . }}')
       messageExpression: >-
         'The Cloister controller may write no ConfigMap but cloister-clusters in the namespace of Headlamp' +
-        '{{ with .Values.headlamp.namespace }} ({{ . }}){{ else }}, and the chart names none (headlamp.namespace){{ end }}' +
+        '{{ with include "cloister.headlampNamespace" . }} ({{ . }}){{ else }}, and the chart names none (headlamp.namespace, with the gateway){{ end }}' +
         ': not ' + request.namespace + '/' + request.name
     - expression: >-
         request.operation == 'DELETE' ||
@@ -547,7 +547,7 @@ spec:
         l == '{"apiVersion":"v1","kind":"Config","users":[{"name":"cloister","user":{}}],"clusters":[' ||
         l == '],"contexts":[' || l == ']}' ||
         (l.startsWith('{"name":"') && [l.split('"')[3]].all(n,
-        n.matches('^[a-z0-9]([-a-z0-9]{0,38}[a-z0-9])?$') && n != '{{ .Values.headlamp.clusterName }}' &&
+        n.matches('^[a-z0-9]([-a-z0-9]{0,38}[a-z0-9])?$') && n != '{{ include "cloister.headlampClusterName" . }}' &&
         [l.endsWith(',') ? l.substring(0, l.size() - 1) : l].all(e,
         e == '{"name":"' + n + '","cluster":{"server":"https://kubernetes.default.svc/apis/gateway.cloister.magesgate.com/v1alpha1/hostedclusters/' + n + '/proxy","certificate-authority":"/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"}}' ||
         e == '{"name":"' + n + '","context":{"cluster":"' + n + '","user":"cloister"}}'))))

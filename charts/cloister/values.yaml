@@ -18,7 +18,8 @@ controller:
 
 # Headlamp's own list of clusters. A hosted cluster with spec.access.listInHeadlamp is written to the ConfigMap
 # cloister-clusters of this namespace, as a kubeconfig without credentials that leads through the gateway. Headlamp
-# must mount it: docs/access.md has the values for its chart (k4all sets them). Empty: no list is kept.
+# must mount it: docs/access.md has the values for its chart (k4all sets them). Empty, or without the gateway: no
+# list is kept.
 headlamp:
   namespace: headlamp
   # The name Headlamp gives this cluster (config.inClusterContextName of its chart). A hosted cluster of that name is

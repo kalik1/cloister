@@ -35,7 +35,7 @@ export type HeadlampEntry =
  */
 export function headlampBlock(name: string, config: CloisterConfig | null | undefined): string | null {
   const list = config?.status?.headlamp;
-  if (!list) return 'This Cloister keeps no list of clusters for Headlamp: it was installed without the namespace of Headlamp (headlamp.namespace of its chart), or it is older than this page.';
+  if (!list) return 'This Cloister keeps no list of clusters for Headlamp: it was installed without the namespace of Headlamp (headlamp.namespace of its chart) or without the gateway, or it is older than this page.';
   if (name && name === list.clusterName) return `Headlamp calls this cluster ${list.clusterName}: a hosted cluster of that name would be shown in its place. Only a cluster with another name can be listed.`;
   // Cloister says why it cannot write the list: no namespace of Headlamp here, or its rights do not reach it.
   const written = condition(config, HEADLAMP_LIST_CONDITION);
@@ -50,26 +50,27 @@ export function headlampBlock(name: string, config: CloisterConfig | null | unde
 export function headlampEntry(c: HostedCluster, config: CloisterConfig | null | undefined, shown: HeadlampCluster[] | null): HeadlampEntry {
   const name = c.metadata.name;
   if (!c.spec.access?.listInHeadlamp) return { state: 'off' };
-  const blocked = headlampBlock(name, config);
-  if (blocked) return { state: 'blocked', reason: blocked };
-  if (c.metadata.deletionTimestamp) return { state: 'blocked', reason: 'It is being deleted, and left the list.' };
-  const list = config!.status!.headlamp!;
+  // What Headlamp shows counts first: a list that Cloister cannot write now still holds what it held.
   // An entry of that name that leads elsewhere is somebody else's, from another kubeconfig of Headlamp.
   if (shown?.some(x => x.name === name && (x.server ?? '').endsWith(proxyPathOf(name)))) return { state: 'listed' };
-  const written = condition(config, HEADLAMP_LIST_CONDITION);
-  if (!list.clusters?.includes(name)) {
-    // The condition names the clusters it left out, a sentence each, and says how many did not fit.
-    const sentences = (written?.message ?? '').split('. ');
-    const own = sentences.find(x => x.startsWith(`${name} is not listed`));
-    if (own) return { state: 'blocked', reason: own };
-    if (sentences.some(x => /clusters are not listed/.test(x))) return { state: 'blocked', reason: written!.message };
-    return { state: 'waiting', where: 'Cloister has not written it to the list yet.' };
+  if (c.metadata.deletionTimestamp) return { state: 'blocked', reason: 'It is being deleted, and left the list.' };
+  const list = config?.status?.headlamp;
+  if (list?.clusters?.includes(name)) {
+    if (shown === null) return { state: 'listed' };
+    return {
+      state: 'waiting',
+      where: `Cloister wrote it to the ConfigMap ${list.namespace}/${list.configMap}. Headlamp reads it within a minute; if it never shows up, Headlamp does not mount that ConfigMap.`,
+    };
   }
-  if (shown === null) return { state: 'listed' };
-  return {
-    state: 'waiting',
-    where: `Cloister wrote it to the ConfigMap ${list.namespace}/${list.configMap}. Headlamp reads it within a minute; if it never shows up, Headlamp does not mount that ConfigMap.`,
-  };
+  const blocked = headlampBlock(name, config);
+  if (blocked) return { state: 'blocked', reason: blocked };
+  const written = condition(config, HEADLAMP_LIST_CONDITION);
+  // The condition names the clusters it left out, a sentence each, and says how many did not fit.
+  const sentences = (written?.message ?? '').split('. ');
+  const own = sentences.find(x => x.startsWith(`${name} is not listed`));
+  if (own) return { state: 'blocked', reason: own };
+  if (sentences.some(x => /clusters are not listed/.test(x))) return { state: 'blocked', reason: written!.message };
+  return { state: 'waiting', where: 'Cloister has not written it to the list yet.' };
 }
 
 /** The cluster with the switch on or off; off leaves no trace in the object. */

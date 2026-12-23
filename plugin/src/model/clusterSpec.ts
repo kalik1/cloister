@@ -11,6 +11,7 @@ import { cidrProblem, firstOverlap, freeRange, isIP, nodesOfPodRange, overlaps,p
 import { poolWithPreset, PresetId, PRESETS, without,withPreset } from './clusterSpecPresets';
 import { parseCron } from './cron';
 import { bytes, count, listWords } from './format';
+import { headlampBlock } from './headlamp';
 import { LEVEL_MEANING, outsidePools, poolLevel, weakest } from './isolation';
 import { clusterNameProblem, cpNamespace, nodesNamespace } from './names';
 import { blocking, FieldProblem, newPool, poolProblems } from './poolSpec';
@@ -379,6 +380,8 @@ export function clusterProblems(d: ClusterDraft, ctx: ClusterContext = {}): Fiel
   if (!ctx.existing) networkProblems(say, s, d.pools, ctx);
   isolationProblems(say, s, d.pools, ctx);
   for (const who of ['admins', 'viewers'] as const) for (const x of s.access?.[who] ?? []) say(`access.${who}`, subjectProblem(x));
+  // The switch may be turned on before the name is typed: a cluster named as Headlamp names this one is never listed.
+  if (!ctx.existing && s.access?.listInHeadlamp && name && name === ctx.config?.status?.headlamp?.clusterName) say('access.listInHeadlamp', headlampBlock(name, ctx.config));
   for (const m of s.addons?.manifests ?? []) if (!DNS_NAME.test(m.configMapName ?? '')) say('addons.manifests', m.configMapName ? `${m.configMapName} is not the name of a ConfigMap.` : 'Name the ConfigMap.');
   const lbs = s.addons?.maxLoadBalancers;
   if (lbs !== undefined && (!Number.isInteger(lbs) || lbs < 0)) say('addons.maxLoadBalancers', 'Zero or more.');

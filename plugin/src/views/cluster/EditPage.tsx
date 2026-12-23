@@ -32,7 +32,11 @@ export function editEffects(a: HostedCluster, b: HostedCluster): string[] {
   if (!s[0] && s[1]) out.push('etcd snapshots are taken from now on, on a volume of their own.');
   if (a.spec.isolation?.networkPolicies !== false && b.spec.isolation?.networkPolicies === false) out.push('The wall opens: its nodes reach the pods, Services and machines of this cluster.');
   else if (!deepEqual(a.spec.isolation, b.spec.isolation)) out.push('The new limits hold within a minute, also for connections its nodes open now.');
-  if (!deepEqual(a.spec.access, b.spec.access)) out.push('Access changes at once. Kubeconfigs given out before keep working until they end.');
+  const people = (c: HostedCluster) => [c.spec.access?.admins ?? [], c.spec.access?.viewers ?? []];
+  if (!deepEqual(people(a), people(b))) out.push('Access changes at once. Kubeconfigs given out before keep working until they end.');
+  const listed = [!!a.spec.access?.listInHeadlamp, !!b.spec.access?.listInHeadlamp];
+  if (!listed[0] && listed[1]) out.push("Headlamp shows it in its own list of clusters within a minute. Headlamp is given no credential, and nobody's rights change.");
+  if (listed[0] && !listed[1]) out.push("It leaves Headlamp's list of clusters within a minute. Nobody's rights change.");
   if (!deepEqual(a.spec.addons, b.spec.addons)) out.push('Add-ons that were turned off are removed from the hosted cluster; those turned on are installed.');
   return out;
 }

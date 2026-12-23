@@ -147,7 +147,8 @@ func TestHeadlampListThatCannotBeWritten(t *testing.T) {
 				return failure
 			},
 		})}
-		cfg := &v1.CloisterConfig{}
+		// The ConfigMap was written before with another cluster: it still holds that one, and the status goes on saying so.
+		cfg := &v1.CloisterConfig{Status: v1.CloisterConfigStatus{Headlamp: &v1.HeadlampStatus{Namespace: "headlamp", Clusters: []string{"older"}}}}
 		if err := r.headlamp(context.Background(), cfg); err != nil {
 			t.Fatalf("%s: %v", reason, err)
 		}
@@ -155,7 +156,7 @@ func TestHeadlampListThatCannotBeWritten(t *testing.T) {
 		if c == nil || c.Status != metav1.ConditionFalse || c.Reason != reason || !strings.Contains(c.Message, "webhook") {
 			t.Errorf("%s: condition %+v", reason, c)
 		}
-		if st := cfg.Status.Headlamp; st == nil || st.Namespace != "headlamp" || len(st.Clusters) != 0 {
+		if st := cfg.Status.Headlamp; st == nil || st.Namespace != "headlamp" || !slices.Equal(st.Clusters, []string{"older"}) {
 			t.Errorf("%s: status %+v", reason, st)
 		}
 	}

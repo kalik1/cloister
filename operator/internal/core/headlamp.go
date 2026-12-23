@@ -138,6 +138,10 @@ func (r *ConfigReconciler) headlamp(ctx context.Context, cfg *v1.CloisterConfig)
 		return fmt.Errorf("look for the namespace of Headlamp: %w", err)
 	}
 	st := &v1.HeadlampStatus{Namespace: namespace, ConfigMap: v1.HeadlampConfigMap, ClusterName: r.Options.HeadlampClusterName}
+	var held []string // what the ConfigMap holds if this round cannot write it
+	if before := cfg.Status.Headlamp; before != nil {
+		held = before.Clusters
+	}
 	cfg.Status.Headlamp = st
 	where := namespace + "/" + v1.HeadlampConfigMap
 	set := func(ok bool, reason, message string) {
@@ -156,6 +160,7 @@ func (r *ConfigReconciler) headlamp(ctx context.Context, cfg *v1.CloisterConfig)
 			reason = "Refused"
 		}
 		set(false, reason, fmt.Sprintf("The list of clusters for Headlamp could not be written to the ConfigMap %s: %v", where, err))
+		st.Clusters = held
 		return nil
 	}
 	st.Clusters = listed

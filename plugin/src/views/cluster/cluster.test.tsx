@@ -8,6 +8,7 @@ import { useNav } from '../../shell/nav';
 import { answer, forgetAnswers, list, refusal, requests, setHeadlampClusters } from '../../testing/headlamp';
 import { RenderOptions,renderView } from '../../testing/render';
 import ClustersView from '../clusters';
+import { editEffects } from './EditPage';
 
 // A whole page is drawn each time: seconds on a busy machine.
 vi.setConfig({ testTimeout: 30_000 });
@@ -363,6 +364,14 @@ describe('edit, events and YAML', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: /^List it in Headlamp/ }));
     expect(screen.getByRole('button', { name: /^People.*listed in Headlamp/ })).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Review the change' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('edit: the switch of Headlamp is told as what it is, not as a change of access', () => {
+    const before = hostedCluster('demo', { access: { viewers: [{ kind: 'User', name: 'ann' }] } });
+    const on = hostedCluster('demo', { access: { viewers: [{ kind: 'User', name: 'ann' }], listInHeadlamp: true } });
+    expect(editEffects(before, on)).toEqual(["Headlamp shows it in its own list of clusters within a minute. Headlamp is given no credential, and nobody's rights change."]);
+    expect(editEffects(on, before)).toEqual(["It leaves Headlamp's list of clusters within a minute. Nobody's rights change."]);
+    expect(editEffects(before, hostedCluster('demo'))).toEqual(['Access changes at once. Kubeconfigs given out before keep working until they end.']);
   });
 
   it('edit: who can create clusters changes those parts too, and limits the Services with an address', () => {
