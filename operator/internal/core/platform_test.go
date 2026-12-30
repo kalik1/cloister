@@ -89,3 +89,31 @@ func TestManagementNetworksHoldTheControlPlaneEndpoint(t *testing.T) {
 		t.Errorf("without kubeadm: %v, %v", got, err)
 	}
 }
+
+// Boot media and the certificate of the boot server hold the address: a control plane that joins later, with a name
+// that sorts first, must not change it.
+func TestNodeAddressStaysWhileItsNodeIsThere(t *testing.T) {
+	node := func(name, ip string, controlPlane bool) corev1.Node {
+		n := corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: map[string]string{}},
+			Status: corev1.NodeStatus{Addresses: []corev1.NodeAddress{{Type: corev1.NodeHostName, Address: name}, {Type: corev1.NodeInternalIP, Address: ip}}}}
+		if controlPlane {
+			n.Labels["node-role.kubernetes.io/control-plane"] = ""
+		}
+		return n
+	}
+	first, second, later, worker := node("kube-1", "192.168.1.11", true), node("kube-2", "192.168.1.12", true), node("control-3", "192.168.1.13", true), node("a", "192.168.1.20", false)
+	for _, tc := range []struct {
+		name, current string
+		nodes         []corev1.Node
+		want          string
+	}{
+		{"none yet: the first control plane by name", "", []corev1.Node{worker, second, first}, "192.168.1.11"},
+		{"another control plane joined", "192.168.1.11", []corev1.Node{worker, second, first, later}, "192.168.1.11"},
+		{"its node is gone", "192.168.1.11", []corev1.Node{worker, second}, "192.168.1.12"},
+		{"a name from the settings, now away", "boot.example.com", []corev1.Node{worker, first}, "192.168.1.11"},
+	} {
+		if got := nodeAddress(tc.nodes, tc.current); got != tc.want {
+			t.Errorf("%s: %s, want %s", tc.name, got, tc.want)
+		}
+	}
+}

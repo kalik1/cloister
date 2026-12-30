@@ -45,7 +45,9 @@ Before you go back, delete the hosted clusters: nothing looks after them then.
 ### Addresses and ports
 
 Machines find the boot server at the node's address: port 30443 (HTTPS) for every machine, and also 30080 (HTTP) for one
-that starts from the network.
+that starts from the network. With several control planes it is the address of one of them, and stays while that node is in
+the cluster. A boot media holds the address: when that node goes, make the media again, or set an address that the nodes
+share.
 Behind another name or address, set `spec.metal.externalURL`: `https://`, a host name or an IP address, and a port if it is
 not 443. `status.bootURL` shows the address in use.
 

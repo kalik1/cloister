@@ -81,7 +81,7 @@ func (r *ConfigReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 	if err != nil {
 		return ctrl.Result{}, fmt.Errorf("look for the engine: %w", err)
 	}
-	platform, err := detectPlatform(ctx, r.Client, cfg.Spec)
+	platform, err := detectPlatform(ctx, r.Client, cfg.Spec, cfg.Status.Platform.NodeAddress)
 	if err != nil {
 		return ctrl.Result{}, fmt.Errorf("look at the platform: %w", err)
 	}
@@ -121,7 +121,7 @@ func (r *ConfigReconciler) bootServerAlone(ctx context.Context, before, cfg *v1.
 	}
 	address := cfg.Spec.NodeAddress
 	if address == "" {
-		address = nodeAddress(nodes.Items)
+		address = nodeAddress(nodes.Items, cfg.Status.Platform.NodeAddress)
 	}
 	cfg.Status = v1.CloisterConfigStatus{Version: r.Options.Version, Platform: v1.PlatformStatus{NodeAddress: address}, Conditions: cfg.Status.Conditions}
 	meta.RemoveStatusCondition(&cfg.Status.Conditions, v1.ConditionEngineReady)
