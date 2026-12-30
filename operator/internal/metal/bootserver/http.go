@@ -108,7 +108,7 @@ func (s *server) authenticate(r *http.Request) (*v1alpha1.Host, hostrecord.Recor
 	}
 	// What was given to a start of an installed machine ends with that node: for anything else the machine enrols
 	// again, and is looked at like every machine that comes back.
-	if record.DiskOnly && hoststate.InstallReason(h) != hoststate.ReasonWritten {
+	if record.DiskOnly && !hoststate.NodeOnDisk(h) {
 		return nil, hostrecord.Record{}, denied
 	}
 	return h, record, nil

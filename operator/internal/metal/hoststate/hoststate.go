@@ -66,7 +66,7 @@ func InstallReason(h *v1alpha1.Host) string {
 
 // MustWipe tells whether the disk holds an old node that has to be erased first.
 func MustWipe(h *v1alpha1.Host) bool {
-	return h.Status.ClaimedBy == nil && Used(h) && (h.Spec.WipeOnRelease == nil || *h.Spec.WipeOnRelease)
+	return h.Status.ClaimedBy == nil && h.Status.K4all == nil && Used(h) && (h.Spec.WipeOnRelease == nil || *h.Spec.WipeOnRelease)
 }
 
 // Claim gives a free host to a machine.
@@ -156,6 +156,9 @@ func SetPhase(h *v1alpha1.Host, now time.Time) bool {
 }
 
 func derive(h *v1alpha1.Host, now time.Time) (v1alpha1.HostPhase, string) {
+	if h.Status.K4all != nil {
+		return deriveK4all(h, now)
+	}
 	if c := h.Status.ClaimedBy; c != nil {
 		return deriveClaimed(h, c, now)
 	}

@@ -54,7 +54,7 @@ func TestBootServerAloneKnowsNothingOfHostedClusters(t *testing.T) {
 	for name, o := range rendered(t, "hostedClusters.enabled=false") {
 		if o.GetKind() == "CustomResourceDefinition" {
 			if !strings.HasSuffix(name, "/hosts.cloister.magesgate.com") && !strings.HasSuffix(name, "/bootmedia.cloister.magesgate.com") &&
-				!strings.HasSuffix(name, "/cloisterconfigs.cloister.magesgate.com") {
+				!strings.HasSuffix(name, "/cloisterconfigs.cloister.magesgate.com") && !strings.HasSuffix(name, "/nodeapprovals.k4all.cloister.magesgate.com") {
 				t.Errorf("%s: nothing would answer an object of this kind", name)
 			}
 			continue

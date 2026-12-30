@@ -20,7 +20,8 @@ works on any cluster with cert-manager; on k4all it uses what k4all brings.
 - `cloister-demo` (Pod Security: restricted): HostedCluster's control plane, etcd, CA keys, NodePools, Cluster API objects.
 - `cloister-demo-nodes` (baseline for vm; privileged label only if a pod pool exists, with pods in user namespaces): VMs
   and node pods, their bootstrap data. A ResourceQuota. Never a control-plane key.
-- `cloister-system`: operator, gateway, boot server, Hosts, BootMedia.
+- `cloister-system`: operator, gateway, boot server, Hosts, BootMedia, and on k4all NodeApprovals, which only k4all's operator
+  makes (ADR 0006).
 
 ## Names (contract between the modules)
 
@@ -43,7 +44,7 @@ Kamaji or KubeVirt. All writes are server-side apply with field owner `cloister`
 
 | Subcommand | Package | Runs as |
 |---|---|---|
-| `cloister controller` | `internal/core` (HostedCluster, NodePool, NodeProvider, CloisterConfig) + `internal/infra` (CAPI provider, vm/pod drivers) + `internal/metal` controllers (Host, BootMedia, metal driver) | Deployment `cloister-controller` |
+| `cloister controller` | `internal/core` (HostedCluster, NodePool, NodeProvider, CloisterConfig) + `internal/infra` (CAPI provider, vm/pod drivers) + `internal/metal` controllers (Host, BootMedia, NodeApproval, metal driver) | Deployment `cloister-controller` |
 | `cloister gateway` | `internal/gateway` | Deployment `cloister-gateway`, APIService |
 | `cloister boot` | `internal/metal/bootserver` | Deployment `cloister-boot` + PVC, NodePort/LB Service, only with metal enabled. With `hostedClusters.enabled=false` it runs without the engine, and `cloister controller` looks after the settings, Hosts and BootMedia only |
 | `cloister agent` | `internal/metal/agent` | on a machine booted from the media; fetched from the boot server |

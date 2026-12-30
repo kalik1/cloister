@@ -15,6 +15,7 @@ import (
 	"github.com/kalik1/cloister/operator/internal/metal/hostrecord"
 	"github.com/kalik1/cloister/operator/internal/metal/hoststate"
 	"github.com/kalik1/cloister/operator/internal/metal/media"
+	"github.com/kalik1/cloister/operator/internal/metal/nodeapproval"
 	"github.com/kalik1/cloister/operator/internal/metal/protocol"
 )
 
@@ -96,6 +97,9 @@ func (s *server) enrol(ctx context.Context, live *settings, q protocol.EnrolRequ
 			r.Start.Enrolled = true
 		}
 		r.CredentialHash, r.DiskOnly = hash, installed
+		if !installed {
+			r.Media, r.Installer = p.media.Name, nil
+		}
 	})
 	if err != nil {
 		return none, err
@@ -111,6 +115,9 @@ func (s *server) enrol(ctx context.Context, live *settings, q protocol.EnrolRequ
 	err = s.changeStatus(ctx, h, func(h *v1alpha1.Host) {
 		h.Status.Inventory = &inventory
 		h.Status.BootMedia = p.media.Name
+		h.Status.Start = nodeapproval.StartName(hash)
+		// An approval for the k4all cluster is for one start of the machine: a person looks at this one again.
+		hoststate.StartOver(h)
 		s.seen(h)
 		if hoststate.InstallReason(h) == hoststate.ReasonInstalling {
 			hoststate.Failed(h, "The machine restarted in the middle of its installation.")
@@ -198,7 +205,7 @@ func (s *server) welcomeBack(ctx context.Context, p proof, h *v1alpha1.Host) (in
 		return false, refuse(http.StatusConflict, "this machine answered a moment ago from an earlier start; it can enrol again after 3 minutes")
 	}
 	reason := hoststate.InstallReason(h)
-	if reason == hoststate.ReasonWritten {
+	if hoststate.NodeOnDisk(h) {
 		return true, nil
 	}
 	before, changed := h.DeepCopy(), false

@@ -35,7 +35,10 @@ spec:
     name: v1alpha1
     schema:
       openAPIV3Schema:
-        description: Host is a physical machine Cloister can install as a node.
+        description: |-
+          Host is a physical machine Cloister can install as a node. It has one destination: hosted clusters, for which
+          spec.approved stands, or the k4all cluster that Cloister runs on. The two rules below decide it in the API server,
+          so they hold for two writers at the same moment too.
         properties:
           apiVersion:
             description: |-
@@ -250,6 +253,10 @@ spec:
                           type: string
                         removable:
                           type: boolean
+                        serial:
+                          description: Serial number of the disk. Empty when it has
+                            none, as many disks of virtual machines.
+                          type: string
                         size:
                           anyOf:
                           - type: integer
@@ -311,6 +318,47 @@ spec:
                   virtual:
                     type: boolean
                 type: object
+              k4all:
+                description: |-
+                  K4all is set while the machine belongs to the k4all cluster that Cloister runs on, from the moment a NodeApproval
+                  (k4all.cloister.magesgate.com) is accepted. No pool gets the host then.
+                properties:
+                  approval:
+                    description: Approval is the name of the NodeApproval in cloister-system.
+                    type: string
+                  approvalUID:
+                    description: |-
+                      UID is a type that holds unique ID values, including UUIDs.  Because we
+                      don't ONLY use UUIDs, this is an alias to string.  Being a type captures
+                      intent and helps make sure that UIDs and names do not get conflated.
+                    type: string
+                  message:
+                    type: string
+                  release:
+                    type: string
+                  since:
+                    description: Since is when the step began.
+                    format: date-time
+                    type: string
+                  step:
+                    description: K4allStep is how far a machine is on its way into
+                      the k4all cluster.
+                    enum:
+                    - Accepted
+                    - Fetched
+                    - Starting
+                    - Installing
+                    - Installed
+                    - Joined
+                    - Failed
+                    type: string
+                required:
+                - approval
+                - approvalUID
+                - release
+                - since
+                - step
+                type: object
               lastSeen:
                 description: LastSeen is the agent's last report.
                 format: date-time
@@ -337,8 +385,20 @@ spec:
                 description: Progress of the installation, 0 to 100.
                 format: int32
                 type: integer
+              start:
+                description: Start names the machine's present start from a boot media.
+                  Every start has another one.
+                type: string
             type: object
         type: object
+        x-kubernetes-validations:
+        - message: this machine is taken for the k4all cluster that Cloister runs
+            on, so it cannot be approved for hosted clusters
+          rule: '!has(self.status) || !has(self.status.k4all) || !has(self.spec) ||
+            !has(self.spec.approved) || !self.spec.approved'
+        - message: 'a machine has one destination: a hosted cluster or the k4all cluster
+            that Cloister runs on'
+          rule: '!has(self.status) || !has(self.status.k4all) || !has(self.status.claimedBy)'
     served: true
     storage: true
     subresources:

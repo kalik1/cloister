@@ -40,6 +40,9 @@ A person's decision that a Host may be installed, its disk erased.
 **Claim**:
 A pool's hold on a Host.
 
+**Node approval**:
+A decision that a Host becomes a node of the management cluster itself. Made by k4all, never by Cloister.
+
 **Engine**:
 Cluster API and Kamaji, as the chart cloister-engine installs them.
 

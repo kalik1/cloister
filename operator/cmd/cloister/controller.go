@@ -20,6 +20,7 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	infrav1 "github.com/kalik1/cloister/operator/api/infrastructure/v1alpha1"
+	k4allv1 "github.com/kalik1/cloister/operator/api/k4all/v1alpha1"
 	v1 "github.com/kalik1/cloister/operator/api/v1alpha1"
 	"github.com/kalik1/cloister/operator/internal/core"
 	"github.com/kalik1/cloister/operator/internal/infra"
@@ -125,5 +126,6 @@ func controllerScheme() *runtime.Scheme {
 	utilruntime.Must(clientgoscheme.AddToScheme(s))
 	utilruntime.Must(v1.AddToScheme(s))
 	utilruntime.Must(infrav1.AddToScheme(s))
+	utilruntime.Must(k4allv1.AddToScheme(s))
 	return s
 }

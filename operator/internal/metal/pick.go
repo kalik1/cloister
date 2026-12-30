@@ -48,7 +48,7 @@ func unfit(h *v1alpha1.Host, claim v1alpha1.HostClaim, p parameters, now time.Ti
 	switch {
 	case !h.DeletionTimestamp.IsZero():
 		return "being deleted"
-	case h.Status.ClaimedBy != nil:
+	case h.Status.ClaimedBy != nil || h.Status.K4all != nil:
 		return "in use"
 	case h.Spec.ReservedFor != "" && h.Spec.ReservedFor != claim.Cluster:
 		return "reserved for another cluster"

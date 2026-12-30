@@ -13,6 +13,7 @@ import (
 	"io"
 	"time"
 
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	v1alpha1 "github.com/kalik1/cloister/operator/api/v1alpha1"
@@ -32,6 +33,16 @@ type Record struct {
 	// Start is a start from the media that Cloister asked the baseboard controller for and that has not enrolled
 	// yet.
 	Start *Start `json:"start,omitempty"`
+	// Media is the BootMedia of the running live system.
+	Media string `json:"media,omitempty"`
+	// Installer is the installer of k4all that the machine was given last.
+	Installer *Installer `json:"installer,omitempty"`
+}
+
+// Installer may report about one installation of k4all.
+type Installer struct {
+	ApprovalUID types.UID `json:"approvalUID"`
+	TokenHash   string    `json:"tokenHash"`
 }
 
 // Start is good for one enrolment: the ISO of that start carries its nonce, and the machine was off when the ISO
@@ -59,6 +70,21 @@ type Install struct {
 	Disk string `json:"disk,omitempty"`
 	// Ignition of the node, with its join token.
 	Ignition []byte `json:"ignition"`
+
+	// Approval and Kickstart are for a node of the k4all cluster, in place of Claim, Disk and Ignition.
+	Approval  *Approval `json:"approval,omitempty"`
+	Kickstart []byte    `json:"kickstart,omitempty"`
+}
+
+// Approval is the version of a NodeApproval that a kickstart was left for.
+type Approval struct {
+	UID        types.UID `json:"uid"`
+	Generation int64     `json:"generation"`
+}
+
+// For tells whether the kickstart was left for this very version of an approval.
+func (in *Install) For(uid types.UID, generation int64) bool {
+	return in != nil && in.Task != "" && in.Approval != nil && *in.Approval == Approval{uid, generation} && len(in.Kickstart) > 0
 }
 
 // ErrTaken means that somebody else took or replaced the bootstrap data.
@@ -157,6 +183,23 @@ func TakeInstall(ctx context.Context, c client.Client, h *v1alpha1.Host, task st
 // DeleteInstall removes bootstrap data nobody may have any more. It is fine when there is none.
 func DeleteInstall(ctx context.Context, c client.Client, h *v1alpha1.Host) error {
 	return installs.change(ctx, c, h, func([]byte) ([]byte, error) { return nil, nil })
+}
+
+// DropKickstart removes the kickstart that waits for a host under an approval, and leaves any other data alone.
+func DropKickstart(ctx context.Context, c client.Client, h *v1alpha1.Host, approval types.UID) error {
+	return installs.change(ctx, c, h, func(old []byte) ([]byte, error) {
+		if old == nil {
+			return nil, nil
+		}
+		in, err := parseInstall(h, old)
+		if err != nil {
+			return nil, err
+		}
+		if in.Approval == nil || in.Approval.UID != approval {
+			return old, nil
+		}
+		return nil, nil
+	})
 }
 
 // Forget removes everything about a host that is deleted.

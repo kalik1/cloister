@@ -217,7 +217,82 @@ that always starts from the network needs the boot server for every start.
 An update of a pool needs a free host for the new node, unless you set `rollout.maxSurge: 0` and
 `rollout.maxUnavailable: 1`.
 
+## A node of the k4all cluster itself
+
+On k4all, a waiting machine can also become a node of the cluster that Cloister runs on. An administrator of that cluster
+chooses it in k4all, on the page **Add node**, with the disk, the name, the address and the login. The right
+`cloister-admin` is not enough for it, and no boot media approves it by itself.
+
+k4all's operator then makes a `NodeApproval`. The machine fetches the installer of k4all from the boot server, checks it,
+gets its settings and starts the installer in its own place, without a restart. The installer writes the disk, and the
+machine restarts as a node.
+
+```sh
+kubectl -n cloister-system get nodeapprovals
+kubectl -n cloister-system get host host-3b877dbab6 -o jsonpath='{.status.message}{"\n"}'
+```
+
+| Phase of the approval | It means |
+|---|---|
+| `Refused` | The machine got nothing, and the message says why. Cloister looks again until the approval ends |
+| `Accepted` | The machine is kept for this node. The boot server fetches the installer when it does not have it |
+| `Installing` | The machine has its data. The approval cannot be changed or taken back |
+| `Installed` | The disk is written. The machine restarts, and the node is awaited |
+| `Failed` | It is over, and the message says why. The machine needs a new approval |
+
+**A machine has one destination.** While it is approved for hosted clusters (`spec.approved`), reserved for one, in
+maintenance, or holds a node of one, it cannot become a node of this cluster. Once it is kept for this cluster, nobody can
+approve it for hosted clusters.
+
+**What is erased:** all of the disk that the approval names, by a name that lasts, its serial number and its size. The
+machine asks the boot server again before it starts the installer, and the installer asks once more before it writes. It
+stops, with its disk as it was, when the approval was taken back or ended, the boot media was revoked or deleted, the disk
+is not there or is another one, or the machine has less than 4 GiB of memory.
+
+**An approval is for one start of the machine.** After a restart from the media the machine waits again, and needs a new
+approval.
+
+**When the installation stops,** the host says `Failed`. The installer reports all the time: without its first word for 10
+minutes, or without another one for 5, it counts as stopped. The old content of the disk may be gone then. Start the
+machine from a boot media again and approve it again.
+
+**Afterwards** Cloister leaves the machine alone. It never erases it, also not when the node or the approval is deleted. If
+the machine starts from the media by mistake, Cloister sends it on to its disk. To use the machine for something else,
+delete its host, then start it from a boot media.
+
+**Who can read the join data.** Only the live system of the approved machine gets them, once, over HTTPS with Cloister's CA.
+So a machine that started from a boot media with `sshAuthorizedKeys` is refused: the holders of those keys could sign in and
+read them. Take such a media for looking into a machine, and another one for nodes of this cluster.
+
+Nobody has reported a real machine that was installed this way yet.
+
+### Room and downloads
+
+The boot server keeps the installer of one k4all release for each architecture, 1.2 GB, beside Fedora CoreOS. It fetches it
+for the first approved machine, checks every file, and removes the older release when no machine needs it. A volume of 5 GiB
+is enough for one architecture. For two, set `boot.storage.size` to 10Gi before the first installation. If the room is not
+enough, the approval says how much is missing.
+
+Behind a proxy, or with a private CA, make this ConfigMap in `cloister-system`. Each key is optional, and it counts for the
+next download, of Fedora CoreOS too:
+
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: cloister-boot-downloads, namespace: cloister-system}
+data:
+  httpsProxy: http://proxy.example:443
+  noProxy: .example.com
+  ca.crt: |
+    -----BEGIN CERTIFICATE-----
+```
+
+Cloister's NetworkPolicy lets the boot server out to the ports 443 and 6443 only. For a proxy on another port, add a
+NetworkPolicy of your own for the pods with `app.kubernetes.io/component: boot`.
+
 ## What is erased, and when
+
+This is about nodes of hosted clusters. For a node of the k4all cluster see [above](#a-node-of-the-k4all-cluster-itself).
 
 Cloister writes to a disk only when a person approved the host (or its media has `autoApprove`) **and** a pool took it.
 Then everything on **one** disk is erased:
@@ -336,4 +411,6 @@ Cloister's CA is renewed every 9 years. Make new media after that: the old ones 
 | `Available`, but only for one cluster | The host ran a node of that cluster. Power it off, start it from a media, then approve it again |
 | `this boot media was made for one start of one machine, and that start is over` | The machine started a second time from the ISO in its BMC's virtual drive. Ask for `boot-media` again, or take the ISO out |
 | `BMCReady` is false after `boot-media` | Read its message. The BMC must be able to cut the power (`ForceOff`) and have a virtual CD drive |
+| `k4all was not installed` | Read the rest of the message. Start the machine from a boot media, and approve it again in k4all |
+| `installed`, and the node does not come | Look at the machine's screen: k4all's first start says there why it cannot join |
 | Deleting a host does not end | It still runs a node. Make its pool smaller first |

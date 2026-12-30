@@ -70,7 +70,7 @@ func clean(in v1alpha1.HostInventory) v1alpha1.HostInventory {
 				d.Aliases = append(d.Aliases, a)
 			}
 		}
-		d.Model, d.Kind = text(d.Model), text(d.Kind)
+		d.Model, d.Kind, d.Serial = text(d.Model), text(d.Kind), text(d.Serial)
 		out.Disks = append(out.Disks, d)
 	}
 	uplink := false

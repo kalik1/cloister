@@ -41,5 +41,9 @@ func SetupWithManager(mgr ctrl.Manager, o Options) error {
 	if err := h.setup(mgr); err != nil {
 		return fmt.Errorf("Host controller: %w", err)
 	}
+	a := &approvalReconciler{client: mgr.GetClient(), live: mgr.GetAPIReader(), namespace: o.Namespace, now: time.Now}
+	if err := a.setup(mgr); err != nil {
+		return fmt.Errorf("NodeApproval controller: %w", err)
+	}
 	return nil
 }

@@ -30,6 +30,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 
 	infrav1 "github.com/kalik1/cloister/operator/api/infrastructure/v1alpha1"
+	k4allv1 "github.com/kalik1/cloister/operator/api/k4all/v1alpha1"
 	v1 "github.com/kalik1/cloister/operator/api/v1alpha1"
 )
 
@@ -87,7 +88,7 @@ func StartWith(t *testing.T, values ...string) *Env {
 	t.Cleanup(func() { _ = server.Stop() })
 
 	scheme := k8sruntime.NewScheme()
-	for _, add := range []func(*k8sruntime.Scheme) error{clientgoscheme.AddToScheme, apiextensionsv1.AddToScheme, v1.AddToScheme, infrav1.AddToScheme} {
+	for _, add := range []func(*k8sruntime.Scheme) error{clientgoscheme.AddToScheme, apiextensionsv1.AddToScheme, v1.AddToScheme, infrav1.AddToScheme, k4allv1.AddToScheme} {
 		if err := add(scheme); err != nil {
 			t.Fatal(err)
 		}

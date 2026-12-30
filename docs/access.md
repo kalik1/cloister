@@ -26,6 +26,7 @@ The chart installs three ClusterRoles. Nobody has one until you bind it. They ar
 | Work inside a hosted cluster as its administrator; restore a snapshot | | | yes |
 | Get an administrator kubeconfig or a join token | | | yes |
 | Make, change and delete clusters; hosts and boot media | | | yes |
+| Make a machine a node of the cluster that Cloister runs on ([NodeApproval](bare-metal.md#a-node-of-the-k4all-cluster-itself)) | | | |
 
 None of them can read Secrets of this cluster.
 

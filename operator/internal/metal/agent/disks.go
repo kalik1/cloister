@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"io"
 	"os"
 	"path/filepath"
@@ -37,8 +38,9 @@ func (h hardware) disks() []v1alpha1.HostDisk {
 		device, _ := filepath.EvalSymlinks(h.path("sys/block", name))
 		out = append(out, v1alpha1.HostDisk{
 			Name: name, ByID: ids[name], Aliases: aliases[name], Size: *resource.NewQuantity(size, resource.DecimalSI),
-			Model: h.diskModel(name),
-			Kind:  h.diskKind(name),
+			Model:  h.diskModel(name),
+			Serial: h.diskSerial(name),
+			Kind:   h.diskKind(name),
 			// A stick that calls itself a fixed disk is still on USB.
 			Removable: h.read("sys/block", name, "removable") == "1" || strings.Contains(device, "/usb"),
 			HasData:   len(h.partitions(name)) > 0 || h.written(name),
@@ -53,6 +55,17 @@ func (h hardware) diskModel(name string) string {
 		vendor = "" // a number, not a name: virtio and NVMe
 	}
 	return strings.TrimSpace(vendor + " " + h.read("sys/block", name, "device/model"))
+}
+
+// diskSerial is what udev found, or the kernel itself. Many disks of virtual machines have none.
+func (h hardware) diskSerial(name string) string {
+	found := map[string]string{}
+	for _, line := range strings.Split(h.read("run/udev/data", "b"+h.read("sys/block", name, "dev")), "\n") {
+		if key, value, ok := strings.Cut(strings.TrimPrefix(line, "E:"), "="); ok {
+			found[key] = strings.TrimSpace(value)
+		}
+	}
+	return cmp.Or(found["ID_SCSI_SERIAL"], found["ID_SERIAL_SHORT"], h.read("sys/block", name, "serial"), h.read("sys/block", name, "device/serial"))
 }
 
 func (h hardware) diskKind(name string) string {

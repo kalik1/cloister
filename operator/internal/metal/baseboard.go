@@ -107,7 +107,7 @@ func (r *hostReconciler) baseboard(ctx context.Context, h *v1alpha1.Host) error 
 			setBMC(h, reasonRequestFailed, fmt.Errorf("%s: %w", asked, err))
 			return nil
 		}
-	case h.Annotations[annotationMediaInDrive] != "" && hoststate.InstallReason(h) == hoststate.ReasonWritten:
+	case h.Annotations[annotationMediaInDrive] != "" && hoststate.NodeOnDisk(h):
 		// The node runs from its disk now. What is root on it must find nothing in the drive.
 		if err := bmc.Eject(ctx); err != nil {
 			setBMC(h, reasonRequestFailed, fmt.Errorf("take the boot media out of the virtual drive: %w", err))

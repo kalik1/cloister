@@ -4,7 +4,7 @@ clusters are turned off, and those of the hosts and the boot media are the same 
 hosted clusters their kinds are not added: nothing would answer a HostedCluster that somebody makes. */ -}}
 {{- $kinds := "files/crds/*.yaml" }}
 {{- if not (include "cloister.hostedClusters" .) }}
-{{- $kinds = "files/crds/cloister.magesgate.com_{bootmedia,cloisterconfigs,hosts}.yaml" }}
+{{- $kinds = "files/crds/*cloister.magesgate.com_{bootmedia,cloisterconfigs,hosts,nodeapprovals}.yaml" }}
 {{- end }}
 {{- range $path, $_ := .Files.Glob $kinds }}
 {{- $crd := $.Files.Get $path | fromYaml }}
