@@ -1,4 +1,5 @@
-{{- /* What the controllers of internal/core need, and what holds them in.
+{{- /* What the controllers of internal/core need, and what holds them in. Without hosted clusters, boot-alone-rbac.yaml
+has the little that is left of it.
 
 cloister-controller holds for the whole cluster: Cloister's own objects, read access to what it watches, and what has
 no namespace. No Secret is in it. cloister-controller-namespace holds the rest, Secrets included. The controller binds
@@ -23,6 +24,7 @@ What stays in its reach is every hosted cluster: their keys, their nodes, and wh
 with the objects it gives them in those namespaces. The Role cloister-metal (boot-rbac.yaml) also lets it read and
 create Secrets in Cloister's own namespace. operator/internal/core/policy_env_test.go tries all of this against a
 real API server. */ -}}
+{{- if include "cloister.hostedClusters" . }}
 {{- $c := dict "root" . "component" "controller" }}
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -567,3 +569,4 @@ metadata:
 spec:
   policyName: cloister-controller-headlamp
   validationActions: [Deny]
+{{- end }}

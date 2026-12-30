@@ -34,7 +34,8 @@ helm upgrade --install cloister        $R/cloister-$V.tgz        -n cloister-sys
 ```
 
 Without Helm, the same release has `cloister-engine.yaml`, `cloister-cluster.yaml` and, for physical machines,
-`cloister-boot.yaml`: apply them in this order with `kubectl apply --server-side -f`.
+`cloister-boot.yaml`: apply them in this order with `kubectl apply --server-side -f`. For physical machines without
+hosted clusters, `cloister-boot-alone.yaml` is all it takes: see [physical machines](docs/bare-metal.md#without-hosted-clusters).
 
 Then add the console to Headlamp: [distribution/headlamp-values.yaml](distribution/headlamp-values.yaml), or on k4all
 [distribution/k4all-headlamp-overrides.yaml](distribution/k4all-headlamp-overrides.yaml).

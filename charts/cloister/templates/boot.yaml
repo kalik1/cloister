@@ -1,4 +1,4 @@
-{{- if .Values.boot.enabled }}
+{{- if include "cloister.boot" . }}
 {{- $c := dict "root" . "component" "boot" }}
 apiVersion: v1
 kind: ServiceAccount

@@ -57,7 +57,7 @@ metadata:
   labels: {{- include "cloister.labels" $c | nindent 4 }}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: cloister-metal}
 subjects: [{kind: ServiceAccount, name: cloister-controller, namespace: {{ .Release.Namespace }}}]
-{{- if .Values.boot.enabled }}
+{{- if include "cloister.boot" . }}
 {{- $b := dict "root" . "component" "boot" }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1

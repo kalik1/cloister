@@ -11,6 +11,7 @@ rules:
   - apiGroups: [cloister.magesgate.com]
     resources: [hostedclusters, nodepools, nodeproviders, hosts, bootmedia, cloisterconfigs]
     verbs: [get, list, watch]
+  {{- if include "cloister.hostedClusters" . }}
   - apiGroups: [infrastructure.cloister.magesgate.com]
     resources: [cloisterclusters, cloistercontrolplanes, cloistermachines, cloistermachinetemplates]
     verbs: [get, list, watch]
@@ -23,6 +24,7 @@ rules:
   - apiGroups: [gateway.cloister.magesgate.com]
     resources: [hostedclusters/proxy]
     verbs: [get, create]
+  {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -33,6 +35,7 @@ rules:
   - apiGroups: [cloister.magesgate.com]
     resources: [hostedclusters, nodepools, nodeproviders, hosts, bootmedia, cloisterconfigs]
     verbs: [get, list, watch]
+  {{- if include "cloister.hostedClusters" . }}
   - apiGroups: [infrastructure.cloister.magesgate.com]
     resources: [cloisterclusters, cloistercontrolplanes, cloistermachines, cloistermachinetemplates]
     verbs: [get, list, watch]
@@ -55,6 +58,7 @@ rules:
   - apiGroups: [gateway.cloister.magesgate.com]
     resources: [hostedclusters/kubeconfig, hostedclusters/viewerkubeconfig]
     verbs: [create]
+  {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -65,6 +69,7 @@ rules:
   - apiGroups: [cloister.magesgate.com]
     resources: ['*']
     verbs: ['*']
+  {{- if include "cloister.hostedClusters" . }}
   - apiGroups: [infrastructure.cloister.magesgate.com]
     resources: [cloisterclusters, cloistercontrolplanes, cloistermachines, cloistermachinetemplates]
     verbs: [get, list, watch]
@@ -77,6 +82,12 @@ rules:
   - apiGroups: [gateway.cloister.magesgate.com]
     resources: [hostedclusters/kubeconfig, hostedclusters/viewerkubeconfig, hostedclusters/adminkubeconfig, hostedclusters/jointoken, bootmedia/download]
     verbs: [create]
+  {{- else }}
+  - apiGroups: [gateway.cloister.magesgate.com]
+    resources: [bootmedia/download]
+    verbs: [create]
+  {{- end }}
+{{- if include "cloister.hostedClusters" . }}
 ---
 # RBAC gives a whole object or nothing. With "patch hostedclusters" alone, an operator could write himself into
 # spec.access, or add a manifest that the controller applies as administrator.
@@ -165,3 +176,4 @@ metadata:
 spec:
   policyName: cloister-object-lifetime
   validationActions: [Deny]
+{{- end }}

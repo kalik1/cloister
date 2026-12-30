@@ -45,7 +45,7 @@ Kamaji or KubeVirt. All writes are server-side apply with field owner `cloister`
 |---|---|---|
 | `cloister controller` | `internal/core` (HostedCluster, NodePool, NodeProvider, CloisterConfig) + `internal/infra` (CAPI provider, vm/pod drivers) + `internal/metal` controllers (Host, BootMedia, metal driver) | Deployment `cloister-controller` |
 | `cloister gateway` | `internal/gateway` | Deployment `cloister-gateway`, APIService |
-| `cloister boot` | `internal/metal/bootserver` | Deployment `cloister-boot` + PVC, NodePort/LB Service, only with metal enabled |
+| `cloister boot` | `internal/metal/bootserver` | Deployment `cloister-boot` + PVC, NodePort/LB Service, only with metal enabled. With `hostedClusters.enabled=false` it runs without the engine, and `cloister controller` looks after the settings, Hosts and BootMedia only |
 | `cloister agent` | `internal/metal/agent` | on a machine booted from the media; fetched from the boot server |
 
 Each package exports `func SetupWithManager(mgr ctrl.Manager, o Options) error` (or `Run(ctx, Options) error`);

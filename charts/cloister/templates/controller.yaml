@@ -33,6 +33,9 @@ spec:
           args:
             - controller
             - --leader-elect
+            {{- if not (include "cloister.hostedClusters" .) }}
+            - --hosted-clusters=false
+            {{- end }}
             # The Jobs of a restore run this same image, to move the snapshot to the etcd members.
             - --image={{ include "cloister.image" . }}
             - --image-pull-policy={{ .Values.image.pullPolicy }}

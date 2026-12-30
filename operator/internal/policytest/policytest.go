@@ -62,6 +62,12 @@ type Env struct {
 // with a line that says how to get them.
 func Start(t *testing.T) *Env {
 	t.Helper()
+	return StartWith(t)
+}
+
+// StartWith is Start with values of the chart, as "hostedClusters.enabled=false".
+func StartWith(t *testing.T, values ...string) *Env {
+	t.Helper()
 	// Where the tests must run (CI), a skip would hide that nothing was checked.
 	skip := t.Skipf
 	if os.Getenv("CLOISTER_POLICY_TESTS") == "required" {
@@ -70,8 +76,7 @@ func Start(t *testing.T) *Env {
 	if os.Getenv(AssetsEnv) == "" {
 		skip("no API server to test against: set %s to a directory with kube-apiserver and etcd", AssetsEnv)
 	}
-	helm, err := exec.LookPath("helm")
-	if err != nil {
+	if _, err := exec.LookPath("helm"); err != nil {
 		skip("helm is not installed: the chart cannot be rendered")
 	}
 	server := &envtest.Environment{}
@@ -92,7 +97,7 @@ func Start(t *testing.T) *Env {
 		t.Fatal(err)
 	}
 	e := &Env{Admin: admin, config: config, scheme: scheme}
-	e.install(t, render(t, helm))
+	e.install(t, Render(t, values...))
 	return e
 }
 
@@ -102,9 +107,14 @@ func root() string {
 	return filepath.Join(filepath.Dir(file), "..", "..", "..")
 }
 
-func render(t *testing.T, helm string) []*unstructured.Unstructured {
+// Render is what Helm makes of the chart with these values.
+func Render(t *testing.T, values ...string) []*unstructured.Unstructured {
 	t.Helper()
-	cmd := exec.Command(helm, "template", "cloister", filepath.Join(root(), "charts", "cloister"), "--namespace", Namespace, "--kube-version", "1.33.0")
+	args := []string{"template", "cloister", filepath.Join(root(), "charts", "cloister"), "--namespace", Namespace, "--kube-version", "1.33.0"}
+	for _, v := range values {
+		args = append(args, "--set", v)
+	}
+	cmd := exec.Command("helm", args...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -251,6 +261,15 @@ func (e *Env) aggregate(t *testing.T) {
 // As is a client that the API server takes for this user. A ServiceAccount's name brings its groups along.
 func (e *Env) As(t *testing.T, user string, groups ...string) client.Client {
 	t.Helper()
+	c, err := client.New(e.ConfigAs(user, groups...), client.Options{Scheme: e.scheme})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// ConfigAs is the way to the API server as this user, for a program that makes its own clients.
+func (e *Env) ConfigAs(user string, groups ...string) *rest.Config {
 	cfg := rest.CopyConfig(e.config)
 	groups = append(groups, "system:authenticated")
 	if rest, ok := strings.CutPrefix(user, "system:serviceaccount:"); ok {
@@ -258,11 +277,7 @@ func (e *Env) As(t *testing.T, user string, groups ...string) client.Client {
 		groups = append(groups, "system:serviceaccounts", "system:serviceaccounts:"+ns)
 	}
 	cfg.Impersonate = rest.ImpersonationConfig{UserName: user, Groups: groups}
-	c, err := client.New(cfg, client.Options{Scheme: e.scheme})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return c
+	return cfg
 }
 
 // Create makes objects as the administrator.

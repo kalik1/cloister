@@ -1,6 +1,12 @@
 {{- /* As templates, not in crds/: Helm upgrades them with the chart. They stay when it is uninstalled (the
-annotation below): deleting a CRD deletes every object of its kind, so every hosted cluster. */ -}}
-{{- range $path, $_ := .Files.Glob "files/crds/*.yaml" }}
+annotation below): deleting a CRD deletes every object of its kind, so every hosted cluster. They stay too when hosted
+clusters are turned off, and those of the hosts and the boot media are the same objects with and without them. Without
+hosted clusters their kinds are not added: nothing would answer a HostedCluster that somebody makes. */ -}}
+{{- $kinds := "files/crds/*.yaml" }}
+{{- if not (include "cloister.hostedClusters" .) }}
+{{- $kinds = "files/crds/cloister.magesgate.com_{bootmedia,cloisterconfigs,hosts}.yaml" }}
+{{- end }}
+{{- range $path, $_ := .Files.Glob $kinds }}
 {{- $crd := $.Files.Get $path | fromYaml }}
 {{- $_ := set $crd.metadata.annotations "helm.sh/resource-policy" "keep" }}
 ---

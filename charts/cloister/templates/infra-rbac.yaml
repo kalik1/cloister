@@ -4,6 +4,7 @@ Two roles for the controller. cloister-infra holds for the whole cluster: Cloist
 what it watches; no Secret is in it. cloister-infra-namespace holds the rest, Secrets included, and is bound by a
 RoleBinding in the two namespaces of each hosted cluster, which the HostedCluster controller makes: so this code can
 never ask for a Secret of another namespace. */ -}}
+{{- if include "cloister.hostedClusters" . }}
 {{- $c := dict "root" . "component" "controller" }}
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -93,3 +94,4 @@ rules:
   - apiGroups: [infrastructure.cloister.magesgate.com]
     resources: [cloisterclusters/status, cloistercontrolplanes/status, cloistermachines/status]
     verbs: [get]
+{{- end }}

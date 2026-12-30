@@ -5,6 +5,13 @@ image:
   pullPolicy: IfNotPresent
 imagePullSecrets: []
 
+# Hosted clusters, which need the chart cloister-engine (Cluster API and Kamaji). false: Cloister is its boot server and
+# the list of hosts alone. It then needs no engine, boot.enabled counts as true, and the kinds and rights of hosted
+# clusters are left out. Turning it on later, or off again, leaves the hosts, the boot media and the boot server as they
+# are. Delete the hosted clusters before you turn it off: nothing looks after them then.
+hostedClusters:
+  enabled: true
+
 # The controllers of hosted clusters, node pools, providers, hosts and boot media.
 controller:
   # 2 for high availability: one works, the other waits.
@@ -40,7 +47,7 @@ gateway:
   extraArgs: []
 
 # The bare-metal boot server. Off by default: it keeps Fedora CoreOS images (about 1 GB each) on a volume and
-# answers machines outside the cluster.
+# answers machines outside the cluster. Always on without hosted clusters.
 boot:
   enabled: false
   resources:

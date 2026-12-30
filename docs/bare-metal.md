@@ -7,8 +7,8 @@ Cloister does not touch your DHCP server, and it erases nothing before you appro
 
 ## What you need
 
-- A machine with x86_64 or aarch64, 4 GB of memory or more, and a fixed disk of 20 GB or more. For a network start
-  it needs about 6 GB: the live system is then kept in memory.
+- A machine with x86_64 or aarch64, 4 GiB of memory or more, from an ISO as from the network, and a fixed disk of 20 GB
+  or more.
 - The machine must reach this cluster (the boot server and the hosted API server) and the internet. The node gets its
   packages from `pkgs.k8s.io` and `download.opensuse.org`.
 - The right `cloister-admin` (see [Access](access.md)).
@@ -27,7 +27,25 @@ the same setting:
 kubectl apply --server-side -f https://github.com/kalik1/cloister/releases/download/v<version>/cloister-boot.yaml
 ```
 
-Machines find the boot server at the node's address, port 30443 (HTTPS) and 30080 (HTTP, for network starts only).
+### Without hosted clusters
+
+The boot server and the list of hosts can run alone, in a cluster without Cluster API and Kamaji: the machines appear,
+wait, and are approved here, and other software takes them. One value does it, and the chart `cloister-engine` and
+cert-manager are not needed:
+
+```sh
+helm upgrade --install cloister ... --set hostedClusters.enabled=false
+```
+
+Without Helm, `cloister-boot-alone.yaml` of a release is the whole of it. Turn hosted clusters on later with
+`hostedClusters.enabled=true` and `boot.enabled=true` after you installed the engine, or apply the other three files
+over it. The hosts, the boot media and the certificate that the media trust stay as they are, on the way back too.
+Before you go back, delete the hosted clusters: nothing looks after them then.
+
+### Addresses and ports
+
+Machines find the boot server at the node's address: port 30443 (HTTPS) for every machine, and also 30080 (HTTP) for one
+that starts from the network.
 Behind another name or address, set `spec.metal.externalURL`. `status.bootURL` shows the address in use.
 
 Open these ways in your firewall:

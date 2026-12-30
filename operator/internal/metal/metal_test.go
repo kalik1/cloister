@@ -586,3 +586,22 @@ func TestBootMediaStatus(t *testing.T) {
 		t.Errorf("phase %s", m.Status.Phase)
 	}
 }
+
+// Without hosted clusters nobody can say whether the machine of a claim is still there: the host is not taken back.
+func TestClaimsRestWithoutHostedClusters(t *testing.T) {
+	for off, want := range map[bool]bool{false: false, true: true} {
+		c := cluster(t, freeHost("a", 4, "8Gi", func(h *v1alpha1.Host) {
+			h.Status.ClaimedBy = &v1alpha1.HostClaim{Cluster: "demo", Pool: "racks", Namespace: "cloister-demo", Machine: "racks-1"}
+		}))
+		r := hostController(c, &fakeBMC{})
+		r.claimsRest = off
+		reconcileHost(t, r, "a")
+		h := &v1alpha1.Host{}
+		if err := c.Get(t.Context(), client.ObjectKey{Namespace: ns, Name: "a"}, h); err != nil {
+			t.Fatal(err)
+		}
+		if claimed := h.Status.ClaimedBy != nil; claimed != want {
+			t.Errorf("hosted clusters off: %t, still claimed: %t", off, claimed)
+		}
+	}
+}

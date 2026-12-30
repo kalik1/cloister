@@ -31,12 +31,23 @@ seccompProfile: {type: RuntimeDefault}
 
 {{/*
 The namespace of Headlamp's list of clusters, or nothing: the list leads through the gateway, so there is none
-without it. Read through a guard: an upgrade with --reuse-values has the values of an older chart, without the key.
+without it, or without hosted clusters. Read through a guard: an upgrade with --reuse-values has the values of an older
+chart, without the key.
 */}}
 {{- define "cloister.headlampNamespace" -}}
-{{- if .Values.gateway.enabled }}{{ (.Values.headlamp | default dict).namespace | default "" }}{{ end -}}
+{{- if and .Values.gateway.enabled (include "cloister.hostedClusters" .) }}{{ (.Values.headlamp | default dict).namespace | default "" }}{{ end -}}
 {{- end }}
 
 {{- define "cloister.headlampClusterName" -}}
 {{ (.Values.headlamp | default dict).clusterName | default "main" }}
+{{- end }}
+
+{{- /* "true" with hosted clusters, or nothing. Without the key (--reuse-values, as above): with them, as ever. */ -}}
+{{- define "cloister.hostedClusters" -}}
+{{- if ne (toString (dig "enabled" true (.Values.hostedClusters | default dict))) "false" }}true{{ end -}}
+{{- end }}
+
+{{- /* "true" with the boot server, or nothing. Cloister without hosted clusters is its boot server. */ -}}
+{{- define "cloister.boot" -}}
+{{- if or .Values.boot.enabled (not (include "cloister.hostedClusters" .)) }}true{{ end -}}
 {{- end }}

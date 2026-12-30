@@ -28,6 +28,9 @@ const configInterval = time.Minute
 // conditionBootReady is there while the bare-metal service is on.
 const conditionBootReady = "BootServerReady"
 
+// conditionHostedClusters is there, and False, while hosted clusters are turned off (Options.HostedClustersOff).
+const conditionHostedClusters = "HostedClusters"
+
 // ConfigReconciler keeps the one CloisterConfig: it makes it, and writes in it what this cluster offers.
 type ConfigReconciler struct {
 	client.Client
@@ -41,14 +44,20 @@ func (r *ConfigReconciler) setup(mgr ctrl.Manager) error {
 	one := handler.EnqueueRequestsFromMapFunc(func(context.Context, client.Object) []reconcile.Request {
 		return []reconcile.Request{{NamespacedName: client.ObjectKey{Name: v1.ConfigName}}}
 	})
-	return ctrl.NewControllerManagedBy(mgr).Named("cloisterconfig").
-		For(&v1.CloisterConfig{}).Watches(&corev1.Node{}, one, onlyNewOrGone()).
-		Watches(&v1.HostedCluster{}, one, headlampListChanges()).Complete(r)
+	b := ctrl.NewControllerManagedBy(mgr).Named("cloisterconfig").
+		For(&v1.CloisterConfig{}).Watches(&corev1.Node{}, one, onlyNewOrGone())
+	if !r.Options.HostedClustersOff {
+		b = b.Watches(&v1.HostedCluster{}, one, headlampListChanges())
+	}
+	return b.Complete(r)
 }
 
 // createIfAbsent makes the settings object once, at start. Deleting it brings it back at the next start or change.
 func (r *ConfigReconciler) createIfAbsent(ctx context.Context) error {
-	err := r.Create(ctx, &v1.CloisterConfig{ObjectMeta: metav1.ObjectMeta{Name: v1.ConfigName}})
+	cfg := &v1.CloisterConfig{ObjectMeta: metav1.ObjectMeta{Name: v1.ConfigName}}
+	// The boot server is why Cloister is here. Hosted clusters that are turned on later find bare metal on.
+	cfg.Spec.Metal.Enabled = r.Options.HostedClustersOff
+	err := r.Create(ctx, cfg)
 	if apierrors.IsAlreadyExists(err) {
 		return nil
 	}
@@ -65,6 +74,9 @@ func (r *ConfigReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 	before := cfg.DeepCopy()
+	if r.Options.HostedClustersOff {
+		return r.bootServerAlone(ctx, before, cfg)
+	}
 	engine, err := detectEngine(ctx, r.Client)
 	if err != nil {
 		return ctrl.Result{}, fmt.Errorf("look for the engine: %w", err)
@@ -83,6 +95,7 @@ func (r *ConfigReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 		cond.Message = "These parts do not run: " + strings.Join(missing, ", ")
 	}
 	meta.SetStatusCondition(&st.Conditions, cond)
+	meta.RemoveStatusCondition(&st.Conditions, conditionHostedClusters)
 	if err := r.bootURL(ctx, cfg); err != nil {
 		return ctrl.Result{}, err
 	}
@@ -99,11 +112,37 @@ func (r *ConfigReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 	return ctrl.Result{RequeueAfter: configInterval}, nil
 }
 
+// bootServerAlone writes the status without hosted clusters: the version, and where machines find the boot server. What
+// is only about hosted clusters goes away, so nothing old is read as true.
+func (r *ConfigReconciler) bootServerAlone(ctx context.Context, before, cfg *v1.CloisterConfig) (ctrl.Result, error) {
+	nodes := &corev1.NodeList{}
+	if err := r.List(ctx, nodes); err != nil {
+		return ctrl.Result{}, fmt.Errorf("look for the address of the nodes: %w", err)
+	}
+	address := cfg.Spec.NodeAddress
+	if address == "" {
+		address = nodeAddress(nodes.Items)
+	}
+	cfg.Status = v1.CloisterConfigStatus{Version: r.Options.Version, Platform: v1.PlatformStatus{NodeAddress: address}, Conditions: cfg.Status.Conditions}
+	meta.RemoveStatusCondition(&cfg.Status.Conditions, v1.ConditionEngineReady)
+	setCondition(&cfg.Status.Conditions, cfg.Generation, conditionHostedClusters, false, "TurnedOff",
+		"Hosted clusters are off: Cloister runs its boot server and the list of hosts alone")
+	if err := r.bootURL(ctx, cfg); err != nil {
+		return ctrl.Result{}, err
+	}
+	if !reflect.DeepEqual(before.Status, cfg.Status) {
+		if err := r.Status().Update(ctx, cfg); err != nil {
+			return retryConflict(err)
+		}
+	}
+	return ctrl.Result{RequeueAfter: configInterval}, nil
+}
+
 // bootURL tells where the boot server is found by the machines. Without an address the condition says why: the rest
-// of Cloister works all the same.
+// of Cloister works all the same. Without hosted clusters the boot server runs whatever the settings say.
 func (r *ConfigReconciler) bootURL(ctx context.Context, cfg *v1.CloisterConfig) error {
 	cfg.Status.BootURL = ""
-	if !cfg.Spec.Metal.Enabled {
+	if !cfg.Spec.Metal.Enabled && !r.Options.HostedClustersOff {
 		meta.RemoveStatusCondition(&cfg.Status.Conditions, conditionBootReady)
 		return nil
 	}

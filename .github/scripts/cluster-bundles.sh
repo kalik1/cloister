@@ -5,6 +5,8 @@
 #   cloister-engine.yaml   Cluster API and Kamaji (charts/cloister-engine)
 #   cloister-cluster.yaml  Cloister: CRDs, controller, gateway, roles (charts/cloister)
 #   cloister-boot.yaml     the boot server for physical machines, on top of cloister-cluster.yaml
+#   cloister-boot-alone.yaml  the boot server without hosted clusters: all it needs, in place of the three above. What it
+#                          has is also in cloister-cluster.yaml or cloister-boot.yaml, under the same names
 #   cloister-<v>.tgz, cloister-engine-<v>.tgz   the same as Helm charts
 # The plain files are for distributions (k4all) and for kubectl apply --server-side.
 set -euo pipefail
@@ -37,4 +39,11 @@ metadata:
   helm template cloister "$out/cloister-${version}.tgz" --namespace cloister-system --kube-version 1.36.0 --set boot.enabled=true |
     python3 "$(dirname "$0")/only-new.py" "$out/cloister-cluster.yaml"
 } > "$out/cloister-boot.yaml"
-for f in cloister-engine.yaml cloister-cluster.yaml cloister-boot.yaml; do echo "$f: $(grep -c '^kind:' "$out/$f") objects"; done
+{
+  echo "# Cloister ${version} without hosted clusters (https://github.com/kalik1/cloister): the boot server and the list of"
+  echo "# physical machines. Apply with --server-side. It needs no cloister-engine.yaml. It asks for a volume of 5 GiB and"
+  echo "# opens the node ports 30443 and 30080."
+  echo "$namespace"
+  helm template cloister "$out/cloister-${version}.tgz" --namespace cloister-system --kube-version 1.36.0 --set hostedClusters.enabled=false
+} > "$out/cloister-boot-alone.yaml"
+for f in cloister-engine.yaml cloister-cluster.yaml cloister-boot.yaml cloister-boot-alone.yaml; do echo "$f: $(grep -c '^kind:' "$out/$f") objects"; done
