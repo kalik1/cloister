@@ -4,7 +4,7 @@
  * instructions a person follows at the machine.
  */
 
-import { count, ms, spanWords } from './format';
+import { count, ms, relative, spanWords } from './format';
 import { networkProblems } from './hosts';
 import { FieldProblem, nodeLabelProblem, sshKeyProblem } from './poolSpec';
 import { API_VERSION, BootMedia, BootMediaSpec, SYSTEM_NAMESPACE } from './types';
@@ -124,24 +124,19 @@ export function usbSteps(os: WriterOS, file: string): Instruction[] {
   }
 }
 
-/** Settings for a DHCP server that exists, so that machines boot the media from the network. */
-export function netbootSteps(pxeURL: string): Instruction[] {
-  return [
-    { text: 'A machine that has iPXE (or starts it from a stick) needs only this line at its prompt, after "dhcp":', code: `chain ${pxeURL}` },
-    {
-      text: 'For machines without iPXE, your DHCP and TFTP server gives them iPXE first, then this address. With dnsmasq:',
-      code: [
-        'enable-tftp',
-        'tftp-root=/var/lib/tftpboot',
-        '# iPXE says so when it asks again: it gets the address, the others get iPXE',
-        'dhcp-userclass=set:ipxe,iPXE',
-        'dhcp-match=set:efi64,option:client-arch,7',
-        'dhcp-match=set:efi64,option:client-arch,9',
-        'dhcp-boot=tag:!ipxe,tag:efi64,ipxe.efi',
-        'dhcp-boot=tag:!ipxe,tag:!efi64,undionly.kpxe',
-        `dhcp-boot=tag:ipxe,${pxeURL}`,
-      ].join('\n'),
-    },
-    { text: 'Put ipxe.efi and undionly.kpxe (from boot.ipxe.org) in the TFTP folder. Cloister changes nothing on your network and runs no DHCP server.' },
-  ];
+/** Files that iPXE and the firmware fetch before the live system. */
+const LOADING = ['ipxe-shim.efi', 'ipxe.efi', 'undionly.kpxe', 'cloister.ipxe', 'autoexec.ipxe', 'boot.ipxe'];
+
+/** How far the last network start came, and where to look when the machine is not in the list. */
+export function networkProgress(m: BootMedia, now: number): { title: string; text: string } {
+  const last = m.status?.networkStart;
+  if (!last)
+    return {
+      title: 'No machine has asked the boot server for a network start yet',
+      text: 'If you started one, look at the DHCP server and the TFTP server: the machine got no boot file, the wrong one, or does not reach the boot server.',
+    };
+  const title = `A machine asked for ${last.file} ${relative(ms(last.at), now)}`;
+  return LOADING.includes(last.file)
+    ? { title, text: 'The DHCP server sends machines here. This one was on its way to the live system: look at its screen when nothing more comes.' }
+    : { title, text: 'The DHCP server is right, and the live system was starting. If the machine is not under Hosts two minutes later, it does not reach the HTTPS port of the boot server, or has less than 4 GiB of memory.' };
 }

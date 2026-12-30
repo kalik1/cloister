@@ -316,6 +316,15 @@ type BootMediaSpec struct {
 	Revoked bool `json:"revoked,omitempty"`
 }
 
+// NetworkStartStatus is how far a start over the network came.
+type NetworkStartStatus struct {
+	// File that a machine asked for last: ipxe-shim.efi, ipxe.efi and cloister.ipxe on the way to iPXE, boot.ipxe for
+	// the script, then kernel, initrd, rootfs and config.ign for the live system.
+	File string `json:"file"`
+	// At is when.
+	At metav1.Time `json:"at"`
+}
+
 // BootMediaStatus says whether the media can be downloaded and used.
 type BootMediaStatus struct {
 	// +kubebuilder:validation:Enum=Preparing;Ready;Expired;Revoked;Failed
@@ -332,6 +341,10 @@ type BootMediaStatus struct {
 	// PXEURL is the iPXE script to chain to.
 	// +optional
 	PXEURL string `json:"pxeURL,omitempty"`
+	// NetworkStart is the last thing a machine asked the boot server for on its way to a start over the network.
+	// Empty: no machine has come that far, so the reason lies in the DHCP or the TFTP server.
+	// +optional
+	NetworkStart *NetworkStartStatus `json:"networkStart,omitempty"`
 	// +optional
 	ExpiresAt *metav1.Time `json:"expiresAt,omitempty"`
 	// Hosts enrolled with it.

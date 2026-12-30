@@ -127,6 +127,35 @@ describe('boot media', () => {
     expect(document.body.textContent).not.toContain('/pxe/abc');
     fireEvent.click(screen.getByRole('button', { name: /Show the PXE address/ }));
     expect((await screen.findAllByText(/boot\.ipxe\?sig=b/)).length).toBeGreaterThan(0);
+    expect(screen.getByText(/gateway of this Cloister is older/)).toBeTruthy();
+  });
+
+  it('shows the values for the DHCP server as the gateway gives them, and why a machine may not start', async () => {
+    const folder = 'http://192.0.2.10:30080/pxe/lab-usb/17-x/';
+    answer(/bootmedia\/lab-usb\/download/, {
+      isoURL: 'https://192.0.2.10/iso?sig=a',
+      expiresAt: '2026-12-17T12:10:00Z',
+      ipxeURL: 'http://192.0.2.10:30080/boot.ipxe?sig=b',
+      network: {
+        folder,
+        rules: [
+          { client: 'BIOS', match: 'Option 93 is 0', bootFile: 'undionly.kpxe', also: 'The address of your TFTP server' },
+          { client: 'UEFI HTTP Boot', match: 'Option 93 is 16', bootFile: `${folder}ipxe-shim.efi`, also: 'Option 60 = HTTPClient' },
+        ],
+        fetchFiles: `curl -fO '${folder}{ipxe.efi}'`,
+        dnsmasqTFTP: 'dhcp-boot=tag:ipxe,cloister.ipxe',
+        dnsmasqHTTP: `dhcp-boot=tag:uefihttp,${folder}ipxe-shim.efi`,
+      },
+    });
+    open('/media/item/lab-usb');
+    expect(screen.getByText(/No machine has asked the boot server for a network start yet/)).toBeTruthy();
+    expect(document.body.textContent).toContain('look at the DHCP server and the TFTP server');
+    fireEvent.click(screen.getByRole('button', { name: /Show the PXE address/ }));
+    const table = await screen.findByRole('table', { name: 'Values for the DHCP server' });
+    expect(within(table).getByText('Option 93 is 0')).toBeTruthy();
+    expect(within(table).getByText(`${folder}ipxe-shim.efi`)).toBeTruthy();
+    expect(within(table).getByRole('button', { name: 'Copy the boot file for BIOS' })).toBeTruthy();
+    for (const code of [/dhcp-boot=tag:ipxe,cloister\.ipxe/, /dhcp-boot=tag:uefihttp/, /curl -fO/, /chain .*17-x\/cloister\.ipxe/]) expect(screen.getByText(code)).toBeTruthy();
   });
 
   it('says so when the boot server does not do network boot', async () => {

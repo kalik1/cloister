@@ -147,7 +147,7 @@ func TestStartOverTheNetwork(t *testing.T) {
 		from  v1alpha1.HostStartedFrom
 		why   string
 	}{
-		"network":   {func(l *k4allLab) string { return l.ticket("rack") }, v1alpha1.StartedFromNetwork, "started over the network"},
+		"network":   {func(l *k4allLab) string { return l.fromTheNetwork("rack") }, v1alpha1.StartedFromNetwork, "started over the network"},
 		"baseboard": {func(l *k4allLab) string { return l.start(l.host, "rack") }, v1alpha1.StartedFromBaseboard, "baseboard controller"},
 	} {
 		t.Run(name, func(t *testing.T) {

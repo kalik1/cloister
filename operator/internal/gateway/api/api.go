@@ -15,6 +15,8 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+
+	"github.com/kalik1/cloister/operator/internal/metal/netboot"
 )
 
 const (
@@ -117,6 +119,21 @@ type DownloadResponse struct {
 	IPXEURL string `json:"ipxeURL,omitempty"`
 	// IPXEExpiresAt is the end of IPXEURL, and of the media.
 	IPXEExpiresAt *metav1.Time `json:"ipxeExpiresAt,omitempty"`
+	// Network is what to set in the network's DHCP and TFTP server. It ends with IPXEURL, and is left out with it.
+	Network *NetworkStart `json:"network,omitempty"`
+}
+
+// NetworkStart has the values for a DHCP server that a person sets up: Cloister runs none.
+type NetworkStart struct {
+	// Folder is the address of the boot server's files for this media.
+	Folder string `json:"folder"`
+	// Rules are the answers of the DHCP server, for each kind of firmware.
+	Rules []netboot.Rule `json:"rules"`
+	// FetchFiles is the command that brings the files to the TFTP server.
+	FetchFiles string `json:"fetchFiles"`
+	// DnsmasqTFTP and DnsmasqHTTP are whole configurations of dnsmasq: with a TFTP server, and for UEFI HTTP Boot.
+	DnsmasqTFTP string `json:"dnsmasqTFTP"`
+	DnsmasqHTTP string `json:"dnsmasqHTTP"`
 }
 
 // Subresource is one thing the group serves.

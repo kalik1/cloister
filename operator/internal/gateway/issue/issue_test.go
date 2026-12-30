@@ -281,7 +281,7 @@ func TestMedia(t *testing.T) {
 			t.Errorf("%s: wrong answer, ends %s", tc.name, resp.ExpiresAt)
 		}
 		if media.Status.PXEURL == "" {
-			if resp.IPXEURL != "" || resp.IPXEExpiresAt != nil {
+			if resp.IPXEURL != "" || resp.IPXEExpiresAt != nil || resp.Network != nil {
 				t.Errorf("%s: there is an iPXE link", tc.name)
 			}
 			continue
@@ -291,6 +291,19 @@ func TestMedia(t *testing.T) {
 		if err != nil || ipxe.Host != "192.0.2.1:30080" || !resp.IPXEExpiresAt.Time.Equal(media.Status.ExpiresAt.Time) {
 			t.Errorf("%s: wrong iPXE link: %v, ends %s", tc.name, err, resp.IPXEExpiresAt)
 			continue
+		}
+		// The values for the DHCP server carry the address of this media's folder, which ends with the media too.
+		n := resp.Network
+		pass, ok := strings.CutPrefix(n.Folder, "http://192.0.2.1:30080/pxe/rack/")
+		if err := signedurl.VerifyFolder(key, "rack", strings.TrimSuffix(pass, "/"), media.Status.ExpiresAt.Add(-time.Second)); !ok || err != nil {
+			t.Errorf("%s: the folder %s: %v", tc.name, n.Folder, err)
+		}
+		if err := signedurl.VerifyFolder(key, "rack", strings.TrimSuffix(pass, "/"), media.Status.ExpiresAt.Time); !errors.Is(err, signedurl.ErrExpired) {
+			t.Errorf("%s: the folder outlives the media: %v", tc.name, err)
+		}
+		if len(n.Rules) != 4 || n.Rules[3].BootFile != n.Folder+"ipxe-shim.efi" || !strings.Contains(n.FetchFiles, n.Folder+"{") ||
+			!strings.Contains(n.DnsmasqHTTP, n.Folder) || !strings.Contains(n.DnsmasqTFTP, "tag:bios") {
+			t.Errorf("%s: the values for the DHCP server: %+v", tc.name, n)
 		}
 		for at, want := range map[time.Time]error{media.Status.ExpiresAt.Add(-time.Second): nil, media.Status.ExpiresAt.Time: signedurl.ErrExpired} {
 			if err := signedurl.Verify(key, ipxe.Path, ipxe.Query(), at); !errors.Is(err, want) {

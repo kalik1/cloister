@@ -210,7 +210,8 @@ Cloister does not manage such a machine: it does not upgrade it, replace it or d
 **Download** in the console asks the gateway for two signed links:
 
 - the ISO, for 10 minutes;
-- the iPXE script, for your network's DHCP or iPXE settings. It works until the media ends.
+- the folder for a start over the network, for your network's [DHCP server](bare-metal.md#from-the-network-pxe). It works
+  until the media ends, and everybody in your network can read it: that is why such a machine always waits for a person.
 
 You need `create bootmedia/download`, which only `cloister-admin` has: a machine that boots the media gets into your
 list of hosts. Everybody with a Cloister role can see the media, but the address in their status is not signed, and the

@@ -148,7 +148,10 @@ func (s *server) servePXE(w http.ResponseWriter, r *http.Request, live *settings
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	s.asked.note(m, r, s.now())
 	switch file := r.PathValue("file"); file {
+	case shimFile:
+		s.serveShim(w, r, m)
 	case "boot.ipxe":
 		script, err := s.ipxeScript(live, m)
 		if err != nil {
@@ -172,7 +175,7 @@ func (s *server) servePXE(w http.ResponseWriter, r *http.Request, live *settings
 	default:
 		path, ok := pxeImages[file]
 		if !ok {
-			http.NotFound(w, r)
+			http.Error(w, "the boot server has no such file for a network start", http.StatusNotFound)
 			return
 		}
 		f, image, base, err := s.openBase(m)
@@ -200,7 +203,7 @@ func (s *server) ipxeScript(live *settings, m *v1alpha1.BootMedia) (string, erro
 		return "", refuse(http.StatusConflict, err.Error())
 	}
 	link := map[string]string{}
-	for _, file := range []string{"kernel", "initrd", "rootfs", "config.ign"} {
+	for _, file := range []string{"kernel", "initrd", "rootfs", "config.ign", shimFile} {
 		u, err := signedurl.Sign(live.signingKey, live.urls.HTTP, "/pxe/"+m.Name+"/"+file, s.now().Add(pxeLinkLifetime))
 		if err != nil {
 			return "", err
@@ -211,6 +214,9 @@ func (s *server) ipxeScript(live *settings, m *v1alpha1.BootMedia) (string, erro
 		"initrd=initrd", "coreos.live.rootfs_url=" + link["rootfs"],
 		"ignition.firstboot", "ignition.platform.id=metal", "ignition.config.url=" + link["config.ign"],
 	}, m.Spec.KernelArguments...)
-	return fmt.Sprintf("#!ipxe\n# Cloister boot media %s\necho Starting the Cloister live system\nkernel %s %s\ninitrd --name initrd %s\nboot\n",
-		m.Name, link["kernel"], strings.Join(args, " "), link["initrd"]), nil
+	// Under Secure Boot the kernel is checked with the shim of who signed it. An iPXE without the command shim goes
+	// on without it, as it always did.
+	return fmt.Sprintf("#!ipxe\n# Cloister boot media %s\necho Starting the Cloister live system\nkernel %s %s\ninitrd --name initrd %s\n"+
+		"iseq ${platform} efi && shim %s ||\nboot\n",
+		m.Name, link["kernel"], strings.Join(args, " "), link["initrd"], link[shimFile]), nil
 }

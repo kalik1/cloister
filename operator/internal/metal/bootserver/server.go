@@ -20,6 +20,7 @@ import (
 	"github.com/kalik1/cloister/operator/internal/metal/imagecache"
 	"github.com/kalik1/cloister/operator/internal/metal/installerfiles"
 	"github.com/kalik1/cloister/operator/internal/metal/keys"
+	"github.com/kalik1/cloister/operator/internal/metal/netboot"
 	"github.com/kalik1/cloister/operator/internal/metal/protocol"
 )
 
@@ -50,7 +51,11 @@ type server struct {
 	agents *agentBinaries
 	// installers are the files of k4all's installer.
 	installers *installerfiles.Store
-	live       atomic.Pointer[settings]
+	// loaders are what firmware starts from the network.
+	loaders *netboot.Store
+	live    atomic.Pointer[settings]
+	// asked remembers how far the last network start of each media came.
+	asked networkStarts
 	// tickets remembers which machine used a ticket of a network start.
 	tickets ticketBook
 	now     func() time.Time
@@ -91,6 +96,7 @@ func Run(ctx context.Context, o Options) error {
 	go s.keepFresh(ctx)
 	go s.keepImages(ctx)
 	go s.keepInstallers(ctx)
+	go s.keepLoaders(ctx)
 	go s.keepListening(ctx)
 	s.Log.Info("serving", "https", s.HTTPSAddr, "http", s.HTTPAddr)
 
@@ -124,6 +130,7 @@ func newServer(o Options) *server {
 		now:     time.Now,
 
 		installers: &installerfiles.Store{Dir: o.DataDir, Client: internet},
+		loaders:    &netboot.Store{Dir: o.DataDir, Client: internet, Release: netboot.Pinned},
 	}
 }
 
@@ -203,6 +210,7 @@ func (s *server) httpsHandler() http.Handler {
 func (s *server) httpHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /pxe/{media}/{file}", s.signed(s.servePXE))
+	mux.HandleFunc("GET /pxe/{media}/{pass}/{file}", s.serveFolder)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintln(w, "ok") })
 	mux.HandleFunc("GET /readyz", s.ready)
 	return mux

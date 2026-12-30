@@ -112,38 +112,146 @@ this problem, the media carries the CA.
 
 ### From the network (PXE)
 
-Press **Show the PXE address** on the media's page. It is the address of an iPXE script, and it works until the media
-ends. Cloister runs no DHCP server: point yours to the script.
+The machine's firmware asks the DHCP server of your network what to start. Cloister runs no DHCP and no TFTP server: you
+set the values in yours by hand. Press **Show the PXE address and settings** on the media's page. It has everything of this section
+with the address of your boot server, to copy. In the text below, `http://<node>:30080/pxe/rack-a/<pass>/` stands for
+this address. It works until the media ends; a new media has a new one, so for a DHCP server that stays set, give the media a
+late `spec.expiresAt`.
 
-A machine with iPXE in its firmware can use the script at once:
+A machine that has iPXE itself can use the script at once: `chain http://<node>:30080/pxe/rack-a/<pass>/cloister.ipxe`.
 
+#### What to set in the DHCP server
+
+For x86_64:
+
+<!-- netboot:table -->
+| Who asks | How the DHCP server knows it | Boot file (option 67) | Also |
+|---|---|---|---|
+| BIOS | Option 93 is 0 | `undionly.kpxe` | The address of your TFTP server: option 66, or "next server" |
+| UEFI, with or without Secure Boot | Option 93 is 7 or 9 | `ipxe-shim.efi` | The address of your TFTP server: option 66, or "next server" |
+| iPXE, once it is loaded | Option 77 (user class) is iPXE | `cloister.ipxe` | The address of your TFTP server: option 66, or "next server" |
+| UEFI HTTP Boot, with or without Secure Boot | Option 93 is 16 | `http://<node>:30080/pxe/rack-a/<pass>/ipxe-shim.efi` | Option 60 = HTTPClient. No TFTP server |
+<!-- /netboot:table -->
+
+For aarch64:
+
+<!-- netboot:table-arm -->
+| Who asks | How the DHCP server knows it | Boot file (option 67) | Also |
+|---|---|---|---|
+| UEFI, with or without Secure Boot | Option 93 is 11 | `ipxe-shim.efi` | The address of your TFTP server: option 66, or "next server" |
+| iPXE, once it is loaded | Option 77 (user class) is iPXE | `cloister.ipxe` | The address of your TFTP server: option 66, or "next server" |
+| UEFI HTTP Boot, with or without Secure Boot | Option 93 is 19 | `http://<node>:30080/pxe/rack-a/<pass>/ipxe-shim.efi` | Option 60 = HTTPClient. No TFTP server |
+<!-- /netboot:table-arm -->
+
+- The rule for iPXE goes before the others. BIOS cannot do without it: iPXE would load itself again and again.
+- The files for UEFI are the same with and without Secure Boot. An `ipxe.efi` from elsewhere mostly has no signature, and
+  firmware with Secure Boot refuses it.
+- With UEFI HTTP Boot the firmware fetches everything from the boot server. Not every machine has it, and some try PXE
+  first, which takes minutes.
+
+#### With a TFTP server: BIOS and UEFI
+
+Fetch the files into the top folder of the TFTP server. The page has the command, with the checksums. For x86_64 they are
+`ipxe-shim.efi`, `ipxe.efi`, `undionly.kpxe` and `cloister.ipxe`. The first three stay the same for every media;
+`cloister.ipxe` holds the address of this one. The files of the two architectures have the same names, so each needs a
+TFTP folder of its own.
+
+This is all of `dnsmasq.conf` when dnsmasq is the only DHCP server of the network. Change the first two lines to your
+addresses:
+
+<!-- netboot:dnsmasq-tftp -->
 ```
-chain http://<node>:30080/pxe/rack-a/boot.ipxe?...
+dhcp-range=192.0.2.50,192.0.2.60,1h
+dhcp-option=option:router,192.0.2.1
+enable-tftp
+tftp-root=/srv/tftp
+dhcp-userclass=set:ipxe,iPXE
+dhcp-match=set:bios,option:client-arch,0
+dhcp-match=set:uefi,option:client-arch,7
+dhcp-match=set:uefi,option:client-arch,9
+dhcp-boot=tag:bios,tag:!ipxe,undionly.kpxe
+dhcp-boot=tag:uefi,tag:!ipxe,ipxe-shim.efi
+dhcp-boot=tag:ipxe,cloister.ipxe
 ```
+<!-- /netboot:dnsmasq-tftp -->
 
-Other machines need iPXE first. This is dnsmasq beside your DHCP server. `proxy` means that it gives out no addresses:
+It was tried on virtual machines with BIOS, with UEFI, and with UEFI and Secure Boot. On aarch64 and on real hardware
+nobody has reported a start yet.
+
+#### With UEFI HTTP Boot: no TFTP server
+
+<!-- netboot:dnsmasq-http -->
+```
+dhcp-range=192.0.2.50,192.0.2.60,1h
+dhcp-option=option:router,192.0.2.1
+dhcp-match=set:uefihttp,option:client-arch,16
+dhcp-option-force=tag:uefihttp,option:vendor-class,HTTPClient
+dhcp-boot=tag:uefihttp,http://<node>:30080/pxe/rack-a/<pass>/ipxe-shim.efi
+```
+<!-- /netboot:dnsmasq-http -->
+
+#### Beside a DHCP server that you cannot change
+
+dnsmasq can answer the question for the start only, and give out no addresses (`proxy`). Nobody has reported this one yet:
 
 ```
 port=0
 dhcp-range=192.0.2.0,proxy
 enable-tftp
-tftp-root=/srv/tftp                    # put undionly.kpxe, ipxe.efi and cloister.ipxe here
+tftp-root=/srv/tftp
 dhcp-userclass=set:ipxe,iPXE
 pxe-service=tag:!ipxe,x86PC,"iPXE",undionly.kpxe
-pxe-service=tag:!ipxe,X86-64_EFI,"iPXE",ipxe.efi
+pxe-service=tag:!ipxe,X86-64_EFI,"iPXE",ipxe-shim.efi
 pxe-service=tag:ipxe,x86PC,"Cloister",cloister.ipxe
 pxe-service=tag:ipxe,X86-64_EFI,"Cloister",cloister.ipxe
 ```
 
-`cloister.ipxe` holds the address, which is too long for most DHCP servers:
+#### The machine does not start: is it the DHCP server?
 
-```
-#!ipxe
-chain http://<node>:30080/pxe/rack-a/boot.ipxe?...
+The media's page says what a machine asked the boot server for last, and when. So does this:
+
+```sh
+kubectl -n cloister-system get bootmedia rack-a -o jsonpath='{.status.networkStart}{"\n"}'
 ```
 
-If your DHCP server has settings for PXE itself, use the same two steps: first iPXE, then for clients with the user
-class `iPXE` the file `cloister.ipxe`.
+**Nothing, or only an old time:** the machine did not reach the boot server. The reason is in the DHCP or the TFTP server, or
+a firewall is in the way. The screen of the machine tells more:
+
+| The screen | The reason |
+|---|---|
+| UEFI: `PXE-E16: No valid offer received` | The DHCP server gives an address and no boot file. The rule for this option 93 is missing |
+| BIOS: the machine gets an address and begins again, over and over | The same, or the rule for iPXE (option 77) is missing |
+| UEFI: `Access Denied`, or a word on Secure Boot | The boot file has no signature. Take `ipxe-shim.efi`, with the `ipxe.efi` of the boot server beside it |
+| The address of the TFTP server and an error on a file | The file is not in the top folder of the TFTP server, or option 66 names another server |
+| iPXE runs, and stops at an address of the boot server | The machine does not reach port 30080, or the media ended: fetch `cloister.ipxe` again from a valid one |
+
+**`ipxe-shim.efi`, `ipxe.efi`, `cloister.ipxe`, `autoexec.ipxe` or `boot.ipxe`:** the DHCP server is right. iPXE was on its way
+to the live system.
+
+**`kernel`, `initrd`, `shim.efi`, `rootfs` or `config.ign`:** the live system was starting. If the machine is not under **Hosts**
+two minutes later, it does not reach port 30443, or it has less than 4 GiB of memory.
+
+dnsmasq writes what it answers to its log with the line `log-dhcp`.
+
+#### What goes over plain HTTP
+
+Firmware and iPXE cannot check Cloister's certificate, so the first step has no secret: the files of iPXE and of Fedora CoreOS,
+links that end, Cloister's CA, and a ticket that lets one machine ask to be let in, for half an hour. Whoever reads
+it can put a machine into the list, where it waits for a person. No access to a cluster is in it. From there on the machine
+talks to the boot server over HTTPS, and checks it with Cloister's CA.
+
+Somebody in the network can still change what comes over plain HTTP, and start another system on the machine. So a machine that
+started from the network gets the data of a node of the k4all cluster [only when the request allows
+it](#a-node-of-the-k4all-cluster-itself).
+
+#### Where the files of iPXE come from
+
+The boot server fetches them once from the [release of iPXE 2.0.0](https://github.com/ipxe/ipxe/releases/tag/v2.0.0) and serves
+only files whose SHA-256 is the one written in Cloister's source (`operator/internal/metal/netboot/loaders.go`). Neither the
+image nor the repository of Cloister has a copy. iPXE is free software under the GPL, version 2 or later, and its shim
+under the two-clause BSD licence. Their makers publish the source in the same place and in
+[ipxe/shim](https://github.com/ipxe/shim). Without a way to github.com these files are missing: see [Room and
+downloads](#room-and-downloads) for a proxy.
 
 A machine that starts from the network always waits for a person, also with `autoApprove`.
 
