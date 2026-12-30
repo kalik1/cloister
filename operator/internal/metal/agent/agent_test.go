@@ -285,6 +285,39 @@ func TestBootEntries(t *testing.T) {
 	}
 }
 
+// The partitions of a node that k4all's installer wrote (k4all v2.8.0): other labels than those of Fedora CoreOS.
+func TestStartsANodeOfK4allFromItsDisk(t *testing.T) {
+	const efi = `{"path":"/dev/sda","partn":null,"label":null,"partlabel":null,"parttype":null,"fstype":null},
+{"path":"/dev/sda1","partn":1,"label":null,"partlabel":"EFI System Partition","parttype":"c12a7328-f81f-11d2-ba4b-00a0c93ec93b","fstype":"vfat"},`
+	const bios = `{"path":"/dev/sda1","partn":1,"label":null,"partlabel":null,"parttype":"21686148-6449-6e6f-744e-656564454649","fstype":null},`
+	const rest = `{"path":"/dev/sda2","partn":2,"label":null,"partlabel":null,"parttype":"0fc63daf-8483-4772-8e79-3d69d8477de4","fstype":"xfs"},
+{"path":"/dev/sda3","partn":3,"label":null,"partlabel":null,"parttype":"e6d6d379-f507-44c2-a23c-238f2a3df928","fstype":"LVM2_member"},
+{"path":"/dev/mapper/rootvg-rootlv","partn":null,"label":null,"partlabel":null,"parttype":null,"fstype":"xfs"}`
+
+	r := &fakeRunner{answers: map[string]string{"lsblk": `{"blockdevices":[` + efi + rest + `]}`}}
+	a := testAgent(t, testMachine(t), r)
+	if err := a.addBootEntry(t.Context(), "sda"); err != nil || !strings.Contains(strings.Join(r.ran, "\n"), "--disk /dev/sda --part 1 ") {
+		t.Errorf("UEFI: %v, ran %q", err, r.ran)
+	}
+
+	h := testMachine(t)
+	entry := h.path("run/cloister/boot/loader/entries/ostree-1.conf")
+	if err := os.MkdirAll(filepath.Dir(entry), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(entry, []byte("version 1\noptions root=UUID=1\nlinux /boot/ostree/x/vmlinuz\ninitrd /boot/ostree/x/initramfs.img\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r = &fakeRunner{answers: map[string]string{"lsblk": `{"blockdevices":[` + bios + rest + `]}`}}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel() // the live system ends
+	err := testAgent(t, h, r).kexec(ctx, "sda")
+	ran := strings.Join(r.ran, "\n")
+	if err != nil || !strings.Contains(ran, "mount -o ro /dev/sda2 ") || !strings.Contains(ran, "/boot/ostree/x/vmlinuz") || !strings.Contains(ran, "systemctl kexec") {
+		t.Errorf("BIOS: %v, ran %q", err, r.ran)
+	}
+}
+
 func TestReadBootEntry(t *testing.T) {
 	dir := t.TempDir()
 	for path, text := range map[string]string{
