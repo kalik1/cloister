@@ -16,6 +16,9 @@ import (
 type Options struct {
 	// Namespace of the Hosts, BootMedia and the boot server. Empty: cloister-system.
 	Namespace string
+	// HostedClustersOff: there are no machines of hosted clusters to follow. A host that was taken for one stays as it
+	// is until they are turned on again.
+	HostedClustersOff bool
 }
 
 func (o *Options) complete() {
@@ -33,9 +36,14 @@ func SetupWithManager(mgr ctrl.Manager, o Options) error {
 	}
 	h := &hostReconciler{
 		client: mgr.GetClient(), live: mgr.GetAPIReader(), namespace: o.Namespace, now: time.Now, dial: dialRedfish,
+		claimsRest: o.HostedClustersOff,
 	}
 	if err := h.setup(mgr); err != nil {
 		return fmt.Errorf("Host controller: %w", err)
+	}
+	a := &approvalReconciler{client: mgr.GetClient(), live: mgr.GetAPIReader(), namespace: o.Namespace, now: time.Now}
+	if err := a.setup(mgr); err != nil {
+		return fmt.Errorf("NodeApproval controller: %w", err)
 	}
 	return nil
 }

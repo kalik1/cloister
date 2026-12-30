@@ -193,6 +193,24 @@ spec:
                 type: integer
               message:
                 type: string
+              networkStart:
+                description: |-
+                  NetworkStart is the last thing a machine asked the boot server for on its way to a start over the network.
+                  Empty: no machine has come that far, so the reason lies in the DHCP or the TFTP server.
+                properties:
+                  at:
+                    description: At is when.
+                    format: date-time
+                    type: string
+                  file:
+                    description: |-
+                      File that a machine asked for last: ipxe-shim.efi, ipxe.efi and cloister.ipxe on the way to iPXE, boot.ipxe for
+                      the script, then kernel, initrd, rootfs and config.ign for the live system.
+                    type: string
+                required:
+                - at
+                - file
+                type: object
               osVersion:
                 description: OSVersion of the Fedora CoreOS base image.
                 type: string

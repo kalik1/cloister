@@ -22,7 +22,8 @@ func runBoot(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("cloister boot", flag.ContinueOnError)
 	o := bootserver.Options{}
 	fs.StringVar(&o.Namespace, "namespace", envOr("POD_NAMESPACE", v1.SystemNamespace), "the namespace Cloister runs in")
-	fs.StringVar(&o.DataDir, "data-dir", "/data", "directory for the Fedora CoreOS images, about 1 GB for each architecture")
+	fs.StringVar(&o.DataDir, "data-dir", "/data", "directory for the Fedora CoreOS images and the installers of k4all, each about 1 GB for each architecture")
+	fs.StringVar(&o.DownloadsDir, "downloads-dir", "/downloads", "directory with the files httpsProxy, noProxy and ca.crt for downloads, each optional")
 	fs.StringVar(&o.AgentsDir, "agents-dir", "/agents", "directory of the cloister-linux-<arch> programs the machines run")
 	fs.StringVar(&o.HTTPSAddr, "https-bind-address", ":8443", "address for ISOs and for the machines' agents")
 	fs.StringVar(&o.HTTPAddr, "http-bind-address", ":8080", "address for network starts, /healthz and /readyz")

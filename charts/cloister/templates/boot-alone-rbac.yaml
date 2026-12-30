@@ -1,0 +1,60 @@
+{{- /* The controller's rights when Cloister is its boot server alone (hostedClusters.enabled=false): the settings, the
+address of the nodes, and its Lease. What it needs for the hosts and the boot media is in boot-rbac.yaml, with hosted
+clusters and without. The names are those of controller-rbac.yaml, so that turning hosted clusters on or off changes
+these objects and leaves none behind. */ -}}
+{{- if not (include "cloister.hostedClusters" .) }}
+{{- $c := dict "root" . "component" "controller" }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cloister-controller
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+rules:
+  # The settings are made by the controller itself.
+  - apiGroups: [cloister.magesgate.com]
+    resources: [cloisterconfigs]
+    verbs: [create]
+  - apiGroups: [cloister.magesgate.com]
+    resources: [cloisterconfigs/status]
+    verbs: [get, patch, update]
+  # Machines find the boot server at a node's address.
+  - apiGroups: [""]
+    resources: [nodes]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: cloister-controller
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cloister-controller}
+subjects: [{kind: ServiceAccount, name: cloister-controller, namespace: {{ .Release.Namespace }}}]
+---
+# One of several replicas works at a time.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: cloister-controller
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+rules:
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [create]
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    resourceNames: [cloister-controller]
+    verbs: [get, update, patch]
+  - apiGroups: ["", events.k8s.io]
+    resources: [events]
+    verbs: [create, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: cloister-controller
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: cloister-controller}
+subjects: [{kind: ServiceAccount, name: cloister-controller, namespace: {{ .Release.Namespace }}}]
+{{- end }}

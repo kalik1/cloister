@@ -1,4 +1,4 @@
-{{- if .Values.boot.enabled }}
+{{- if include "cloister.boot" . }}
 {{- $c := dict "root" . "component" "boot" }}
 apiVersion: v1
 kind: ServiceAccount
@@ -75,7 +75,11 @@ spec:
           securityContext: {{- include "cloister.containerSecurityContext" . | nindent 12 }}
           volumeMounts:
             - {name: data, mountPath: /data}
+            - {name: downloads, mountPath: /downloads, readOnly: true}
       volumes:
+        # How the boot server reaches the internet, when it is not directly: httpsProxy, noProxy, ca.crt (docs/bare-metal.md).
+        - name: downloads
+          configMap: {name: cloister-boot-downloads, optional: true}
         - name: data
           persistentVolumeClaim: {claimName: cloister-boot}
       {{- with .Values.boot.nodeSelector }}

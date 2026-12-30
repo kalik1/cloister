@@ -304,6 +304,35 @@ func reconcileHost(t *testing.T, r *hostReconciler, name string) {
 	}
 }
 
+// Cloister switches off, resets and erases no machine that is a node of the cluster it runs on, or becomes one.
+func TestPowerOfAK4allNode(t *testing.T) {
+	for _, step := range []v1alpha1.K4allStep{v1alpha1.K4allAccepted, v1alpha1.K4allInstalling, v1alpha1.K4allInstalled, v1alpha1.K4allJoined, v1alpha1.K4allFailed} {
+		for what, done := range map[string]string{"off": "off", "reset": "reset", "boot-media": "boot ", "on": "on"} {
+			h := freeHost("one", 8, "32Gi", func(h *v1alpha1.Host) {
+				h.Spec.Approved = false
+				h.Spec.BMC = &v1alpha1.BMCSpec{Address: "https://bmc/redfish/v1/Systems/1", CredentialsSecretName: "bmc"}
+				h.Annotations = map[string]string{AnnotationPower: what}
+				hoststate.TakeForK4all(h, "one", "uid", "v2.8.6", time.Now())
+				h.Status.K4all.Step = step
+			})
+			c, b := cluster(t, append(bmcObjects(), h)...), &fakeBMC{}
+			reconcileHost(t, hostController(c, b), "one")
+			h = get(t, c, "one")
+			allowed := what == "on" || step == v1alpha1.K4allFailed
+			if did := strings.Contains(b.String(), done); did != allowed {
+				t.Errorf("%s at %s: the controller did %q", what, step, b)
+			}
+			said := meta.FindStatusCondition(h.Status.Conditions, hoststate.ConditionBMC)
+			if !allowed && (said == nil || !strings.Contains(said.Message, "the cluster that Cloister runs on")) {
+				t.Errorf("%s at %s: nobody says why: %+v", what, step, said)
+			}
+			if h.Annotations[AnnotationPower] != "" || !allowed && h.Annotations[annotationMediaInDrive] != "" {
+				t.Errorf("%s at %s: annotations %v", what, step, h.Annotations)
+			}
+		}
+	}
+}
+
 func bmcObjects() []client.Object {
 	config := &v1alpha1.CloisterConfig{ObjectMeta: metav1.ObjectMeta{Name: v1alpha1.ConfigName}, Spec: v1alpha1.CloisterConfigSpec{NodeAddress: "192.0.2.1"}}
 	ready := func(name, arch string) *v1alpha1.BootMedia {
@@ -584,5 +613,24 @@ func TestBootMediaStatus(t *testing.T) {
 	}
 	if m, _ := look(); m.Status.Phase != media.PhaseRevoked {
 		t.Errorf("phase %s", m.Status.Phase)
+	}
+}
+
+// Without hosted clusters nobody can say whether the machine of a claim is still there: the host is not taken back.
+func TestClaimsRestWithoutHostedClusters(t *testing.T) {
+	for off, want := range map[bool]bool{false: false, true: true} {
+		c := cluster(t, freeHost("a", 4, "8Gi", func(h *v1alpha1.Host) {
+			h.Status.ClaimedBy = &v1alpha1.HostClaim{Cluster: "demo", Pool: "racks", Namespace: "cloister-demo", Machine: "racks-1"}
+		}))
+		r := hostController(c, &fakeBMC{})
+		r.claimsRest = off
+		reconcileHost(t, r, "a")
+		h := &v1alpha1.Host{}
+		if err := c.Get(t.Context(), client.ObjectKey{Namespace: ns, Name: "a"}, h); err != nil {
+			t.Fatal(err)
+		}
+		if claimed := h.Status.ClaimedBy != nil; claimed != want {
+			t.Errorf("hosted clusters off: %t, still claimed: %t", off, claimed)
+		}
 	}
 }

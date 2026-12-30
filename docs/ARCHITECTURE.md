@@ -20,7 +20,8 @@ works on any cluster with cert-manager; on k4all it uses what k4all brings.
 - `cloister-demo` (Pod Security: restricted): HostedCluster's control plane, etcd, CA keys, NodePools, Cluster API objects.
 - `cloister-demo-nodes` (baseline for vm; privileged label only if a pod pool exists, with pods in user namespaces): VMs
   and node pods, their bootstrap data. A ResourceQuota. Never a control-plane key.
-- `cloister-system`: operator, gateway, boot server, Hosts, BootMedia.
+- `cloister-system`: operator, gateway, boot server, Hosts, BootMedia, and on k4all NodeApprovals, which only k4all's operator
+  makes (ADR 0006).
 
 ## Names (contract between the modules)
 
@@ -43,9 +44,9 @@ Kamaji or KubeVirt. All writes are server-side apply with field owner `cloister`
 
 | Subcommand | Package | Runs as |
 |---|---|---|
-| `cloister controller` | `internal/core` (HostedCluster, NodePool, NodeProvider, CloisterConfig) + `internal/infra` (CAPI provider, vm/pod drivers) + `internal/metal` controllers (Host, BootMedia, metal driver) | Deployment `cloister-controller` |
+| `cloister controller` | `internal/core` (HostedCluster, NodePool, NodeProvider, CloisterConfig) + `internal/infra` (CAPI provider, vm/pod drivers) + `internal/metal` controllers (Host, BootMedia, NodeApproval, metal driver) | Deployment `cloister-controller` |
 | `cloister gateway` | `internal/gateway` | Deployment `cloister-gateway`, APIService |
-| `cloister boot` | `internal/metal/bootserver` | Deployment `cloister-boot` + PVC, NodePort/LB Service, only with metal enabled |
+| `cloister boot` | `internal/metal/bootserver` | Deployment `cloister-boot` + PVC, NodePort/LB Service, only with metal enabled. With `hostedClusters.enabled=false` it runs without the engine, and `cloister controller` looks after the settings, Hosts and BootMedia only |
 | `cloister agent` | `internal/metal/agent` | on a machine booted from the media; fetched from the boot server |
 
 Each package exports `func SetupWithManager(mgr ctrl.Manager, o Options) error` (or `Run(ctx, Options) error`);
@@ -104,7 +105,7 @@ Authentication: the API aggregator's request headers. Authorization: a SubjectAc
 | other methods on `.../proxy/{path}` | `update hostedclusters/proxy` | forwards as administrator |
 | `POST hostedclusters/{name}/kubeconfig` `{"role":"viewer"\|"admin","ttlSeconds":3600}` | `create hostedclusters/viewerkubeconfig` or `create hostedclusters/adminkubeconfig` | signs a new client certificate (CN `cloister:<user>`), answers `{"kubeconfig":"...","expiresAt":"..."}` |
 | `POST hostedclusters/{name}/jointoken` `{"ttlSeconds":3600}` | `create hostedclusters/jointoken` | a kubeadm token and a ready script for a machine the user prepares by hand: `{"command":"...","script":"...","expiresAt":"..."}` |
-| `POST bootmedia/{name}/download` `{}` | `create bootmedia/download` | two signed links of the boot server, the ISO for 10 minutes and the iPXE script until the media ends: `{"isoURL":"...","expiresAt":"...","ipxeURL":"...","ipxeExpiresAt":"..."}` (the last two only if the boot server has a plain HTTP port). `BootMedia.status.pxeURL` is the address without a signature |
+| `POST bootmedia/{name}/download` `{}` | `create bootmedia/download` | two signed links of the boot server, the ISO for 10 minutes and the iPXE script until the media ends: `{"isoURL":"...","expiresAt":"...","ipxeURL":"...","ipxeExpiresAt":"...","network":{...}}` (the last three only if the boot server has a plain HTTP port). `network` has the values for a DHCP server: `folder`, `rules`, `fetchFiles`, `dnsmasqTFTP`, `dnsmasqHTTP`. `BootMedia.status.pxeURL` is the address without a signature |
 
 In the hosted cluster requests carry `Impersonate-User: cloister:<user>` and group `cloister:admins` (bound to
 cluster-admin) or `cloister:viewers` (bound to `view` plus nodes, metrics, CRDs, storage classes, events).
@@ -173,7 +174,8 @@ resourceNames. None of them can read Secrets of the control-plane namespace.
    minutes in a hosted cluster; a cluster that hangs or goes over a limit is left alone for 20 seconds, then twice as
    long each time, up to five minutes. The cluster's condition `AddonsReady` says `TooLarge` and what to remove.
 9. People: two more policies (`cloister-hostedcluster-spec`, `cloister-object-lifetime`) keep "patch" on a
-   HostedCluster or NodePool from being worth more: see docs/access.md.
+   HostedCluster or NodePool from being worth more: see docs/access.md. Another one (`cloister-k4all-host`) keeps the hosts of nodes of
+   this cluster from Cloister's administrators: see docs/bare-metal.md.
 
 ## k4all
 

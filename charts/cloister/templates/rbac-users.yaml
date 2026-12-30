@@ -11,6 +11,11 @@ rules:
   - apiGroups: [cloister.magesgate.com]
     resources: [hostedclusters, nodepools, nodeproviders, hosts, bootmedia, cloisterconfigs]
     verbs: [get, list, watch]
+  # Who becomes a node of the cluster that Cloister runs on is not for Cloister's roles to say: they read it.
+  - apiGroups: [k4all.cloister.magesgate.com]
+    resources: [nodeapprovals]
+    verbs: [get, list, watch]
+  {{- if include "cloister.hostedClusters" . }}
   - apiGroups: [infrastructure.cloister.magesgate.com]
     resources: [cloisterclusters, cloistercontrolplanes, cloistermachines, cloistermachinetemplates]
     verbs: [get, list, watch]
@@ -23,6 +28,7 @@ rules:
   - apiGroups: [gateway.cloister.magesgate.com]
     resources: [hostedclusters/proxy]
     verbs: [get, create]
+  {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -33,6 +39,11 @@ rules:
   - apiGroups: [cloister.magesgate.com]
     resources: [hostedclusters, nodepools, nodeproviders, hosts, bootmedia, cloisterconfigs]
     verbs: [get, list, watch]
+  # Who becomes a node of the cluster that Cloister runs on is not for Cloister's roles to say: they read it.
+  - apiGroups: [k4all.cloister.magesgate.com]
+    resources: [nodeapprovals]
+    verbs: [get, list, watch]
+  {{- if include "cloister.hostedClusters" . }}
   - apiGroups: [infrastructure.cloister.magesgate.com]
     resources: [cloisterclusters, cloistercontrolplanes, cloistermachines, cloistermachinetemplates]
     verbs: [get, list, watch]
@@ -55,6 +66,7 @@ rules:
   - apiGroups: [gateway.cloister.magesgate.com]
     resources: [hostedclusters/kubeconfig, hostedclusters/viewerkubeconfig]
     verbs: [create]
+  {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -65,6 +77,11 @@ rules:
   - apiGroups: [cloister.magesgate.com]
     resources: ['*']
     verbs: ['*']
+  # Who becomes a node of the cluster that Cloister runs on is not for Cloister's roles to say: they read it.
+  - apiGroups: [k4all.cloister.magesgate.com]
+    resources: [nodeapprovals]
+    verbs: [get, list, watch]
+  {{- if include "cloister.hostedClusters" . }}
   - apiGroups: [infrastructure.cloister.magesgate.com]
     resources: [cloisterclusters, cloistercontrolplanes, cloistermachines, cloistermachinetemplates]
     verbs: [get, list, watch]
@@ -77,6 +94,97 @@ rules:
   - apiGroups: [gateway.cloister.magesgate.com]
     resources: [hostedclusters/kubeconfig, hostedclusters/viewerkubeconfig, hostedclusters/adminkubeconfig, hostedclusters/jointoken, bootmedia/download]
     verbs: [create]
+  {{- else }}
+  - apiGroups: [gateway.cloister.magesgate.com]
+    resources: [bootmedia/download]
+    verbs: [create]
+  {{- end }}
+---
+# Once a machine has the join data of this cluster, its approval cannot be taken back: that would hide what happens, and
+# stop nothing. It can be deleted again when the installation ended, well or not. Changes are refused by the CRD.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: cloister-nodeapproval-fetched
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [k4all.cloister.magesgate.com]
+        apiVersions: ['*']
+        resources: [nodeapprovals]
+        operations: [DELETE]
+  matchConditions:
+    # A namespace that is deleted takes everything with it.
+    - name: not-with-its-namespace
+      expression: request.userInfo.username != 'system:serviceaccount:kube-system:namespace-controller'
+  validations:
+    - expression: >-
+        !has(oldObject.status) || !has(oldObject.status.fetchedAt) ||
+        (has(oldObject.status.phase) && oldObject.status.phase in ['Installed', 'Failed'])
+      message: The machine has its join data already and is being installed, so the approval cannot be taken back. Switch the machine off to stop it; after some minutes the approval counts as failed and can be deleted.
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: cloister-nodeapproval-fetched
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+spec:
+  policyName: cloister-nodeapproval-fetched
+  validationActions: [Deny]
+---
+# "cloister-admin" has every verb on the hosts. A host that is a node of this cluster, or becomes one, is not his: who may
+# take an approval of it back may delete it too. What the machine is (status.k4all) only Cloister itself writes.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: cloister-k4all-host
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [cloister.magesgate.com]
+        apiVersions: ['*']
+        resources: [hosts, hosts/status]
+        operations: [UPDATE, DELETE]
+  matchConditions:
+    - name: not-cloister-itself
+      expression: >-
+        !(request.userInfo.username in ['system:serviceaccount:{{ .Release.Namespace }}:cloister-controller',
+        'system:serviceaccount:{{ .Release.Namespace }}:cloister-boot'])
+    - name: not-with-its-namespace
+      expression: request.userInfo.username != 'system:serviceaccount:kube-system:namespace-controller'
+  variables:
+    - name: was
+      expression: oldObject.?status.?k4all
+    - name: allowed
+      # The garbage collector may delete everything, and does it for whoever gave the host an owner that is gone.
+      expression: >-
+        !(request.userInfo.username in ['system:serviceaccount:kube-system:generic-garbage-collector', 'system:kube-controller-manager']) &&
+        authorizer.group('k4all.cloister.magesgate.com').resource('nodeapprovals').namespace(request.namespace).check('delete').allowed()
+  validations:
+    # An installation that failed left no node: the host is free again.
+    - expression: >-
+        request.operation != 'DELETE' || !variables.was.hasValue() || variables.was.value().step == 'Failed' || variables.allowed
+      message: This machine is a node of the cluster that Cloister runs on, or becomes one. Only an administrator of that cluster can delete its host (delete nodeapprovals.k4all.cloister.magesgate.com).
+      reason: Forbidden
+    - expression: >-
+        request.operation != 'UPDATE' || object.?status.?k4all == variables.was || variables.allowed
+      message: Only Cloister itself, and an administrator of the cluster that it runs on, can change status.k4all of a host (delete nodeapprovals.k4all.cloister.magesgate.com).
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: cloister-k4all-host
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+spec:
+  policyName: cloister-k4all-host
+  validationActions: [Deny]
+{{- if include "cloister.hostedClusters" . }}
 ---
 # RBAC gives a whole object or nothing. With "patch hostedclusters" alone, an operator could write himself into
 # spec.access, or add a manifest that the controller applies as administrator.
@@ -165,3 +273,4 @@ metadata:
 spec:
   policyName: cloister-object-lifetime
   validationActions: [Deny]
+{{- end }}

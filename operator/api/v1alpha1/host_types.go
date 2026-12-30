@@ -3,6 +3,7 @@ package v1alpha1
 import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 )
 
 // HostSpec is what people decide about a physical machine. Hosts live in cloister-system; a machine makes
@@ -102,6 +103,17 @@ type HostStatus struct {
 	// ClaimedBy is the CloisterMachine that uses the host.
 	// +optional
 	ClaimedBy *HostClaim `json:"claimedBy,omitempty"`
+	// K4all is set while the machine belongs to the k4all cluster that Cloister runs on, from the moment a NodeApproval
+	// (k4all.cloister.magesgate.com) is accepted. No pool gets the host then.
+	// +optional
+	K4all *K4allClaim `json:"k4all,omitempty"`
+	// Start names the machine's present start from a boot media. Every start has another one.
+	// +optional
+	Start string `json:"start,omitempty"`
+	// StartedFrom is how that start came about, as the machine's token proves it: Media (an ISO that somebody
+	// downloaded), Network, or Baseboard (an ISO that Cloister gave to the baseboard controller).
+	// +optional
+	StartedFrom HostStartedFrom `json:"startedFrom,omitempty"`
 	// +optional
 	Inventory *HostInventory `json:"inventory,omitempty"`
 	// +optional
@@ -112,12 +124,61 @@ type HostStatus struct {
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
 }
 
+// HostStartedFrom is how a machine came to its live system.
+// +kubebuilder:validation:Enum=Media;Network;Baseboard
+type HostStartedFrom string
+
+const (
+	// StartedFromMedia: from an ISO that somebody downloaded over HTTPS and wrote.
+	StartedFromMedia HostStartedFrom = "Media"
+	// StartedFromNetwork: its first files came over plain HTTP, and anybody on the way could change them.
+	StartedFromNetwork HostStartedFrom = "Network"
+	// StartedFromBaseboard: its baseboard controller fetched the ISO. Such a controller does not know Cloister's CA, so
+	// Cloister cannot tell whether the ISO arrived as it was sent.
+	StartedFromBaseboard HostStartedFrom = "Baseboard"
+)
+
 // HostClaim points to the machine that uses a host.
 type HostClaim struct {
 	Cluster   string `json:"cluster"`
 	Pool      string `json:"pool"`
 	Namespace string `json:"namespace"`
 	Machine   string `json:"machine"`
+}
+
+// K4allStep is how far a machine is on its way into the k4all cluster.
+// +kubebuilder:validation:Enum=Accepted;Fetched;Starting;Installing;Installed;Joined;Failed
+type K4allStep string
+
+const (
+	// K4allAccepted: nothing was given to the machine yet, and its disk is untouched.
+	K4allAccepted K4allStep = "Accepted"
+	// K4allFetched: the machine has the kickstart with the join data. Its disk is untouched.
+	K4allFetched K4allStep = "Fetched"
+	// K4allStarting: the live system was told to start the installer, which has not said a word yet.
+	K4allStarting K4allStep = "Starting"
+	// K4allInstalling: the installer runs and may have erased the disk.
+	K4allInstalling K4allStep = "Installing"
+	// K4allInstalled: the disk is written, and the node is awaited.
+	K4allInstalled K4allStep = "Installed"
+	K4allJoined    K4allStep = "Joined"
+	K4allFailed    K4allStep = "Failed"
+)
+
+// K4allClaim is the approval that has the host.
+type K4allClaim struct {
+	// Approval is the name of the NodeApproval in cloister-system.
+	Approval    string    `json:"approval"`
+	ApprovalUID types.UID `json:"approvalUID"`
+	Release     string    `json:"release"`
+	Step        K4allStep `json:"step"`
+	// +optional
+	Message string `json:"message,omitempty"`
+	// Since is when the step began.
+	Since metav1.Time `json:"since"`
+	// NodeName is the Node of this cluster that the machine runs, once it joined.
+	// +optional
+	NodeName string `json:"nodeName,omitempty"`
 }
 
 // HostInventory is the hardware.
@@ -160,8 +221,11 @@ type HostDisk struct {
 	// Aliases are the other names of the same disk under /dev/disk/by-id and /dev/disk/by-path. installDisk may
 	// be any of them.
 	// +optional
-	Aliases []string          `json:"aliases,omitempty"`
-	Size    resource.Quantity `json:"size"`
+	Aliases []string `json:"aliases,omitempty"`
+	// Serial number of the disk. Empty when it has none, as many disks of virtual machines.
+	// +optional
+	Serial string            `json:"serial,omitempty"`
+	Size   resource.Quantity `json:"size"`
 	// +optional
 	Model string `json:"model,omitempty"`
 	// Kind is NVMe, SSD, HDD or Virtual.
@@ -189,10 +253,14 @@ type HostNIC struct {
 	Uplink bool `json:"uplink,omitempty"`
 }
 
-// Host is a physical machine Cloister can install as a node.
+// Host is a physical machine Cloister can install as a node. It has one destination: hosted clusters, for which
+// spec.approved stands, or the k4all cluster that Cloister runs on. The two rules below decide it in the API server,
+// so they hold for two writers at the same moment too.
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:categories=cloister
+// +kubebuilder:validation:XValidation:rule="!has(self.status) || !has(self.status.k4all) || !has(self.spec) || !has(self.spec.approved) || !self.spec.approved",message="this machine is taken for the k4all cluster that Cloister runs on, so it cannot be approved for hosted clusters"
+// +kubebuilder:validation:XValidation:rule="!has(self.status) || !has(self.status.k4all) || !has(self.status.claimedBy)",message="a machine has one destination: a hosted cluster or the k4all cluster that Cloister runs on"
 // +kubebuilder:printcolumn:name="Phase",type=string,JSONPath=`.status.phase`
 // +kubebuilder:printcolumn:name="Cluster",type=string,JSONPath=`.status.claimedBy.cluster`
 // +kubebuilder:printcolumn:name="CPUs",type=integer,JSONPath=`.status.inventory.cpus`
@@ -248,6 +316,15 @@ type BootMediaSpec struct {
 	Revoked bool `json:"revoked,omitempty"`
 }
 
+// NetworkStartStatus is how far a start over the network came.
+type NetworkStartStatus struct {
+	// File that a machine asked for last: ipxe-shim.efi, ipxe.efi and cloister.ipxe on the way to iPXE, boot.ipxe for
+	// the script, then kernel, initrd, rootfs and config.ign for the live system.
+	File string `json:"file"`
+	// At is when.
+	At metav1.Time `json:"at"`
+}
+
 // BootMediaStatus says whether the media can be downloaded and used.
 type BootMediaStatus struct {
 	// +kubebuilder:validation:Enum=Preparing;Ready;Expired;Revoked;Failed
@@ -264,6 +341,10 @@ type BootMediaStatus struct {
 	// PXEURL is the iPXE script to chain to.
 	// +optional
 	PXEURL string `json:"pxeURL,omitempty"`
+	// NetworkStart is the last thing a machine asked the boot server for on its way to a start over the network.
+	// Empty: no machine has come that far, so the reason lies in the DHCP or the TFTP server.
+	// +optional
+	NetworkStart *NetworkStartStatus `json:"networkStart,omitempty"`
 	// +optional
 	ExpiresAt *metav1.Time `json:"expiresAt,omitempty"`
 	// Hosts enrolled with it.

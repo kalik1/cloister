@@ -6,16 +6,17 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import React from 'react';
 import { errorText } from '../../api/client';
 import { useCloister } from '../../api/context';
-import { downloadMedia, gatewayErrorWords } from '../../api/gateway';
-import { Instruction, lifeWords, netbootSteps, revokeLines, unusable, usbSteps, WriterOS } from '../../model/bootmedia';
+import { downloadMedia, gatewayErrorWords, NetworkStart } from '../../api/gateway';
+import { Instruction, lifeWords, networkProgress, revokeLines, unusable, usbSteps, WriterOS } from '../../model/bootmedia';
 import { bytes } from '../../model/format';
 import { hostPhase, mediaPhase } from '../../model/phase';
 import { BootMedia } from '../../model/types';
 import { ListProblem, Loading, useGatewayReason } from '../../shell/Gate';
 import { clusterHref, hostHref, mediaHref, useNav } from '../../shell/nav';
 import { previewChange } from '../../ui/ChangeDialog';
-import { CodeBlock } from '../../ui/Copy';
-import { Action, Band, Columns, Empty, KV, LinkAction, Notice, Page, Panel, Progress, RLink, When } from '../../ui/kit';
+import { CodeBlock, CopyButton } from '../../ui/Copy';
+import { Column, DataTable } from '../../ui/DataTable';
+import { Action, Band, Columns, Empty, KV, LinkAction, Mono, Notice, Page, Panel, Progress, RLink, When } from '../../ui/kit';
 import { Glyph, StateLabel } from '../../ui/Mark';
 import { bandPrimaryButton } from '../../ui/tokens';
 import { useTokens } from '../../ui/useTokens';
@@ -33,6 +34,53 @@ function Steps({ list }: { list: Instruction[] }) {
         </li>
       ))}
     </Box>
+  );
+}
+
+/** The table keeps a cell on one line and cuts it off. These are for reading and copying, so they go on. */
+const whole = { whiteSpace: 'normal', overflowWrap: 'anywhere' } as const;
+
+const ruleColumns: Column<NetworkStart['rules'][number]>[] = [
+  { id: 'client', header: 'Who asks', cell: r => r.client },
+  { id: 'match', header: 'How the DHCP server knows it', cell: r => r.match },
+  {
+    id: 'file',
+    header: 'Boot file (option 67)',
+    cell: r => (
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, ...whole }}>
+        <Mono>{r.bootFile}</Mono>
+        <CopyButton text={r.bootFile} what={`the boot file for ${r.client}`} />
+      </Box>
+    ),
+  },
+  { id: 'also', header: 'Also', cell: r => <Box sx={whole}>{r.also}</Box> },
+];
+
+/** What a person sets by hand in the DHCP server of the network. All values come from the gateway. */
+function NetworkValues({ url, network }: { url: string; network?: NetworkStart }) {
+  const chain = { text: 'A machine that has iPXE itself needs only this line at its prompt, after "dhcp":', code: `chain ${network ? `${network.folder}cloister.ipxe` : url}` };
+  if (!network)
+    return (
+      <>
+        <Steps list={[chain]} />
+        <Notice>The gateway of this Cloister is older than the console and does not know the values for a DHCP server. Update Cloister to see them.</Notice>
+      </>
+    );
+  return (
+    <>
+      <Box sx={{ mb: 1.5 }}>Set these values in the DHCP server of your network. Cloister runs none, and changes nothing on your network.</Box>
+      <DataTable label="Values for the DHCP server" rows={network.rules} columns={ruleColumns} rowKey={r => r.client} empty={null} />
+      <Box sx={{ mt: 2 }}>
+        <Steps
+          list={[
+            { text: 'For BIOS and UEFI, bring the files to the top folder of your TFTP server. This also checks them:', code: network.fetchFiles },
+            { text: 'With dnsmasq as the only DHCP server of the network, this is the whole configuration. Change the first two lines to your addresses:', code: network.dnsmasqTFTP },
+            { text: 'Or, for machines with UEFI HTTP Boot, without a TFTP server:', code: network.dnsmasqHTTP },
+            chain,
+          ]}
+        />
+      </Box>
+    </>
   );
 }
 
@@ -72,7 +120,7 @@ export function MediaPage({ name }: { name: string }) {
   const gateway = useGatewayReason();
   const [busy, setBusy] = React.useState<'iso' | 'pxe' | null>(null);
   const [error, setError] = React.useState<string | null>(null);
-  const [pxe, setPxe] = React.useState<{ url: string | null; until?: string } | null>(null);
+  const [pxe, setPxe] = React.useState<{ url: string | null; until?: string; network?: NetworkStart } | null>(null);
   const [os, setOs] = React.useState<WriterOS>(() => guessOS());
   const m = v.media.items.find(x => x.metadata.name === name);
   if (!m)
@@ -91,14 +139,15 @@ export function MediaPage({ name }: { name: string }) {
   const rights = v.permissions.manageMedia === false ? MEDIA_REASON : null;
   const hosts = v.hosts.items.filter(h => h.status?.bootMedia === name);
   const ph = mediaPhase(m);
+  const came = networkProgress(m, v.now);
   /** The links are signed and short-lived: asked for at the click, never kept beyond this page. */
   const ask = async (what: 'iso' | 'pxe') => {
     setBusy(what);
     setError(null);
     try {
-      const a: { isoURL: string; ipxeURL?: string; ipxeExpiresAt?: string } = await downloadMedia(name);
+      const a = await downloadMedia(name);
       if (what === 'iso') window.location.assign(a.isoURL);
-      else setPxe({ url: a.ipxeURL ?? null, until: a.ipxeExpiresAt });
+      else setPxe({ url: a.ipxeURL ?? null, until: a.ipxeExpiresAt, network: a.network });
     } catch (e) {
       setError((e as { status?: number }).status === 409 ? errorText(e) : gatewayErrorWords(e as { status?: number; message?: string }, 'the boot media'));
     } finally {
@@ -150,7 +199,8 @@ export function MediaPage({ name }: { name: string }) {
         </Notice>
       )}
       {!no && (
-        <Columns min={440}>
+        // The table of the network start needs the width of the page.
+        <Columns min={pxe?.network ? 900 : 440}>
           <Panel
             title="From a USB stick"
             actions={
@@ -176,9 +226,9 @@ export function MediaPage({ name }: { name: string }) {
             {pxe ? (
               pxe.url ? (
                 <>
-                  <Steps list={netbootSteps(pxe.url)} />
+                  <NetworkValues url={pxe.url} network={pxe.network} />
                   <Box sx={{ color: t.muted, fontSize: t.type.small }}>
-                    The address holds a signature{pxe.until ? `, valid until ${new Date(pxe.until).toLocaleString()}` : ''}: who has it can start machines with this media. Machines that start this way always wait for a person.
+                    The addresses hold a signature{pxe.until ? `, valid until ${new Date(pxe.until).toLocaleString()}` : ''}: who has them can start machines with this media. Machines that start this way always wait for a person.
                   </Box>
                 </>
               ) : (
@@ -192,6 +242,10 @@ export function MediaPage({ name }: { name: string }) {
                 </Action>
               </>
             )}
+            <Box role="status" sx={{ mt: 1.5 }}>
+              <Box sx={{ fontWeight: 600 }}>{came.title}</Box>
+              <Box sx={{ color: t.muted, fontSize: t.type.small }}>{came.text}</Box>
+            </Box>
           </Panel>
         </Columns>
       )}

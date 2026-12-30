@@ -1,4 +1,4 @@
-import { expiryIn, lifeWords, mediaName, mediaProblems, netbootSteps, newMedia, revokeLines, unusable, usbSteps } from './bootmedia';
+import { expiryIn, lifeWords, mediaName, mediaProblems, networkProgress, newMedia, revokeLines, unusable, usbSteps } from './bootmedia';
 import { BootMediaSpec, BootMediaStatus } from './types';
 
 const now = Date.parse('2026-01-17T10:00:00Z');
@@ -51,9 +51,17 @@ describe('instructions', () => {
     expect(usbSteps('macos', 'usb.iso')[1].code).toMatch(/rdiskN/);
     expect(usbSteps('windows', 'usb.iso').some(s => s.code)).toBe(false);
   });
-  it('chain to the signed address', () => {
-    const s = netbootSteps('http://n:1/pxe/usb/boot.ipxe?signature=x');
-    expect(s[0].code).toBe('chain http://n:1/pxe/usb/boot.ipxe?signature=x');
-    expect(s[1].code).toMatch(/dhcp-boot=tag:ipxe,http:\/\/n:1/);
+});
+
+describe('how far a network start came', () => {
+  const at = '2026-01-17T09:58:00Z';
+  it.each<[string, BootMediaStatus, RegExp, RegExp]>([
+    ['nothing arrived', {}, /No machine has asked/, /look at the DHCP server and the TFTP server/],
+    ['iPXE was loaded', { networkStart: { file: 'boot.ipxe', at } }, /asked for boot\.ipxe 2 min/, /look at its screen/],
+    ['the live system starts', { networkStart: { file: 'config.ign', at } }, /asked for config\.ign/, /The DHCP server is right.*4 GiB/],
+  ])('%s', (_name, status, title, text) => {
+    const p = networkProgress(media({}, status), now);
+    expect(p.title).toMatch(title);
+    expect(p.text).toMatch(text);
   });
 });

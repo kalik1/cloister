@@ -18,7 +18,9 @@ import (
 	v1alpha1 "github.com/kalik1/cloister/operator/api/v1alpha1"
 	"github.com/kalik1/cloister/operator/internal/metal/address"
 	"github.com/kalik1/cloister/operator/internal/metal/imagecache"
+	"github.com/kalik1/cloister/operator/internal/metal/installerfiles"
 	"github.com/kalik1/cloister/operator/internal/metal/keys"
+	"github.com/kalik1/cloister/operator/internal/metal/netboot"
 	"github.com/kalik1/cloister/operator/internal/metal/protocol"
 )
 
@@ -33,6 +35,8 @@ type Options struct {
 	DataDir string
 	// AgentsDir holds the agent as cloister-linux-amd64 and cloister-linux-arm64.
 	AgentsDir string
+	// DownloadsDir may hold a proxy and a CA for downloads (downloadClient).
+	DownloadsDir string
 	// HTTPSAddr and HTTPAddr to listen on, as ":8443" and ":8080".
 	HTTPSAddr, HTTPAddr string
 	// StreamsURL is Fedora's list of releases, or a mirror's. Empty: Fedora's.
@@ -45,7 +49,13 @@ type server struct {
 	keys   *keys.Store
 	cache  *imagecache.Cache
 	agents *agentBinaries
-	live   atomic.Pointer[settings]
+	// installers are the files of k4all's installer.
+	installers *installerfiles.Store
+	// loaders are what firmware starts from the network.
+	loaders *netboot.Store
+	live    atomic.Pointer[settings]
+	// asked remembers how far the last network start of each media came.
+	asked networkStarts
 	// tickets remembers which machine used a ticket of a network start.
 	tickets ticketBook
 	now     func() time.Time
@@ -85,6 +95,9 @@ func Run(ctx context.Context, o Options) error {
 	go func() { cancel(plain.ListenAndServe()) }()
 	go s.keepFresh(ctx)
 	go s.keepImages(ctx)
+	go s.keepInstallers(ctx)
+	go s.keepLoaders(ctx)
+	go s.keepListening(ctx)
 	s.Log.Info("serving", "https", s.HTTPSAddr, "http", s.HTTPAddr)
 
 	<-ctx.Done()
@@ -108,19 +121,17 @@ func newServer(o Options) *server {
 	if o.Log == nil {
 		o.Log = slog.Default()
 	}
+	internet := &http.Client{Transport: downloads(o.DownloadsDir)}
 	return &server{
 		Options: o,
 		keys:    &keys.Store{Client: o.Client, Namespace: o.Namespace},
-		cache:   &imagecache.Cache{Dir: o.DataDir, Client: downloadClient(), StreamsURL: o.StreamsURL},
+		cache:   &imagecache.Cache{Dir: o.DataDir, Client: internet, StreamsURL: o.StreamsURL},
 		agents:  &agentBinaries{dir: o.AgentsDir},
 		now:     time.Now,
-	}
-}
 
-func downloadClient() *http.Client {
-	t := http.DefaultTransport.(*http.Transport).Clone()
-	t.ResponseHeaderTimeout = time.Minute
-	return &http.Client{Transport: t}
+		installers: &installerfiles.Store{Dir: o.DataDir, Client: internet},
+		loaders:    &netboot.Store{Dir: o.DataDir, Client: internet, Release: netboot.Pinned},
+	}
 }
 
 func (s *server) keepFresh(ctx context.Context) {
@@ -185,6 +196,11 @@ func (s *server) httpsHandler() http.Handler {
 	mux.HandleFunc("POST "+protocol.PathEnrol, post(s, s.enrol))
 	mux.HandleFunc("POST "+protocol.PathReport, hostPost(s, s.report))
 	mux.HandleFunc("POST "+protocol.PathInstall, hostPost(s, s.install))
+	mux.HandleFunc("POST "+protocol.PathInstaller, hostPost(s, s.installer))
+	mux.HandleFunc("POST "+protocol.PathInstallerData, hostPost(s, s.installerData))
+	mux.HandleFunc("POST "+protocol.PathInstallerStart, hostPost(s, s.installerStart))
+	mux.HandleFunc("POST "+protocol.PathInstallerReport+"{event}", s.installerReport)
+	mux.HandleFunc("GET "+pathInstallerFiles+"{proof}/{arch}/{list}/{place...}", s.serveInstaller)
 	mux.HandleFunc("GET /readyz", s.ready)
 	return mux
 }
@@ -194,6 +210,7 @@ func (s *server) httpsHandler() http.Handler {
 func (s *server) httpHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /pxe/{media}/{file}", s.signed(s.servePXE))
+	mux.HandleFunc("GET /pxe/{media}/{pass}/{file}", s.serveFolder)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintln(w, "ok") })
 	mux.HandleFunc("GET /readyz", s.ready)
 	return mux

@@ -35,6 +35,9 @@ type Options struct {
 	// HeadlampClusterName is the name Headlamp gives this cluster (its -in-cluster-context-name). A hosted cluster of
 	// that name is never listed: Headlamp would show it in place of this one.
 	HeadlampClusterName string
+	// HostedClustersOff: Cloister is its boot server and the list of hosts alone. Only the CloisterConfig is looked
+	// after here, and neither the engine nor the kinds of hosted clusters need to be in the cluster.
+	HostedClustersOff bool
 }
 
 // HostedAPIPath is the way to a hosted API server.
@@ -69,18 +72,21 @@ func (o *Options) Validate() error {
 	return nil
 }
 
-// SetupWithManager adds the core controllers to the manager.
+// SetupWithManager adds the core controllers to the manager: without hosted clusters, the one of the CloisterConfig.
 func SetupWithManager(mgr ctrl.Manager, o Options) error {
 	if err := o.Validate(); err != nil {
 		return err
+	}
+	if err := (&ConfigReconciler{Client: mgr.GetClient(), Options: o}).setup(mgr); err != nil {
+		return fmt.Errorf("CloisterConfig controller: %w", err)
+	}
+	if o.HostedClustersOff {
+		return nil
 	}
 	events := mgr.GetEventRecorder("cloister")
 	logs, err := NewLogReader(mgr.GetConfig())
 	if err != nil {
 		return fmt.Errorf("prepare the reading of logs: %w", err)
-	}
-	if err := (&ConfigReconciler{Client: mgr.GetClient(), Options: o}).setup(mgr); err != nil {
-		return fmt.Errorf("CloisterConfig controller: %w", err)
 	}
 	if err := (&ProviderReconciler{Client: mgr.GetClient()}).setup(mgr); err != nil {
 		return fmt.Errorf("NodeProvider controller: %w", err)

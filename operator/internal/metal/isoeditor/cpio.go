@@ -9,8 +9,23 @@ import (
 // ignitionArchive packs an Ignition config the way the live system's initrd expects it: a compressed cpio (newc)
 // with one file, config.ign, that the kernel unpacks next to the initrd's own files.
 func ignitionArchive(config []byte) ([]byte, error) {
+	return Archive(ArchiveFile{Name: "config.ign", Mode: 0o600, Content: config})
+}
+
+// ArchiveFile is a file to add to an initrd. Its name has no slash at the beginning.
+type ArchiveFile struct {
+	Name    string
+	Mode    int
+	Content []byte
+}
+
+// Archive packs files so that they can be put behind an initrd: the kernel unpacks them over the initrd's own. It has
+// no entries for folders, which would replace a link of the same name: the folders must be there.
+func Archive(files ...ArchiveFile) ([]byte, error) {
 	var raw bytes.Buffer
-	writeEntry(&raw, "config.ign", 0o100600, config)
+	for _, f := range files {
+		writeEntry(&raw, f.Name, 0o100000|f.Mode, f.Content)
+	}
 	writeEntry(&raw, "TRAILER!!!", 0, nil)
 
 	var packed bytes.Buffer

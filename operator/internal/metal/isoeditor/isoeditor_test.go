@@ -3,73 +3,18 @@ package isoeditor
 import (
 	"bytes"
 	"compress/gzip"
-	"encoding/binary"
 	"io"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/kalik1/cloister/operator/internal/metal/isoeditor/isotest"
 )
 
 // testISO builds a tiny ISO 9660 image with the files Cloister needs.
 func testISO(t *testing.T, files map[string]string) (*Image, []byte) {
 	t.Helper()
-	dirs := map[string]map[string]string{}
-	for path, data := range files {
-		d, f, _ := strings.Cut(path, "/")
-		if dirs[d] == nil {
-			dirs[d] = map[string]string{}
-		}
-		dirs[d][f] = data
-	}
-	img := make([]byte, 40*sectorSize)
-	next := 20
-	place := func(data []byte) uint32 {
-		at := next
-		next = at + len(data)/sectorSize + 1
-		for len(img) < next*sectorSize {
-			img = append(img, make([]byte, sectorSize)...)
-		}
-		copy(img[at*sectorSize:], data)
-		return uint32(at)
-	}
-	// The names are cut as mkisofs does; the real ones are in a Rock Ridge NM entry.
-	record := func(real string, at, size uint32, dir bool) []byte {
-		name, ext, _ := strings.Cut(strings.ToUpper(real), ".")
-		if ext != "" {
-			name += "." + ext[:min(3, len(ext))] + ";1"
-		}
-		b := make([]byte, 33+len(name)+(len(name)+1)%2)
-		if real != "\x00" {
-			b = append(append(b, 'N', 'M', byte(5+len(real)), 1, 0), real...)
-		}
-		b = append(b, make([]byte, len(b)%2)...)
-		b[0] = byte(len(b))
-		binary.LittleEndian.PutUint32(b[2:], at)
-		binary.LittleEndian.PutUint32(b[10:], size)
-		if dir {
-			b[25] = 2
-		}
-		b[32] = byte(len(name))
-		copy(b[33:], name)
-		return b
-	}
-	var root []byte
-	for d, entries := range dirs {
-		var dir []byte
-		for f, data := range entries {
-			dir = append(dir, record(f, place([]byte(data)), uint32(len(data)), false)...)
-		}
-		full := make([]byte, sectorSize)
-		copy(full, dir)
-		root = append(root, record(d, place(full), sectorSize, true)...)
-	}
-	full := make([]byte, sectorSize)
-	copy(full, root)
-	rootAt := place(full)
-	desc := img[primaryDescriptorAt:]
-	desc[0] = 1
-	copy(desc[1:], "CD001")
-	copy(desc[156:190], record("\x00", rootAt, sectorSize, true))
+	img := isotest.ISO(files)
 	image, err := Open(bytes.NewReader(img), int64(len(img)))
 	if err != nil {
 		t.Fatal(err)
@@ -226,6 +171,11 @@ func TestRealISO(t *testing.T) {
 	for _, p := range []string{"images/pxeboot/vmlinuz", "images/pxeboot/initrd.img", "images/pxeboot/rootfs.img"} {
 		if _, err := image.Find(p); err != nil {
 			t.Error(err)
+		}
+	}
+	if _, err := image.EFIFile("EFI/BOOT/BOOTX64.EFI"); err != nil {
+		if _, err := image.EFIFile("EFI/BOOT/BOOTAA64.EFI"); err != nil {
+			t.Error("no shim for a network start:", err)
 		}
 	}
 	out, err := image.Customize([]byte(`{"ignition":{"version":"3.4.0"}}`), []string{"console=ttyS0"})

@@ -9,9 +9,11 @@ metadata:
   name: cloister-gateway
   labels: {{- include "cloister.labels" $c | nindent 4 }}
 rules:
+  {{- if include "cloister.hostedClusters" . }}
   - apiGroups: [cloister.magesgate.com]
     resources: [hostedclusters]
     verbs: [get]
+  {{- end }}
   - apiGroups: [cloister.magesgate.com]
     resources: [cloisterconfigs]
     resourceNames: [cloister]

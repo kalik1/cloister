@@ -1,5 +1,6 @@
 // Package agent is `cloister agent`: it runs on a machine started from a Cloister boot media, puts the machine in
-// the inventory, and installs a node on it or erases one when the boot server says so. The live system runs from
+// the inventory, and installs a node on it or erases one when the boot server says so. For a node of the k4all cluster it
+// starts k4all's own installer in its place. The live system runs from
 // memory; only installing and erasing touch a disk, and only the one disk the server names.
 package agent
 
@@ -114,6 +115,8 @@ func (a *agent) step(ctx context.Context) time.Duration {
 		return a.wipe(ctx, next)
 	case protocol.ActionBootDisk:
 		a.bootDisk(ctx, next)
+	case protocol.ActionInstaller:
+		a.startInstaller(ctx, next)
 	}
 	return reportEvery
 }

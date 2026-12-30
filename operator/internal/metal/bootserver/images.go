@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -117,13 +118,14 @@ func (s *server) tell(ctx context.Context, live *settings, m *v1alpha1.BootMedia
 	if base != nil {
 		next.OSVersion, next.Size = base.Version, base.Size
 	}
+	next.NetworkStart = s.asked.last(m)
 	next.PXEURL = ""
 	if live.urls.HTTP != "" {
 		// Without a signature: a status is no place for a credential. The gateway signs it for who may download.
 		next.PXEURL = live.urls.HTTP + signedurl.IPXEPath(m.Name)
 	}
 	if !changed && next.DownloadProgress == m.Status.DownloadProgress && next.OSVersion == m.Status.OSVersion &&
-		next.Size == m.Status.Size && next.PXEURL == m.Status.PXEURL {
+		next.Size == m.Status.Size && next.PXEURL == m.Status.PXEURL && equality.Semantic.DeepEqual(next.NetworkStart, m.Status.NetworkStart) {
 		return
 	}
 	condition, err := runtime.DefaultUnstructuredConverter.ToUnstructured(meta.FindStatusCondition(next.Conditions, media.ConditionImageReady))
@@ -131,12 +133,15 @@ func (s *server) tell(ctx context.Context, live *settings, m *v1alpha1.BootMedia
 		s.Log.Error("boot media status", "media", m.Name, "error", err)
 		return
 	}
+	status := map[string]any{
+		"osVersion": next.OSVersion, "size": next.Size, "downloadProgress": int64(next.DownloadProgress),
+		"pxeURL": next.PXEURL, "conditions": []any{condition},
+	}
+	if n := next.NetworkStart; n != nil {
+		status["networkStart"] = map[string]any{"file": n.File, "at": n.At.UTC().Format(time.RFC3339)}
+	}
 	u := &unstructured.Unstructured{Object: map[string]any{
-		"metadata": map[string]any{"name": m.Name, "namespace": m.Namespace},
-		"status": map[string]any{
-			"osVersion": next.OSVersion, "size": next.Size, "downloadProgress": int64(next.DownloadProgress),
-			"pxeURL": next.PXEURL, "conditions": []any{condition},
-		},
+		"metadata": map[string]any{"name": m.Name, "namespace": m.Namespace}, "status": status,
 	}}
 	u.SetGroupVersionKind(v1alpha1.GroupVersion.WithKind("BootMedia"))
 	if err := s.Client.Status().Patch(ctx, u, client.Apply, client.FieldOwner(statusOwner), client.ForceOwnership); err != nil && ctx.Err() == nil {

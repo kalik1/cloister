@@ -5,6 +5,7 @@ package protocol
 import (
 	"encoding/json"
 
+	k4allv1 "github.com/kalik1/cloister/operator/api/k4all/v1alpha1"
 	v1alpha1 "github.com/kalik1/cloister/operator/api/v1alpha1"
 )
 
@@ -13,6 +14,11 @@ const (
 	PathEnrol   = "/agent/v1/enrol"
 	PathReport  = "/agent/v1/report"
 	PathInstall = "/agent/v1/install"
+	// The three requests of a machine that becomes a node of the k4all cluster: what to start, the kickstart (once),
+	// and the last question before the installer starts.
+	PathInstaller      = "/agent/v1/installer"
+	PathInstallerData  = "/agent/v1/installer/data"
+	PathInstallerStart = "/agent/v1/installer/start"
 	// PathBinary + architecture (amd64, arm64) is the agent itself; + ".sha256" its checksum.
 	PathBinary = "/agent/v1/binary/"
 )
@@ -78,6 +84,8 @@ const (
 	ActionWipe Action = "wipe"
 	// ActionBootDisk: the node is on Disk and the machine started from the media by mistake.
 	ActionBootDisk Action = "bootDisk"
+	// ActionInstaller: ask PathInstaller, then start the installer of k4all.
+	ActionInstaller Action = "installer"
 )
 
 // Instruction answers a report.
@@ -107,6 +115,43 @@ type Installation struct {
 	Disk     Disk            `json:"disk"`
 	Ignition json.RawMessage `json:"ignition"`
 }
+
+// Installer is what the live system needs to start the installer of k4all. Nothing in it is secret.
+type Installer struct {
+	Task string               `json:"task"`
+	Disk k4allv1.ApprovedDisk `json:"disk"`
+	// MinMemory in bytes.
+	MinMemory int64         `json:"minMemory"`
+	Kernel    InstallerFile `json:"kernel"`
+	Initrd    InstallerFile `json:"initrd"`
+	// Arguments of the installer's kernel.
+	Arguments []string `json:"arguments"`
+}
+
+// InstallerFile is fetched from the boot server and checked against its checksum before it is used.
+type InstallerFile struct {
+	Path   string `json:"path"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
+}
+
+// InstallerData is given once. It holds the join data of the cluster that Cloister runs on: never log it.
+type InstallerData struct {
+	Kickstart []byte `json:"kickstart"`
+}
+
+// KickstartPath is where the live system puts the kickstart in the installer's initrd.
+const KickstartPath = "k4all-ks.cfg"
+
+// PathInstallerReport + one of these events is where the kickstart reports, with its one-time token.
+const (
+	PathInstallerReport = "/installer/v1/"
+
+	InstallerStarted  = "started"
+	InstallerProgress = "progress"
+	InstallerFailed   = "failed"
+	InstallerWritten  = "written"
+)
 
 // Error is the body of every answer that is not a success.
 type Error struct {

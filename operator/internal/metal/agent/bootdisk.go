@@ -41,11 +41,17 @@ type partition struct {
 	Number    int    `json:"partn"`
 	Label     string `json:"label"`
 	PartLabel string `json:"partlabel"`
+	PartType  string `json:"parttype"`
+	FSType    string `json:"fstype"`
 }
+
+// efiSystem is the type of the partition that UEFI starts from. A node of a hosted cluster also has the label
+// EFI-SYSTEM there, and one that k4all's installer wrote has another.
+const efiSystem = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b"
 
 // findPartition finds one partition of a disk.
 func (a *agent) findPartition(ctx context.Context, disk string, is func(partition) bool) (partition, error) {
-	out, err := a.run.run(ctx, "lsblk", "--json", "--list", "--output", "PATH,PARTN,LABEL,PARTLABEL", "/dev/"+disk)
+	out, err := a.run.run(ctx, "lsblk", "--json", "--list", "--output", "PATH,PARTN,LABEL,PARTLABEL,PARTTYPE,FSTYPE", "/dev/"+disk)
 	if err != nil {
 		return partition{}, err
 	}
@@ -68,7 +74,9 @@ var bootEntry = regexp.MustCompile(`(?m)^Boot([0-9A-Fa-f]{4})\*?\s+` + bootLabel
 // addBootEntry makes the firmware's entry for the node and puts it first.
 func (a *agent) addBootEntry(ctx context.Context, disk string) error {
 	a.removeBootEntries(ctx)
-	esp, err := a.findPartition(ctx, disk, func(p partition) bool { return p.PartLabel == "EFI-SYSTEM" })
+	esp, err := a.findPartition(ctx, disk, func(p partition) bool {
+		return p.PartLabel == "EFI-SYSTEM" || strings.EqualFold(p.PartType, efiSystem)
+	})
 	if err != nil {
 		return err
 	}
@@ -110,6 +118,10 @@ func (a *agent) bootNext(ctx context.Context, disk string) error {
 // kexec starts the node's kernel from here: a BIOS cannot be told what to start next.
 func (a *agent) kexec(ctx context.Context, disk string) error {
 	boot, err := a.findPartition(ctx, disk, func(p partition) bool { return p.Label == "boot" })
+	if err != nil {
+		// k4all's installer gives /boot no label. It is the first partition with a file system for Linux.
+		boot, err = a.findPartition(ctx, disk, func(p partition) bool { return p.FSType == "xfs" || p.FSType == "ext4" })
+	}
 	if err != nil {
 		return err
 	}

@@ -16,6 +16,8 @@ import (
 
 	cloisterv1 "github.com/kalik1/cloister/operator/api/v1alpha1"
 	"github.com/kalik1/cloister/operator/internal/gateway/api"
+	bootmedia "github.com/kalik1/cloister/operator/internal/metal/media"
+	"github.com/kalik1/cloister/operator/internal/metal/netboot"
 	"github.com/kalik1/cloister/operator/internal/metal/signedurl"
 )
 
@@ -81,6 +83,15 @@ func Media(ctx context.Context, reader client.Reader, namespace, name string, no
 			return nil, signingFailed(name, err)
 		}
 		resp.IPXEExpiresAt = &metav1.Time{Time: end.UTC().Truncate(time.Second)}
+		folder, err := signedurl.FolderURL(key, base, name, end.Time)
+		if err != nil {
+			return nil, signingFailed(name, err)
+		}
+		arch := bootmedia.Architecture(media)
+		resp.Network = &api.NetworkStart{
+			Folder: folder, Rules: netboot.Rules(arch, folder), FetchFiles: netboot.FetchFiles(arch, folder),
+			DnsmasqTFTP: netboot.DnsmasqTFTP(arch), DnsmasqHTTP: netboot.DnsmasqHTTP(arch, folder),
+		}
 	}
 	return resp, nil
 }

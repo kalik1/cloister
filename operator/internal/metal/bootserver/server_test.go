@@ -25,6 +25,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	k4allv1 "github.com/kalik1/cloister/operator/api/k4all/v1alpha1"
 	v1alpha1 "github.com/kalik1/cloister/operator/api/v1alpha1"
 	"github.com/kalik1/cloister/operator/internal/metal/address"
 	"github.com/kalik1/cloister/operator/internal/metal/enrol"
@@ -55,6 +56,9 @@ func newLab(t *testing.T, objects ...client.Object) *lab {
 	if err := v1alpha1.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
 	}
+	if err := k4allv1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
 	l := &lab{t: t, clock: time.Now().Truncate(time.Second)}
 	config := &v1alpha1.CloisterConfig{ObjectMeta: metav1.ObjectMeta{Name: v1alpha1.ConfigName}}
 	config.Spec.NodeAddress = "192.0.2.1"
@@ -63,7 +67,7 @@ func newLab(t *testing.T, objects ...client.Object) *lab {
 	}}
 	l.client = fake.NewClientBuilder().WithScheme(scheme).
 		WithObjects(append(objects, config, service)...).
-		WithStatusSubresource(&v1alpha1.Host{}, &v1alpha1.BootMedia{}).Build()
+		WithStatusSubresource(&v1alpha1.Host{}, &v1alpha1.BootMedia{}, &k4allv1.NodeApproval{}).Build()
 	agents := t.TempDir()
 	if err := os.WriteFile(filepath.Join(agents, "cloister-linux-amd64"), []byte("agent"), 0o755); err != nil {
 		t.Fatal(err)
@@ -81,7 +85,7 @@ func newLab(t *testing.T, objects ...client.Object) *lab {
 
 func bootMedia(name string, change func(*v1alpha1.BootMedia)) *v1alpha1.BootMedia {
 	m := &v1alpha1.BootMedia{ObjectMeta: metav1.ObjectMeta{
-		Namespace: ns, Name: name, UID: types.UID("uid-" + name), CreationTimestamp: metav1.Now(),
+		Namespace: ns, Name: name, UID: types.UID("uid-" + name), CreationTimestamp: metav1.Now(), Generation: 1,
 	}}
 	if change != nil {
 		change(m)

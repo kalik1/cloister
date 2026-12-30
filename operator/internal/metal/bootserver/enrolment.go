@@ -15,6 +15,7 @@ import (
 	"github.com/kalik1/cloister/operator/internal/metal/hostrecord"
 	"github.com/kalik1/cloister/operator/internal/metal/hoststate"
 	"github.com/kalik1/cloister/operator/internal/metal/media"
+	"github.com/kalik1/cloister/operator/internal/metal/nodeapproval"
 	"github.com/kalik1/cloister/operator/internal/metal/protocol"
 )
 
@@ -32,6 +33,13 @@ type proof struct {
 	// start is the nonce of a token made for one start of this very machine through its baseboard controller. It
 	// proves more than any other token, once: the host's record says whether that start is still to come.
 	start string
+}
+
+// startedFrom is what each token proves about the start of the machine that shows it.
+var startedFrom = map[enrol.Kind]v1alpha1.HostStartedFrom{
+	enrol.KindMedia:  v1alpha1.StartedFromMedia,
+	enrol.KindTicket: v1alpha1.StartedFromNetwork,
+	enrol.KindStart:  v1alpha1.StartedFromBaseboard,
 }
 
 // startOver answers a token of one start that does not count: used already, replaced by a newer start, too old, or
@@ -96,6 +104,9 @@ func (s *server) enrol(ctx context.Context, live *settings, q protocol.EnrolRequ
 			r.Start.Enrolled = true
 		}
 		r.CredentialHash, r.DiskOnly = hash, installed
+		if !installed {
+			r.Media, r.MediaUID, r.StartedFrom, r.Installer = p.media.Name, p.media.UID, startedFrom[token.Kind], nil
+		}
 	})
 	if err != nil {
 		return none, err
@@ -111,6 +122,10 @@ func (s *server) enrol(ctx context.Context, live *settings, q protocol.EnrolRequ
 	err = s.changeStatus(ctx, h, func(h *v1alpha1.Host) {
 		h.Status.Inventory = &inventory
 		h.Status.BootMedia = p.media.Name
+		h.Status.Start = nodeapproval.StartName(hash)
+		h.Status.StartedFrom = startedFrom[token.Kind]
+		// An approval for the k4all cluster is for one start of the machine: a person looks at this one again.
+		hoststate.StartOver(h)
 		s.seen(h)
 		if hoststate.InstallReason(h) == hoststate.ReasonInstalling {
 			hoststate.Failed(h, "The machine restarted in the middle of its installation.")
@@ -198,8 +213,13 @@ func (s *server) welcomeBack(ctx context.Context, p proof, h *v1alpha1.Host) (in
 		return false, refuse(http.StatusConflict, "this machine answered a moment ago from an earlier start; it can enrol again after 3 minutes")
 	}
 	reason := hoststate.InstallReason(h)
-	if reason == hoststate.ReasonWritten {
+	if hoststate.NodeOnDisk(h) {
 		return true, nil
+	}
+	if h.Status.K4all != nil {
+		if joined, err := s.startOfK4all(ctx, h); joined || err != nil {
+			return joined, err
+		}
 	}
 	before, changed := h.DeepCopy(), false
 	switch {

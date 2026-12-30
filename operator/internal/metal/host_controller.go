@@ -34,6 +34,8 @@ type hostReconciler struct {
 	namespace string
 	now       func() time.Time
 	dial      func(address, user, password string, insecure bool) (controller, error)
+	// claimsRest leaves the claims of hosts alone (Options.HostedClustersOff).
+	claimsRest bool
 }
 
 func (r *hostReconciler) setup(mgr ctrl.Manager) error {
@@ -68,6 +70,7 @@ func (r *hostReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 	if err != nil {
 		return ctrl.Result{}, err
 	}
+	hoststate.StopUnheardK4all(h, r.now())
 	if err := r.baseboard(ctx, h); err != nil {
 		return ctrl.Result{}, err
 	}
@@ -122,7 +125,7 @@ func (r *hostReconciler) finalizer(ctx context.Context, h *v1alpha1.Host, change
 // (a namespace that was deleted by force).
 func (r *hostReconciler) followClaim(ctx context.Context, h *v1alpha1.Host) (released bool, err error) {
 	claim := h.Status.ClaimedBy
-	if claim == nil {
+	if claim == nil || r.claimsRest {
 		return false, nil
 	}
 	machine := &infrav1.CloisterMachine{}

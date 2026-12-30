@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 )
@@ -90,5 +91,55 @@ func TestSignRefuses(t *testing.T) {
 	}
 	if _, err := ISOURL(key, "", "a", now); err == nil {
 		t.Error("an empty address must be refused")
+	}
+}
+
+func TestFolder(t *testing.T) {
+	folder, err := FolderURL(key, "http://192.0.2.1:30080", "rack-a", now.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := url.Parse(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts := strings.Split(u.Path, "/")
+	if len(parts) != 5 || parts[1] != "pxe" || parts[2] != "rack-a" || parts[4] != "" || u.RawQuery != "" {
+		t.Fatalf("unexpected folder %s", folder)
+	}
+	// Many DHCP servers and firmwares keep 128 characters for the name of the boot file.
+	if len(folder+"ipxe-shim.efi") > 100 {
+		t.Errorf("the address has %d characters", len(folder+"ipxe-shim.efi"))
+	}
+	pass := parts[3]
+	link, _ := Sign(key, "http://x", folderPath("rack-a"), now.Add(time.Minute))
+	whole, _ := url.Parse(link)
+	for name, c := range map[string]struct {
+		key         []byte
+		media, pass string
+		now         time.Time
+		want        error
+	}{
+		"good":                 {key, "rack-a", pass, now, nil},
+		"too late":             {key, "rack-a", pass, now.Add(time.Minute), ErrExpired},
+		"another media":        {key, "rack-b", pass, now, ErrInvalid},
+		"a later end":          {key, "rack-a", strings.Replace(pass, "1800000060", "1900000000", 1), now, ErrInvalid},
+		"no signature":         {key, "rack-a", "1800000060-", now, ErrInvalid},
+		"a piece of it":        {key, "rack-a", pass[:len(pass)-1], now, ErrInvalid},
+		"another form":         {key, "rack-a", "+" + pass, now, ErrInvalid},
+		"a signature of links": {key, "rack-a", "1800000060-" + whole.Query().Get("signature"), now, ErrInvalid},
+		"another key":          {bytes.Repeat([]byte{8}, 32), "rack-a", pass, now, ErrInvalid},
+		"no key":               {nil, "rack-a", pass, now, ErrInvalid},
+	} {
+		if err := VerifyFolder(c.key, c.media, c.pass, c.now); !errors.Is(err, c.want) {
+			t.Errorf("%s: got %v, want %v", name, err, c.want)
+		}
+	}
+	// The pass opens the folder, and no signed link.
+	if err := Verify(key, "/pxe/rack-a/boot.ipxe", url.Values{"expires": {"1800000060"}, "signature": {strings.TrimPrefix(pass, "1800000060-")}}, now); !errors.Is(err, ErrInvalid) {
+		t.Errorf("the pass as a link: %v", err)
+	}
+	if _, err := FolderURL(key, "http://192.0.2.1:30080", "../rack", now); err == nil {
+		t.Error("a name with a path was signed")
 	}
 }

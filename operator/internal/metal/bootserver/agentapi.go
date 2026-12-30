@@ -25,6 +25,9 @@ func (s *server) report(ctx context.Context, h *v1alpha1.Host, record hostrecord
 		// Nothing this machine says is written down: it may be anybody who knows the serial numbers of a node.
 		return instruct(h, record, nil), nil
 	}
+	if h.Status.K4all != nil {
+		return s.reportK4all(ctx, h, record, q)
+	}
 	waiting, err := hostrecord.LoadInstall(ctx, s.Client, h)
 	if err != nil {
 		return none, err
@@ -110,6 +113,9 @@ func instruct(h *v1alpha1.Host, record hostrecord.Record, waiting *hostrecord.In
 		}
 		return protocol.Instruction{Action: protocol.ActionWipe, Message: h.Status.Message, Task: record.Task, Disk: record.Disk}
 	}
+	if hoststate.K4allOnDisk(h) && record.Disk != nil {
+		return startFromDisk(record)
+	}
 	switch hoststate.InstallReason(h) {
 	case hoststate.ReasonClaimed:
 		if installable(h, waiting) {
@@ -122,11 +128,15 @@ func instruct(h *v1alpha1.Host, record hostrecord.Record, waiting *hostrecord.In
 		}
 	case hoststate.ReasonWritten:
 		if record.Disk != nil {
-			return protocol.Instruction{Action: protocol.ActionBootDisk, Task: record.Task, Disk: record.Disk,
-				Message: "This machine is installed. Starting the node from its disk: remove the boot media, or put the disk first in the boot order."}
+			return startFromDisk(record)
 		}
 	}
 	return wait
+}
+
+func startFromDisk(record hostrecord.Record) protocol.Instruction {
+	return protocol.Instruction{Action: protocol.ActionBootDisk, Task: record.Task, Disk: record.Disk,
+		Message: "This machine is installed. Starting the node from its disk: remove the boot media, or put the disk first in the boot order."}
 }
 
 // installable is the one rule for giving out bootstrap data and erasing a disk: the host is approved for the

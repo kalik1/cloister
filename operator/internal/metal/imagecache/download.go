@@ -15,7 +15,7 @@ import (
 // brings something.
 func (c *Cache) download(ctx context.Context, r Release, path string, progress func(int32)) error {
 	for {
-		got, err := c.fetch(ctx, r.URL, path, progress)
+		got, err := Fetch(ctx, c.Client, r.URL, path, 0, progress)
 		if err == nil {
 			return nil
 		}
@@ -28,7 +28,12 @@ func (c *Cache) download(ctx context.Context, r Release, path string, progress f
 	}
 }
 
-func (c *Cache) fetch(ctx context.Context, url, path string, progress func(int32)) (int64, error) {
+// ErrTooLarge is a download with more bytes than it should have.
+var ErrTooLarge = errors.New("larger than it should be")
+
+// Fetch adds to the file at path what it lacks of url, and returns how much came. It checks nothing but the size: a
+// file larger than most (0: any size) is ErrTooLarge.
+func Fetch(ctx context.Context, client *http.Client, url, path string, most int64, progress func(int32)) (int64, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0o644)
@@ -47,7 +52,7 @@ func (c *Cache) fetch(ctx context.Context, url, path string, progress func(int32
 	if have > 0 {
 		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", have))
 	}
-	resp, err := c.Client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return 0, err
 	}
@@ -79,6 +84,9 @@ func (c *Cache) fetch(ctx context.Context, url, path string, progress func(int32
 		n, err := resp.Body.Read(buf)
 		if n > 0 {
 			stall.Reset(stallTimeout)
+			if most > 0 && have+got+int64(n) > most {
+				return 0, fmt.Errorf("%s has more than %d bytes: %w", url, most, ErrTooLarge)
+			}
 			if _, err := f.Write(buf[:n]); err != nil {
 				return got, err
 			}

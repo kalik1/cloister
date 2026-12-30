@@ -146,11 +146,13 @@ spec:
       ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}, {protocol: UDP, port: 5353}, {protocol: TCP, port: 5353}]
     # This cluster's API server.
     - ports: [{protocol: TCP, port: 443}, {protocol: TCP, port: 6443}]
+    {{- if include "cloister.hostedClusters" . }}
     # The hosted API servers, on the port each cluster has. Nothing else of their namespaces.
     - to:
         - namespaceSelector:
             matchExpressions: [{key: cloister.magesgate.com/cluster, operator: Exists}]
           podSelector:
             matchExpressions: [{key: kamaji.clastix.io/name, operator: Exists}]
+    {{- end }}
 {{- end }}
 {{- end }}

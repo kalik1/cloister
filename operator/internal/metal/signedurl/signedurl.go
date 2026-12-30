@@ -62,6 +62,44 @@ func IPXEURL(key []byte, baseURL, media string, expires time.Time) (string, erro
 	return Sign(key, baseURL, IPXEPath(media), expires)
 }
 
+// folderPath is the folder of a BootMedia's network start, without the pass. No file has this path.
+func folderPath(media string) string { return "/pxe/" + media + "/" }
+
+// passLength cuts the signature in a folder's address to 128 bits: the address has to fit into a DHCP answer.
+const passLength = 22
+
+func pass(key []byte, media string, end int64) string {
+	return strconv.FormatInt(end, 10) + "-" + signature(key, folderPath(media), end)[:passLength]
+}
+
+// FolderURL signs the folder with the files of a BootMedia's network start. The signature is a part of the path, as
+// firmware and loaders look for the next file beside the last one, and forget what stood behind a "?".
+func FolderURL(key []byte, baseURL, media string, expires time.Time) (string, error) {
+	if !mediaName.MatchString(media) {
+		return "", fmt.Errorf("%q is not the name of a BootMedia", media)
+	}
+	// Sign checks the key and the address.
+	u, err := Sign(key, baseURL, folderPath(media)+pass(key, media, expires.Unix())+"/", expires)
+	if err != nil {
+		return "", err
+	}
+	folder, _, _ := strings.Cut(u, "?")
+	return folder, nil
+}
+
+// VerifyFolder checks the part of a folder's address that FolderURL put there.
+func VerifyFolder(key []byte, media, given string, now time.Time) error {
+	digits, _, _ := strings.Cut(given, "-")
+	end, err := strconv.ParseInt(digits, 10, 64)
+	if err != nil || len(key) < minKeyLength || !hmac.Equal([]byte(pass(key, media, end)), []byte(given)) {
+		return ErrInvalid
+	}
+	if now.Unix() >= end {
+		return ErrExpired
+	}
+	return nil
+}
+
 // StartPath is where the boot server serves the ISO for one start of one host.
 func StartPath(media, host, nonce string) string {
 	return "/start/" + media + "/" + host + "/" + nonce + ".iso"

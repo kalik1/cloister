@@ -39,9 +39,25 @@ export interface JoinTokenAnswer {
 
 export const newJoinToken = (cluster: string, ttlSeconds: number): Promise<JoinTokenAnswer> => kpost(`${of(cluster)}/jointoken`, { ttlSeconds });
 
+/** What a person sets in the DHCP server of the network. Cloister runs none. The gateway makes all of it. */
+export interface NetworkStart {
+  /** The boot server's folder for this media. */
+  folder: string;
+  rules: { client: string; match: string; bootFile: string; also: string }[];
+  /** Brings the files to the TFTP server. */
+  fetchFiles: string;
+  /** Whole configurations of dnsmasq: with TFTP, and for UEFI HTTP Boot. */
+  dnsmasqTFTP: string;
+  dnsmasqHTTP: string;
+}
+
 export interface MediaDownload {
   isoURL: string;
-  ipxeURL: string;
+  /** Left out when the boot server has no plain HTTP port. */
+  ipxeURL?: string;
+  ipxeExpiresAt?: string;
+  /** Left out with ipxeURL, and by an older gateway. */
+  network?: NetworkStart;
   expiresAt: string;
 }
 

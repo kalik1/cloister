@@ -10,20 +10,22 @@ case "$(uname -m)" in
   *) echo "Cloister has no agent for $(uname -m)." >&2; exit 1 ;;
 esac
 
-get() { curl --fail --silent --show-error --location --proto '=https' --cacert "@CA@" --connect-timeout 15 --retry 5 --retry-all-errors --output "$2" "$1"; }
+url='@URL@' ca='@CA@' agent='@AGENT@'
+
+get() { curl --fail --silent --show-error --location --proto '=https' --cacert "$ca" --connect-timeout 15 --retry 5 --retry-all-errors --output "$2" "$1"; }
 
 new="$(mktemp -p /run cloister-agent.XXXXXX)"
 trap 'rm -f "$new" "$new.sha256"' EXIT
-get "@URL@$arch.sha256" "$new.sha256"
+get "$url$arch.sha256" "$new.sha256"
 want="$(cut -d ' ' -f 1 "$new.sha256")"
-if [ -x "@AGENT@" ] && [ "$(sha256sum "@AGENT@" | cut -d ' ' -f 1)" = "$want" ]; then
+if [ -x "$agent" ] && [ "$(sha256sum "$agent" | cut -d ' ' -f 1)" = "$want" ]; then
   exit 0
 fi
 echo "Fetching the Cloister agent from the boot server."
-get "@URL@$arch" "$new"
+get "$url$arch" "$new"
 if [ "$(sha256sum "$new" | cut -d ' ' -f 1)" != "$want" ]; then
   echo "The agent arrived damaged. Trying again." >&2
   exit 1
 fi
-install -m 0755 "$new" "@AGENT@"
-restorecon "@AGENT@" 2>/dev/null || true
+install -m 0755 "$new" "$agent"
+restorecon "$agent" 2>/dev/null || true

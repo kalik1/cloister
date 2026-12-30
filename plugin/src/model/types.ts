@@ -525,6 +525,8 @@ export interface BootMediaStatus {
   osVersion?: string;
   size?: number;
   pxeURL?: string;
+  /** The last thing a machine asked the boot server for on its way to a network start. */
+  networkStart?: { file: string; at: string };
   expiresAt?: string;
   hosts?: number;
   downloadProgress?: number;

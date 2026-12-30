@@ -29,3 +29,9 @@ func Uncached() []client.Object {
 	}
 	return out
 }
+
+// UncachedAlone are the kinds read without a cache when hosted clusters are off. The one Service that is read then is
+// the boot server's, so no right to list Services is needed.
+func UncachedAlone() []client.Object {
+	return []client.Object{&corev1.Secret{}, &corev1.Service{}}
+}

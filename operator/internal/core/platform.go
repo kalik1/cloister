@@ -93,7 +93,8 @@ func engineMissing(engine []v1.AddonStatus) []string {
 }
 
 // detectPlatform looks at what this cluster offers. Settings of the CloisterConfig win over what is found.
-func detectPlatform(ctx context.Context, c client.Client, spec v1.CloisterConfigSpec) (v1.PlatformStatus, error) {
+// current is the address of a node that is in use.
+func detectPlatform(ctx context.Context, c client.Client, spec v1.CloisterConfigSpec, current string) (v1.PlatformStatus, error) {
 	p := v1.PlatformStatus{KubeVirt: serves(c, schema.GroupVersionKind{Group: "kubevirt.io", Version: "v1", Kind: "VirtualMachine"}),
 		Traefik: serves(c, gvkIngressRouteTCP)}
 
@@ -103,7 +104,7 @@ func detectPlatform(ctx context.Context, c client.Client, spec v1.CloisterConfig
 	}
 	p.NodeAddress = spec.NodeAddress
 	if p.NodeAddress == "" {
-		p.NodeAddress = nodeAddress(nodes.Items)
+		p.NodeAddress = nodeAddress(nodes.Items, current)
 	}
 	p.UserNamespaces = userNamespaces(nodes.Items)
 
@@ -148,8 +149,14 @@ func listIfServed(ctx context.Context, c client.Client, gvk schema.GroupVersionK
 	return l.Items, nil
 }
 
-// nodeAddress picks the address hosted API servers are reached at: a control-plane node's, else any node's.
-func nodeAddress(nodes []corev1.Node) string {
+// nodeAddress picks the address hosted API servers and the boot server are reached at: a control-plane node's, else any
+// node's. current, the one in use, stays while a node has it: boot media and certificates hold it.
+func nodeAddress(nodes []corev1.Node, current string) string {
+	if current != "" && slices.ContainsFunc(nodes, func(n corev1.Node) bool {
+		return slices.Contains(n.Status.Addresses, corev1.NodeAddress{Type: corev1.NodeInternalIP, Address: current})
+	}) {
+		return current
+	}
 	nodes = slices.Clone(nodes)
 	slices.SortStableFunc(nodes, func(a, b corev1.Node) int {
 		_, ca := a.Labels["node-role.kubernetes.io/control-plane"]

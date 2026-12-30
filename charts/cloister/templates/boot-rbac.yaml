@@ -12,6 +12,10 @@ rules:
   - apiGroups: [cloister.magesgate.com]
     resources: [hosts, bootmedia, cloisterconfigs]
     verbs: [get, list, watch]
+  # Machines for the k4all cluster that Cloister runs on. Cloister follows these approvals and can make none.
+  - apiGroups: [k4all.cloister.magesgate.com]
+    resources: [nodeapprovals]
+    verbs: [get, list, watch]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -34,7 +38,11 @@ rules:
   - apiGroups: [cloister.magesgate.com]
     resources: [hosts/status, bootmedia/status]
     verbs: [patch, update]
-  # The passwords of baseboard controllers (a person chooses the name) and the key that signs download links.
+  - apiGroups: [k4all.cloister.magesgate.com]
+    resources: [nodeapprovals/status]
+    verbs: [update]
+  # The passwords of baseboard controllers and the kickstarts of k4all's operator (a person or the operator chooses the
+  # name), and the key that signs download links.
   - apiGroups: ['']
     resources: [secrets]
     verbs: [get, create]
@@ -57,7 +65,7 @@ metadata:
   labels: {{- include "cloister.labels" $c | nindent 4 }}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: cloister-metal}
 subjects: [{kind: ServiceAccount, name: cloister-controller, namespace: {{ .Release.Namespace }}}]
-{{- if .Values.boot.enabled }}
+{{- if include "cloister.boot" . }}
 {{- $b := dict "root" . "component" "boot" }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -98,6 +106,12 @@ rules:
     verbs: [get, list, create, patch]
   - apiGroups: [cloister.magesgate.com]
     resources: [hosts/status]
+    verbs: [update]
+  - apiGroups: [k4all.cloister.magesgate.com]
+    resources: [nodeapprovals]
+    verbs: [get, list]
+  - apiGroups: [k4all.cloister.magesgate.com]
+    resources: [nodeapprovals/status]
     verbs: [update]
   - apiGroups: ['']
     resources: [secrets]
