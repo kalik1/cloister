@@ -14,14 +14,16 @@ import (
 //
 // It has a claim of its own (status.k4all) and shares nothing with the claims of pools: no approval of a Host counts
 // for it, and Cloister never erases such a machine afterwards. The machine leaves this way when its approval ends
-// before anything was given to it, when it starts from a boot media again before it was installed, or when somebody
-// deletes the Host.
+// before anything was given to it, when it starts from a boot media again after an installation that failed, or when
+// somebody deletes the Host.
 
 const (
 	// FirstWordWithin is how long the installer may take from its start to its first word: it fetches 1 GB first.
 	FirstWordWithin = 10 * time.Minute
 	// NextWordWithin is how long it may be silent after that. The kickstart reports every 30 seconds.
-	NextWordWithin = 5 * time.Minute
+	NextWordWithin = 20 * time.Minute
+	// UnheardWithin is how long an installation may go on while no boot server listens.
+	UnheardWithin = 6 * time.Hour
 )
 
 // K4allStep is how far the machine is, empty when it is not on this way.
@@ -36,6 +38,18 @@ func K4allStep(h *v1alpha1.Host) v1alpha1.K4allStep {
 func K4allOnDisk(h *v1alpha1.Host) bool {
 	s := K4allStep(h)
 	return s == v1alpha1.K4allInstalled || s == v1alpha1.K4allJoined
+}
+
+// K4allUnderWay tells whether the machine has its join data and may be writing its disk now.
+func K4allUnderWay(h *v1alpha1.Host) bool {
+	s := K4allStep(h)
+	return s == v1alpha1.K4allFetched || s == v1alpha1.K4allStarting || s == v1alpha1.K4allInstalling
+}
+
+// K4allKeeps tells whether the machine is a node of the k4all cluster or becomes one.
+func K4allKeeps(h *v1alpha1.Host) bool {
+	s := K4allStep(h)
+	return s != "" && s != v1alpha1.K4allFailed
 }
 
 // NodeOnDisk tells whether the machine was installed, for whichever cluster, and must start from its disk.
@@ -79,8 +93,10 @@ var next = map[v1alpha1.K4allStep][]v1alpha1.K4allStep{
 	v1alpha1.K4allAccepted:   {v1alpha1.K4allFetched, v1alpha1.K4allFailed},
 	v1alpha1.K4allFetched:    {v1alpha1.K4allStarting, v1alpha1.K4allFailed},
 	v1alpha1.K4allStarting:   {v1alpha1.K4allInstalling, v1alpha1.K4allFailed},
-	v1alpha1.K4allInstalling: {v1alpha1.K4allInstalled, v1alpha1.K4allFailed},
+	v1alpha1.K4allInstalling: {v1alpha1.K4allInstalled, v1alpha1.K4allFailed, v1alpha1.K4allJoined},
 	v1alpha1.K4allInstalled:  {v1alpha1.K4allJoined},
+	// The installer's last words can get lost. A node that is Ready proves more than they do.
+	v1alpha1.K4allFailed: {v1alpha1.K4allJoined},
 }
 
 // K4allGo takes the next step. It tells whether that step may follow the present one; if not, nothing changes.
@@ -103,6 +119,16 @@ func K4allGo(h *v1alpha1.Host, step v1alpha1.K4allStep, message string, now time
 	return false
 }
 
+// K4allJoin records that the machine runs a Ready node of the k4all cluster. Only the word of k4all's operator in the
+// approval (NodeReady) counts for it. It tells whether the host changed.
+func K4allJoin(h *v1alpha1.Host, node string, now time.Time) bool {
+	if !K4allGo(h, v1alpha1.K4allJoined, "It runs the node "+node+" of the cluster that Cloister runs on.", now) {
+		return false
+	}
+	h.Status.K4all.NodeName, h.Status.Progress = node, 100
+	return true
+}
+
 // K4allSay changes what people read about the present step.
 func K4allSay(h *v1alpha1.Host, message string) {
 	if h.Status.K4all != nil {
@@ -110,8 +136,10 @@ func K4allSay(h *v1alpha1.Host, message string) {
 	}
 }
 
-// StopSilentK4all fails an installation that has not said a word for too long. It tells whether the host changed.
-func StopSilentK4all(h *v1alpha1.Host, now time.Time) bool {
+// StopSilentK4all fails an installation that has not said a word for too long. Only the boot server can tell, because
+// only it hears the machines: listening is since when it does, and no silence began before. It tells whether the host
+// changed.
+func StopSilentK4all(h *v1alpha1.Host, listening, now time.Time) bool {
 	c := h.Status.K4all
 	if c == nil {
 		return false
@@ -127,10 +155,29 @@ func StopSilentK4all(h *v1alpha1.Host, now time.Time) bool {
 	default:
 		return false
 	}
+	if listening.After(last) {
+		last = listening
+	}
 	if now.Sub(last) <= limit {
 		return false
 	}
 	return K4allGo(h, v1alpha1.K4allFailed, fmt.Sprintf("%s within %d minutes. Look at the machine's screen.", what, int(limit.Minutes())), now)
+}
+
+// StopUnheardK4all fails an installation that no boot server has listened to for hours: nobody else would ever end it.
+// It tells whether the host changed.
+func StopUnheardK4all(h *v1alpha1.Host, now time.Time) bool {
+	if !K4allUnderWay(h) {
+		return false
+	}
+	last := h.Status.K4all.Since.Time
+	if h.Status.LastSeen != nil && h.Status.LastSeen.After(last) {
+		last = h.Status.LastSeen.Time
+	}
+	if now.Sub(last) <= UnheardWithin {
+		return false
+	}
+	return K4allGo(h, v1alpha1.K4allFailed, fmt.Sprintf("Nothing was heard of the installation for %d hours. Is the boot server running? Look at the machine's screen.", int(UnheardWithin.Hours())), now)
 }
 
 func deriveK4all(h *v1alpha1.Host, now time.Time) (v1alpha1.HostPhase, string) {

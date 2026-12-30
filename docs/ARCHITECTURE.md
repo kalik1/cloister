@@ -174,7 +174,8 @@ resourceNames. None of them can read Secrets of the control-plane namespace.
    minutes in a hosted cluster; a cluster that hangs or goes over a limit is left alone for 20 seconds, then twice as
    long each time, up to five minutes. The cluster's condition `AddonsReady` says `TooLarge` and what to remove.
 9. People: two more policies (`cloister-hostedcluster-spec`, `cloister-object-lifetime`) keep "patch" on a
-   HostedCluster or NodePool from being worth more: see docs/access.md.
+   HostedCluster or NodePool from being worth more: see docs/access.md. Another one (`cloister-k4all-host`) keeps the hosts of nodes of
+   this cluster from Cloister's administrators: see docs/bare-metal.md.
 
 ## k4all
 

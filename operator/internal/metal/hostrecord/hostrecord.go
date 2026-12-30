@@ -33,8 +33,11 @@ type Record struct {
 	// Start is a start from the media that Cloister asked the baseboard controller for and that has not enrolled
 	// yet.
 	Start *Start `json:"start,omitempty"`
-	// Media is the BootMedia of the running live system.
-	Media string `json:"media,omitempty"`
+	// Media is the BootMedia of the running live system, MediaUID the very object, and StartedFrom how the machine came
+	// to it.
+	Media       string                   `json:"media,omitempty"`
+	MediaUID    types.UID                `json:"mediaUID,omitempty"`
+	StartedFrom v1alpha1.HostStartedFrom `json:"startedFrom,omitempty"`
 	// Installer is the installer of k4all that the machine was given last.
 	Installer *Installer `json:"installer,omitempty"`
 }

@@ -28,5 +28,9 @@ No role of Cloister can write it, and neither can Cloister's controller or boot 
   it for two writers at the same moment.
 - The kickstart is made by k4all and given out once. Cloister fills in where the installer reports, and reads nothing else
   of it.
-- Cloister never erases a machine that became such a node. To install it again, somebody deletes its Host and starts it
-  from a boot media.
+- Cloister never erases a machine that became such a node, and does not switch it off. To install it again, its Host is
+  deleted and the machine starts from a boot media.
+- The Host of such a machine is in the group that `cloister-admin` has every verb on, so an admission policy keeps it from
+  him: whoever may delete a `NodeApproval` may delete that Host. k4all's operator does it when the Node is gone.
+- The approval trusts what the machine runs. Cloister refuses a media that was changed or that lets people in, and a start
+  over the network, unless the approval says that it is wanted. It cannot see what somebody did to a stick.

@@ -91,6 +91,7 @@ func Run(ctx context.Context, o Options) error {
 	go s.keepFresh(ctx)
 	go s.keepImages(ctx)
 	go s.keepInstallers(ctx)
+	go s.keepListening(ctx)
 	s.Log.Info("serving", "https", s.HTTPSAddr, "http", s.HTTPAddr)
 
 	<-ctx.Done()

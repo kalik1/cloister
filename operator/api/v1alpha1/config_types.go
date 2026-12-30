@@ -12,7 +12,10 @@ type CloisterConfigSpec struct {
 	// addresses are found without it; add what Cloister cannot see (a second network, storage).
 	// +optional
 	ManagementCIDRs []string `json:"managementCIDRs,omitempty"`
-	// NodeAddress is the address hosted API servers are reached at with NodePort. Empty: a control-plane node's.
+	// NodeAddress is the address hosted API servers are reached at with NodePort, an IP address or a name. Empty: a
+	// control-plane node's.
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^([A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?|[0-9A-Fa-f:.]+)?$`
 	// +optional
 	NodeAddress string `json:"nodeAddress,omitempty"`
 	// IngressDomain for Passthrough endpoints. Empty on k4all: k4all's ingress domain.
@@ -39,8 +42,10 @@ type MetalConfig struct {
 	// Enabled runs the boot server. It keeps Fedora CoreOS images (about 1 GB each) on its volume.
 	// +optional
 	Enabled bool `json:"enabled,omitempty"`
-	// ExternalURL machines reach the boot server at, as https://192.0.2.1:30443. Empty: the node address
-	// and the Service's node port.
+	// ExternalURL machines reach the boot server at, as https://192.0.2.1:30443: a name or an IP address, and a port.
+	// Empty: the node address and the Service's node port. It stands in scripts that run as root on the machines.
+	// +kubebuilder:validation:MaxLength=270
+	// +kubebuilder:validation:Pattern=`^(https://([A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?|\[[0-9A-Fa-f:.]+\])(:[0-9]{1,5})?/?)?$`
 	// +optional
 	ExternalURL string `json:"externalURL,omitempty"`
 	// MediaLifetimeHours of a BootMedia without expiresAt.

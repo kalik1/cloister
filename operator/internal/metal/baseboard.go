@@ -71,6 +71,14 @@ func dialRedfish(address, user, password string, insecure bool) (controller, err
 func (r *hostReconciler) baseboard(ctx context.Context, h *v1alpha1.Host) error {
 	asked := h.Annotations[AnnotationPower]
 	stamp := r.now().UTC().Format(time.RFC3339)
+	if asked != "" && asked != powerOn && hoststate.K4allKeeps(h) {
+		// Cloister's administrators look after hosted clusters. A node of this cluster is not theirs to stop or erase.
+		if err := r.annotate(ctx, h, map[string]string{AnnotationPower: ""}); err != nil {
+			return err
+		}
+		setBMC(h, reasonRequestFailed, fmt.Errorf("%s: this machine is a node of the cluster that Cloister runs on, or becomes one, so Cloister does not switch it off; use the pages of its baseboard controller", asked))
+		return nil
+	}
 	if asked != "" {
 		// The request goes away first: one that fails half way must not reset a machine again and again.
 		change := map[string]string{AnnotationPower: ""}

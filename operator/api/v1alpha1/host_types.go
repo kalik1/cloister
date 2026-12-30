@@ -110,6 +110,10 @@ type HostStatus struct {
 	// Start names the machine's present start from a boot media. Every start has another one.
 	// +optional
 	Start string `json:"start,omitempty"`
+	// StartedFrom is how that start came about, as the machine's token proves it: Media (an ISO that somebody
+	// downloaded), Network, or Baseboard (an ISO that Cloister gave to the baseboard controller).
+	// +optional
+	StartedFrom HostStartedFrom `json:"startedFrom,omitempty"`
 	// +optional
 	Inventory *HostInventory `json:"inventory,omitempty"`
 	// +optional
@@ -119,6 +123,20 @@ type HostStatus struct {
 	// +optional
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
 }
+
+// HostStartedFrom is how a machine came to its live system.
+// +kubebuilder:validation:Enum=Media;Network;Baseboard
+type HostStartedFrom string
+
+const (
+	// StartedFromMedia: from an ISO that somebody downloaded over HTTPS and wrote.
+	StartedFromMedia HostStartedFrom = "Media"
+	// StartedFromNetwork: its first files came over plain HTTP, and anybody on the way could change them.
+	StartedFromNetwork HostStartedFrom = "Network"
+	// StartedFromBaseboard: its baseboard controller fetched the ISO. Such a controller does not know Cloister's CA, so
+	// Cloister cannot tell whether the ISO arrived as it was sent.
+	StartedFromBaseboard HostStartedFrom = "Baseboard"
+)
 
 // HostClaim points to the machine that uses a host.
 type HostClaim struct {
@@ -158,6 +176,9 @@ type K4allClaim struct {
 	Message string `json:"message,omitempty"`
 	// Since is when the step began.
 	Since metav1.Time `json:"since"`
+	// NodeName is the Node of this cluster that the machine runs, once it joined.
+	// +optional
+	NodeName string `json:"nodeName,omitempty"`
 }
 
 // HostInventory is the hardware.

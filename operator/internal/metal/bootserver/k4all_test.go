@@ -389,6 +389,7 @@ func (l *k4allLab) changeMedia(change func(*v1alpha1.BootMedia)) {
 		l.t.Fatal(err)
 	}
 	change(m)
+	m.Generation++ // as the API server does
 	if err := l.client.Update(l.t.Context(), m); err != nil {
 		l.t.Fatal(err)
 	}
@@ -577,19 +578,21 @@ func TestInstallationStops(t *testing.T) {
 			}
 		}, "no such image"},
 		"silence": {func(l *k4allLab, _ string) {
-			h := l.lab.host(l.host)
-			if hoststate.StopSilentK4all(h, l.clock.Add(hoststate.NextWordWithin)) || !hoststate.StopSilentK4all(h, l.clock.Add(hoststate.NextWordWithin+time.Second)) {
-				l.t.Error("the limit of the silence is wrong")
+			for _, after := range []time.Duration{hoststate.NextWordWithin, time.Second} {
+				if l.lab.host(l.host).Status.Phase != v1alpha1.HostInstalling {
+					l.t.Error("the installation ended too early")
+				}
+				l.clock = l.clock.Add(after)
+				if err := l.s.stopSilent(l.t.Context(), time.Time{}); err != nil {
+					l.t.Fatal(err)
+				}
 			}
-			if err := l.client.Status().Update(l.t.Context(), h); err != nil {
+		}, "stopped talking"},
+		"its host is deleted": {func(l *k4allLab, _ string) {
+			if err := l.client.Delete(l.t.Context(), l.lab.host(l.host)); err != nil {
 				l.t.Fatal(err)
 			}
-			l.clock = l.clock.Add(6 * time.Minute)
-		}, "stopped talking"},
-		"a new start from the media": {func(l *k4allLab, _ string) {
-			l.clock = l.clock.Add(4 * time.Minute)
-			l.enrol(l.token("rack"), k4allMachine())
-		}, "started from a boot media again"},
+		}, "its host was deleted"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			l := newK4allLab(t, nil)

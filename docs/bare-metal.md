@@ -46,7 +46,8 @@ Before you go back, delete the hosted clusters: nothing looks after them then.
 
 Machines find the boot server at the node's address: port 30443 (HTTPS) for every machine, and also 30080 (HTTP) for one
 that starts from the network.
-Behind another name or address, set `spec.metal.externalURL`. `status.bootURL` shows the address in use.
+Behind another name or address, set `spec.metal.externalURL`: `https://`, a host name or an IP address, and a port if it is
+not 443. `status.bootURL` shows the address in use.
 
 Open these ways in your firewall:
 
@@ -166,6 +167,9 @@ virtual drive as an extra licence.
 the drive. The ISO is made for this one start of this one machine. No other machine can use it, and this one only
 once. When the node is installed, Cloister takes the ISO out of the drive again.
 
+A machine that is a [node of the k4all cluster](#a-node-of-the-k4all-cluster-itself), or becomes one, only takes `on`:
+Cloister does not switch it off, reset it or start it from an ISO.
+
 ## 3. Approve it
 
 The machine appears under **Hosts** as `Discovered`, about a minute after its start. Its screen shows the same name.
@@ -235,7 +239,7 @@ kubectl -n cloister-system get host host-3b877dbab6 -o jsonpath='{.status.messag
 | Phase of the approval | It means |
 |---|---|
 | `Refused` | The machine got nothing, and the message says why. Cloister looks again until the approval ends |
-| `Accepted` | The machine is kept for this node. The boot server fetches the installer when it does not have it |
+| `Accepted` | The machine is kept for this node. The boot server fetches the installer when it does not have it. It has to begin before `expiresAt` of the approval |
 | `Installing` | The machine has its data. The approval cannot be changed or taken back |
 | `Installed` | The disk is written. The machine restarts, and the node is awaited |
 | `Failed` | It is over, and the message says why. The machine needs a new approval |
@@ -244,25 +248,47 @@ kubectl -n cloister-system get host host-3b877dbab6 -o jsonpath='{.status.messag
 maintenance, or holds a node of one, it cannot become a node of this cluster. Once it is kept for this cluster, nobody can
 approve it for hosted clusters.
 
-**What is erased:** all of the disk that the approval names, by a name that lasts, its serial number and its size. The
+**What is erased:** all of the disk that the approval names, by a name that lasts, its serial number and its size. When
+another disk of the machine has the same serial number and size (two namespaces of one NVMe drive, some USB cases), only
+a name under `/dev/disk/by-path` counts: any other can lead to the wrong one of the two after the next start. The
 machine asks the boot server again before it starts the installer, and the installer asks once more before it writes. It
-stops, with its disk as it was, when the approval was taken back or ended, the boot media was revoked or deleted, the disk
-is not there or is another one, or the machine has less than 4 GiB of memory.
+stops, with its disk as it was, when the approval was taken back or ended, the boot media was revoked or deleted, the
+disk is not there or is another one, or the machine has less than 4 GiB of memory.
 
 **An approval is for one start of the machine.** After a restart from the media the machine waits again, and needs a new
 approval.
 
 **When the installation stops,** the host says `Failed`. The installer reports all the time: without its first word for 10
-minutes, or without another one for 5, it counts as stopped. The old content of the disk may be gone then. Start the
-machine from a boot media again and approve it again.
+minutes, or without another one for 20, it counts as stopped. The time that the boot server itself was away does not count.
+The old content of the disk may be gone then. Start the machine from a boot media again and approve it again. Until the
+installation counts as stopped, no start of that machine gets into the inventory.
+
+**The wrong disk or the wrong machine?** Take the approval back while it is `Accepted`. While it is `Installing` and the
+message of the host says that the machine *starts* the installer, the disk is still as it was: delete the **host**
+(`kubectl -n cloister-system delete host ...`). The installer asks one last time before it writes, the answer is no, and
+it stops.
 
 **Afterwards** Cloister leaves the machine alone. It never erases it, also not when the node or the approval is deleted. If
-the machine starts from the media by mistake, Cloister sends it on to its disk. To use the machine for something else,
-delete its host, then start it from a boot media.
+the machine starts from the media by mistake, Cloister sends it on to its disk.
+
+**At the end of its life** as a node, the host has to go before the machine can be used for something else. An hour after
+somebody deleted the Node from the cluster, k4all's operator deletes the host. For a machine that was installed and never
+became a node, an administrator of the cluster deletes it. The right for both is `delete` on
+`nodeapprovals.k4all.cloister.magesgate.com`: `cloister-admin` cannot delete the host of a node of this cluster, or change its
+`status.k4all`. After that, a start from a boot media makes the machine a new host that waits for approval.
 
 **Who can read the join data.** Only the live system of the approved machine gets them, once, over HTTPS with Cloister's CA.
-So a machine that started from a boot media with `sshAuthorizedKeys` is refused: the holders of those keys could sign in and
-read them. Take such a media for looking into a machine, and another one for nodes of this cluster.
+So it matters what that live system is. Start the machine from a media that you made, downloaded and wrote yourself: whoever
+had it in their hands can read the join data. Cloister refuses what it can see:
+
+- a media with `sshAuthorizedKeys`, or with other `kernelArguments` than `console=`. Take such a media for looking into a
+  machine, and another one for nodes of this cluster;
+- a media that was changed since it was made, or deleted and made again under the same name. Make a new one, and start the
+  machine from it;
+- a machine that started over the network, or through its baseboard controller. Its first files cross the network unchecked:
+  firmware and iPXE use plain HTTP, and a baseboard controller does not know Cloister's CA. `status.startedFrom` of the host
+  says `Media`, `Network` or `Baseboard`. In a network you trust, the request of k4all can say that such a start is wanted
+  (`allowNetworkStart` of the approval).
 
 Nobody has reported a real machine that was installed this way yet.
 
@@ -392,7 +418,7 @@ machine that ran a node:
 **Network starts are weaker.** Firmware and iPXE cannot check Cloister's certificate, so the first steps go over plain
 HTTP: somebody in the same network can change what the machine starts. Use it in a network you trust, such as one for
 management only. The token in a network start is good for one machine and 30 minutes. After the start, the agent uses
-HTTPS with Cloister's CA.
+HTTPS with Cloister's CA. For a node of the k4all cluster such a start is refused, unless the approval wants it.
 
 The boot server is the only part that strangers can reach. It cannot read other Secrets than its own, also not the
 passwords of your BMCs.

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"path"
@@ -58,7 +59,7 @@ func (s *server) approved(ctx context.Context, h *v1alpha1.Host, record hostreco
 	} else if err != nil {
 		return nil, err
 	}
-	if why := nodeapproval.Refusal(h, a, m, s.now()); why != "" {
+	if why := nodeapproval.Refusal(h, a, nodeapproval.Start{From: record.StartedFrom, MediaUID: record.MediaUID}, m, s.now()); why != "" {
 		return nil, no(why)
 	}
 	return a, nil
@@ -167,6 +168,9 @@ func (s *server) installer(ctx context.Context, h *v1alpha1.Host, record hostrec
 	}, nil
 }
 
+// handOverWithin is more than the few writes of installerData take.
+const handOverWithin = time.Minute
+
 // installerData gives the kickstart out, once. The write of fetchedAt is the gate: it carries the version of the
 // approval that all the checks were made on, so of two requests one wins, and an approval that was changed or taken
 // back in between gives nothing. From that write on the API server refuses every change of it.
@@ -180,6 +184,10 @@ func (s *server) installerData(ctx context.Context, h *v1alpha1.Host, record hos
 	if err != nil {
 		return none, refuse(http.StatusConflict, err.Error())
 	}
+	// From here on it goes to its end, also when the machine hangs up. What is left when the boot server itself stops, the
+	// controller ends (halfHandedOver).
+	ctx, done := context.WithTimeout(context.WithoutCancel(ctx), handOverWithin)
+	defer done()
 	now := metav1.NewTime(s.now())
 	a.Status.FetchedAt = &now
 	if err := s.Client.Status().Update(ctx, a); err != nil {
@@ -406,6 +414,74 @@ func (s *server) serveInstaller(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("ETag", `"`+about.SHA256+`"`)
 	http.ServeContent(w, r, "", time.Time{}, f)
+}
+
+// keepListening fails the installations that have gone silent. A silence counts from the moment this server listens: what
+// a machine said while no server was there, nobody heard.
+func (s *server) keepListening(ctx context.Context) {
+	since := s.now()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(30 * time.Second):
+		}
+		if err := s.stopSilent(ctx, since); err != nil && ctx.Err() == nil {
+			s.Log.Error("the installations that have gone silent", "error", err)
+		}
+	}
+}
+
+func (s *server) stopSilent(ctx context.Context, listening time.Time) error {
+	list := &v1alpha1.HostList{}
+	if err := s.Client.List(ctx, list, client.InNamespace(s.Namespace)); err != nil {
+		return err
+	}
+	var problems []error
+	for i := range list.Items {
+		h := &list.Items[i]
+		if !hoststate.StopSilentK4all(h.DeepCopy(), listening, s.now()) {
+			continue
+		}
+		// Once more on the newest version: the machine may have said something since.
+		err := s.changeStatus(ctx, h, func(h *v1alpha1.Host) { hoststate.StopSilentK4all(h, listening, s.now()) })
+		problems = append(problems, client.IgnoreNotFound(err))
+	}
+	return errors.Join(problems...)
+}
+
+// nodeReady is the name of the machine's node when k4all's operator said in the approval that it is Ready.
+func (s *server) nodeReady(ctx context.Context, h *v1alpha1.Host) (string, error) {
+	a := &k4allv1.NodeApproval{}
+	err := s.Client.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: h.Status.K4all.Approval}, a)
+	if err != nil || !hoststate.HeldFor(h, a.UID) {
+		return "", client.IgnoreNotFound(err)
+	}
+	if ready := meta.FindStatusCondition(a.Status.Conditions, k4allv1.ConditionNodeReady); ready != nil && ready.Status == metav1.ConditionTrue {
+		return ready.Message, nil
+	}
+	return "", nil
+}
+
+// startOfK4all decides about a machine of the k4all cluster that starts from a boot media and is not known to be
+// installed. joined tells that it is a node all the same.
+func (s *server) startOfK4all(ctx context.Context, h *v1alpha1.Host) (joined bool, err error) {
+	node, err := s.nodeReady(ctx, h)
+	if err != nil {
+		return false, err
+	}
+	if node != "" {
+		// The installer's last words got lost, and nobody may take this machine for a free one.
+		err := s.changeStatus(ctx, h, func(h *v1alpha1.Host) { hoststate.K4allJoin(h, node, s.now()) })
+		return hoststate.K4allOnDisk(h), err
+	}
+	if hoststate.K4allUnderWay(h) {
+		// Nobody talks for the machine while its installer starts, and its serial numbers are no secret: somebody else
+		// could take its place, and end the installation.
+		return false, refuse(http.StatusConflict, fmt.Sprintf("this machine is being installed as a node of the cluster that Cloister runs on; if somebody switched it off, it can enrol again at most %d minutes after its last word",
+			int(hoststate.NextWordWithin.Minutes())))
+	}
+	return false, nil
 }
 
 // keepInstallers fetches the installers that accepted approvals need.

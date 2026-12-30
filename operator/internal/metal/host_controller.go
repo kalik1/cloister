@@ -70,7 +70,7 @@ func (r *hostReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	hoststate.StopSilentK4all(h, r.now())
+	hoststate.StopUnheardK4all(h, r.now())
 	if err := r.baseboard(ctx, h); err != nil {
 		return ctrl.Result{}, err
 	}

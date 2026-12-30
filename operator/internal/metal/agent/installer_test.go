@@ -147,10 +147,14 @@ func TestStartInstaller(t *testing.T) {
 		t.Fatal(err)
 	}
 	added, _ := io.ReadAll(z)
-	for _, want := range []string{"k4all-ks.cfg\x00", secretKickstart, trustPath + "\x00", "PUBLIC CAS\n-----BEGIN CERTIFICATE"} {
+	for _, want := range []string{"k4all-ks.cfg\x00", secretKickstart, trustPath + "\x00", "-----BEGIN CERTIFICATE"} {
 		if !bytes.Contains(added, []byte(want)) {
 			t.Errorf("the initrd lacks %q", want)
 		}
+	}
+	// The programs of the installer come from the boot server and from nobody else.
+	if bytes.Contains(added, []byte("PUBLIC CAS")) {
+		t.Error("the installer's initrd trusts public CAs")
 	}
 	if said := log.String() + strings.Join(r.ran, "\n"); strings.Contains(said, "join-token") {
 		t.Error("the kickstart is in a log or a command line")

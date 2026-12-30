@@ -35,6 +35,13 @@ type proof struct {
 	start string
 }
 
+// startedFrom is what each token proves about the start of the machine that shows it.
+var startedFrom = map[enrol.Kind]v1alpha1.HostStartedFrom{
+	enrol.KindMedia:  v1alpha1.StartedFromMedia,
+	enrol.KindTicket: v1alpha1.StartedFromNetwork,
+	enrol.KindStart:  v1alpha1.StartedFromBaseboard,
+}
+
 // startOver answers a token of one start that does not count: used already, replaced by a newer start, too old, or
 // made for another machine. Like a used start over the network it is refused, not taken for less.
 var startOver = refuse(http.StatusForbidden, "this boot media was made for one start of one machine, and that start is over; ask Cloister to start the machine from the media again")
@@ -98,7 +105,7 @@ func (s *server) enrol(ctx context.Context, live *settings, q protocol.EnrolRequ
 		}
 		r.CredentialHash, r.DiskOnly = hash, installed
 		if !installed {
-			r.Media, r.Installer = p.media.Name, nil
+			r.Media, r.MediaUID, r.StartedFrom, r.Installer = p.media.Name, p.media.UID, startedFrom[token.Kind], nil
 		}
 	})
 	if err != nil {
@@ -116,6 +123,7 @@ func (s *server) enrol(ctx context.Context, live *settings, q protocol.EnrolRequ
 		h.Status.Inventory = &inventory
 		h.Status.BootMedia = p.media.Name
 		h.Status.Start = nodeapproval.StartName(hash)
+		h.Status.StartedFrom = startedFrom[token.Kind]
 		// An approval for the k4all cluster is for one start of the machine: a person looks at this one again.
 		hoststate.StartOver(h)
 		s.seen(h)
@@ -207,6 +215,11 @@ func (s *server) welcomeBack(ctx context.Context, p proof, h *v1alpha1.Host) (in
 	reason := hoststate.InstallReason(h)
 	if hoststate.NodeOnDisk(h) {
 		return true, nil
+	}
+	if h.Status.K4all != nil {
+		if joined, err := s.startOfK4all(ctx, h); joined || err != nil {
+			return joined, err
+		}
 	}
 	before, changed := h.DeepCopy(), false
 	switch {

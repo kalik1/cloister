@@ -144,7 +144,7 @@ func (r *approvalReconciler) follow(ctx context.Context, a *k4allv1.NodeApproval
 		return nil
 	case s.FetchedAt != nil:
 		if h != nil && hoststate.HeldFor(h, a.UID) {
-			return nil // the boot server writes the host in a moment
+			return r.halfHandedOver(ctx, a, h)
 		}
 		s.Phase, s.Message = k4allv1.ApprovalFailed, "The machine started from a boot media again, or its host was deleted, before k4all was installed."
 		return nil
@@ -187,6 +187,22 @@ func (r *approvalReconciler) follow(ctx context.Context, a *k4allv1.NodeApproval
 	return r.leave(ctx, a, h, kickstart)
 }
 
+// halfHandedOver ends an approval that the boot server used up and never finished: it writes the approval first, and the
+// host a moment later. When it stopped in between, nobody can tell whether the machine got something.
+func (r *approvalReconciler) halfHandedOver(ctx context.Context, a *k4allv1.NodeApproval, h *v1alpha1.Host) error {
+	if r.now().Sub(a.Status.FetchedAt.Time) <= hoststate.FirstWordWithin {
+		return nil
+	}
+	hoststate.K4allGo(h, v1alpha1.K4allFailed, "The boot server was interrupted while it handed over the join data. Nothing was erased.", r.now())
+	if err := r.write(ctx, h); err != nil {
+		return err
+	}
+	if err := hostrecord.DropKickstart(ctx, r.client, h, a.UID); err != nil {
+		return err
+	}
+	return r.show(ctx, a, h)
+}
+
 // refusal is why the machine cannot be a node now, and the kickstart when it can.
 func (r *approvalReconciler) refusal(ctx context.Context, a *k4allv1.NodeApproval, h *v1alpha1.Host) (string, []byte, error) {
 	m := &v1alpha1.BootMedia{}
@@ -195,7 +211,11 @@ func (r *approvalReconciler) refusal(ctx context.Context, a *k4allv1.NodeApprova
 	} else if err != nil {
 		return "", nil, err
 	}
-	if why := nodeapproval.Refusal(h, a, m, r.now()); why != "" {
+	record, err := hostrecord.Load(ctx, r.live, h)
+	if err != nil {
+		return "", nil, err
+	}
+	if why := nodeapproval.Refusal(h, a, nodeapproval.Start{From: record.StartedFrom, MediaUID: record.MediaUID}, m, r.now()); why != "" {
 		return why, nil, nil
 	}
 	if h.Status.Start == "" || h.Status.Start != a.Spec.Start {
@@ -271,7 +291,7 @@ func (r *approvalReconciler) write(ctx context.Context, h *v1alpha1.Host) error 
 func (r *approvalReconciler) show(ctx context.Context, a *k4allv1.NodeApproval, h *v1alpha1.Host) error {
 	s := &a.Status
 	if ready := meta.FindStatusCondition(s.Conditions, k4allv1.ConditionNodeReady); ready != nil && ready.Status == "True" &&
-		hoststate.K4allGo(h, v1alpha1.K4allJoined, "It runs the node "+ready.Message+" of the cluster that Cloister runs on.", r.now()) {
+		hoststate.K4allJoin(h, ready.Message, r.now()) {
 		if err := r.write(ctx, h); err != nil {
 			return err
 		}

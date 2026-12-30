@@ -85,7 +85,7 @@ func newLab(t *testing.T, objects ...client.Object) *lab {
 
 func bootMedia(name string, change func(*v1alpha1.BootMedia)) *v1alpha1.BootMedia {
 	m := &v1alpha1.BootMedia{ObjectMeta: metav1.ObjectMeta{
-		Namespace: ns, Name: name, UID: types.UID("uid-" + name), CreationTimestamp: metav1.Now(),
+		Namespace: ns, Name: name, UID: types.UID("uid-" + name), CreationTimestamp: metav1.Now(), Generation: 1,
 	}}
 	if change != nil {
 		change(m)

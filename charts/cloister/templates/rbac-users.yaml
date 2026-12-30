@@ -134,6 +134,56 @@ metadata:
 spec:
   policyName: cloister-nodeapproval-fetched
   validationActions: [Deny]
+---
+# "cloister-admin" has every verb on the hosts. A host that is a node of this cluster, or becomes one, is not his: who may
+# take an approval of it back may delete it too. What the machine is (status.k4all) only Cloister itself writes.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: cloister-k4all-host
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [cloister.magesgate.com]
+        apiVersions: ['*']
+        resources: [hosts, hosts/status]
+        operations: [UPDATE, DELETE]
+  matchConditions:
+    - name: not-cloister-itself
+      expression: >-
+        !(request.userInfo.username in ['system:serviceaccount:{{ .Release.Namespace }}:cloister-controller',
+        'system:serviceaccount:{{ .Release.Namespace }}:cloister-boot'])
+    - name: not-with-its-namespace
+      expression: request.userInfo.username != 'system:serviceaccount:kube-system:namespace-controller'
+  variables:
+    - name: was
+      expression: oldObject.?status.?k4all
+    - name: allowed
+      # The garbage collector may delete everything, and does it for whoever gave the host an owner that is gone.
+      expression: >-
+        !(request.userInfo.username in ['system:serviceaccount:kube-system:generic-garbage-collector', 'system:kube-controller-manager']) &&
+        authorizer.group('k4all.cloister.magesgate.com').resource('nodeapprovals').namespace(request.namespace).check('delete').allowed()
+  validations:
+    # An installation that failed left no node: the host is free again.
+    - expression: >-
+        request.operation != 'DELETE' || !variables.was.hasValue() || variables.was.value().step == 'Failed' || variables.allowed
+      message: This machine is a node of the cluster that Cloister runs on, or becomes one. Only an administrator of that cluster can delete its host (delete nodeapprovals.k4all.cloister.magesgate.com).
+      reason: Forbidden
+    - expression: >-
+        request.operation != 'UPDATE' || object.?status.?k4all == variables.was || variables.allowed
+      message: Only Cloister itself, and an administrator of the cluster that it runs on, can change status.k4all of a host (delete nodeapprovals.k4all.cloister.magesgate.com).
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: cloister-k4all-host
+  labels: {{- include "cloister.labels" $c | nindent 4 }}
+spec:
+  policyName: cloister-k4all-host
+  validationActions: [Deny]
 {{- if include "cloister.hostedClusters" . }}
 ---
 # RBAC gives a whole object or nothing. With "patch hostedclusters" alone, an operator could write himself into

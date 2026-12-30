@@ -81,8 +81,10 @@ spec:
                     type: boolean
                   externalURL:
                     description: |-
-                      ExternalURL machines reach the boot server at, as https://192.0.2.1:30443. Empty: the node address
-                      and the Service's node port.
+                      ExternalURL machines reach the boot server at, as https://192.0.2.1:30443: a name or an IP address, and a port.
+                      Empty: the node address and the Service's node port. It stands in scripts that run as root on the machines.
+                    maxLength: 270
+                    pattern: ^(https://([A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?|\[[0-9A-Fa-f:.]+\])(:[0-9]{1,5})?/?)?$
                     type: string
                   mediaLifetimeHours:
                     default: 168
@@ -100,8 +102,11 @@ spec:
                     type: string
                 type: object
               nodeAddress:
-                description: 'NodeAddress is the address hosted API servers are reached
-                  at with NodePort. Empty: a control-plane node''s.'
+                description: |-
+                  NodeAddress is the address hosted API servers are reached at with NodePort, an IP address or a name. Empty: a
+                  control-plane node's.
+                maxLength: 253
+                pattern: ^([A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?|[0-9A-Fa-f:.]+)?$
                 type: string
             type: object
           status:

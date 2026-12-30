@@ -33,6 +33,21 @@ func TestResolve(t *testing.T) {
 		"not encrypted":  {config("http://boot.example", "", ""), svc, URLs{}, true},
 		"nothing known":  {config("", "", ""), svc, URLs{}, true},
 		"no port opened": {config("", "", "192.0.2.1"), corev1.Service{}, URLs{}, true},
+
+		// What people have in their settings goes on working.
+		"a name and a port":     {config("https://boot-1.lab.example:8443", "", ""), svc, URLs{"https://boot-1.lab.example:8443", "http://boot-1.lab.example:30080", "boot-1.lab.example"}, false},
+		"an address and a port": {config("https://192.0.2.7:30443/", "", ""), svc, URLs{"https://192.0.2.7:30443", "http://192.0.2.7:30080", "192.0.2.7"}, false},
+		"IPv6 and a port":       {config("https://[2001:db8::7]:8443", "", ""), svc, URLs{"https://[2001:db8::7]:8443", "http://[2001:db8::7]:30080", "2001:db8::7"}, false},
+		"a short name":          {config("https://boot", "", ""), svc, URLs{"https://boot", "http://boot:30080", "boot"}, false},
+		"a node's name":         {config("", "node-1.lab.example", ""), svc, URLs{"https://node-1.lab.example:30443", "http://node-1.lab.example:30080", "node-1.lab.example"}, false},
+
+		// The address stands in scripts that run as root.
+		"a command":           {config("https://192.0.2.1$(id):30443", "", ""), svc, URLs{}, true},
+		"a quote":             {config("https://boot'x.example", "", ""), svc, URLs{}, true},
+		"a second command":    {config("https://boot;id", "", ""), svc, URLs{}, true},
+		"a zone":              {config("https://[fe80::1%25$(id)]:30443", "", ""), svc, URLs{}, true},
+		"a node's command":    {config("", "192.0.2.1`id`", ""), svc, URLs{}, true},
+		"a node's second one": {config("", "node -1", ""), svc, URLs{}, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, err := resolve(c.cfg, &c.svc)

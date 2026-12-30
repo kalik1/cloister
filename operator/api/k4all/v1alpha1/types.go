@@ -62,14 +62,22 @@ type NodeApprovalSpec struct {
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=253
 	KickstartSecretName string `json:"kickstartSecretName"`
-	// ExpiresAt ends the approval: after it the machine gets nothing, and starts no installer.
+	// ExpiresAt is the last moment to begin: after it the machine gets nothing, starts no installer, and no installer
+	// begins to write. An installation that has begun goes on.
 	ExpiresAt metav1.Time `json:"expiresAt"`
+	// AllowNetworkStart accepts a machine that did not start from a media that somebody downloaded and wrote: one that
+	// started over the network, or through its baseboard controller (Host.status.startedFrom). Cloister cannot tell
+	// whether somebody on the way changed what such a machine runs, and it gets the join data of this cluster.
+	// +optional
+	AllowNetworkStart bool `json:"allowNetworkStart,omitempty"`
 }
 
 // ApprovedDisk names one disk so that no other can be taken for it.
 type ApprovedDisk struct {
-	// Path is a name that lasts, of the disk's byID or aliases in the Host's inventory.
-	// +kubebuilder:validation:Pattern=`^/dev/disk/by-(id|path)/[a-zA-Z0-9][a-zA-Z0-9+=@#,_.:-]{0,250}$`
+	// Path is a name that lasts, of the disk's byID or aliases in the Host's inventory. When another disk of the machine
+	// has the same serial number and size, only a name under /dev/disk/by-path counts. No comma and no #: a kickstart
+	// takes them for the end of the name.
+	// +kubebuilder:validation:Pattern=`^/dev/disk/by-(id|path)/[a-zA-Z0-9][a-zA-Z0-9+=@_.:-]{0,250}$`
 	Path string `json:"path"`
 	// Serial of the disk in the inventory. Empty only when the inventory has none.
 	// +kubebuilder:validation:MaxLength=128

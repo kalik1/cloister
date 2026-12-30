@@ -16,7 +16,7 @@ import (
 const (
 	// installerDir is in memory, as everything of the live system.
 	installerDir = "run/cloister/installer"
-	// trustPath are the CAs that programs trust, in the live system and in the installer's initrd alike.
+	// trustPath are the CAs that programs in the installer's initrd trust.
 	trustPath = "etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem"
 )
 
@@ -113,17 +113,13 @@ func (a *agent) fits(plan protocol.Installer) error {
 	return err
 }
 
-// addToInitrd puts the kickstart and Cloister's CA behind the installer's initrd. The CA joins the public ones: the
-// installer fetches its own files from the boot server, and the image of k4all from a public registry.
+// addToInitrd puts the kickstart and Cloister's CA behind the installer's initrd. The CA takes the place of the public
+// ones: the initrd fetches the installer's own programs, nothing on the machine checks them again, and only the boot
+// server may answer for them. The image of k4all comes later, from the system in install.img, which has CAs of its own.
 func (a *agent) addToInitrd(initrd string, kickstart []byte) error {
-	trusted, err := os.ReadFile(a.hw.path(trustPath))
-	if err != nil {
-		return err
-	}
-	trusted = append(append(trusted, '\n'), a.server.ca...)
 	more, err := isoeditor.Archive(
 		isoeditor.ArchiveFile{Name: protocol.KickstartPath, Mode: 0o600, Content: kickstart},
-		isoeditor.ArchiveFile{Name: trustPath, Mode: 0o644, Content: trusted},
+		isoeditor.ArchiveFile{Name: trustPath, Mode: 0o644, Content: a.server.ca},
 	)
 	if err != nil {
 		return err
