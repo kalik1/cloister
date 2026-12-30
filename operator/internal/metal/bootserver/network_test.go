@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -246,6 +247,32 @@ func TestMissingFileIsAnsweredWithAText(t *testing.T) {
 	// A person who looks there reads which files exist.
 	if _, body := l.get(l.http, folder+"grubx64.efi", nil); !strings.Contains(body, netboot.Shim) || !strings.Contains(body, netboot.Script) {
 		t.Errorf("the text does not help: %q", body)
+	}
+}
+
+// The folder of a network start has its signature in the path. Who may read the boot server's log may not start machines.
+func TestLogHoldsNoSignature(t *testing.T) {
+	l := newLab(t, bootMedia("rack", nil))
+	l.network()
+	var log bytes.Buffer
+	l.s.Log = slog.New(slog.NewTextHandler(&log, nil))
+	// A volume with a fault: a file is where the folder should be.
+	files := filepath.Join(l.s.DataDir, "netboot", "test", "x86_64")
+	if err := os.RemoveAll(files); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(files, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	folder := l.folder("rack")
+	if resp, _ := l.get(l.http, folder+netboot.Shim, nil); resp.StatusCode != http.StatusInternalServerError {
+		t.Fatalf("got %d, want an error of the server", resp.StatusCode)
+	}
+	if pass := strings.Split(folder, "/")[3]; strings.Contains(log.String(), pass) {
+		t.Errorf("the log has the signature of the folder: %s", log.String())
+	}
+	if !strings.Contains(log.String(), "/pxe/rack/<pass>/"+netboot.Shim) {
+		t.Errorf("the log does not say which file: %s", log.String())
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -34,10 +35,19 @@ func refuse(code int, message string) error { return refusal{code, message} }
 func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var said refusal
 	if !errors.As(err, &said) {
-		s.Log.Error("request failed", "path", r.URL.Path, "from", r.RemoteAddr, "error", err)
+		s.Log.Error("request failed", "path", unsigned(r), "from", r.RemoteAddr, "error", err)
 		said = refusal{http.StatusInternalServerError, "the boot server had a problem; its log says which"}
 	}
 	writeJSON(w, said.code, protocol.Error{Error: said.message})
+}
+
+// unsigned is the path of a request for the log. The folder of a network start has its signature in the path, and a log is
+// no place for a credential.
+func unsigned(r *http.Request) string {
+	if pass := r.PathValue("pass"); pass != "" {
+		return strings.Replace(r.URL.Path, "/"+pass+"/", "/<pass>/", 1)
+	}
+	return r.URL.Path
 }
 
 func writeJSON(w http.ResponseWriter, code int, body any) {
