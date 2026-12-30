@@ -37,6 +37,9 @@ function Steps({ list }: { list: Instruction[] }) {
   );
 }
 
+/** The table keeps a cell on one line and cuts it off. These are for reading and copying, so they go on. */
+const whole = { whiteSpace: 'normal', overflowWrap: 'anywhere' } as const;
+
 const ruleColumns: Column<NetworkStart['rules'][number]>[] = [
   { id: 'client', header: 'Who asks', cell: r => r.client },
   { id: 'match', header: 'How the DHCP server knows it', cell: r => r.match },
@@ -44,13 +47,13 @@ const ruleColumns: Column<NetworkStart['rules'][number]>[] = [
     id: 'file',
     header: 'Boot file (option 67)',
     cell: r => (
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, overflowWrap: 'anywhere' }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, ...whole }}>
         <Mono>{r.bootFile}</Mono>
         <CopyButton text={r.bootFile} what={`the boot file for ${r.client}`} />
       </Box>
     ),
   },
-  { id: 'also', header: 'Also', cell: r => r.also },
+  { id: 'also', header: 'Also', cell: r => <Box sx={whole}>{r.also}</Box> },
 ];
 
 /** What a person sets by hand in the DHCP server of the network. All values come from the gateway. */

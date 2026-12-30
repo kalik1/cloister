@@ -155,6 +155,9 @@ describe('boot media', () => {
     expect(within(table).getByText('Option 93 is 0')).toBeTruthy();
     expect(within(table).getByText(`${folder}ipxe-shim.efi`)).toBeTruthy();
     expect(within(table).getByRole('button', { name: 'Copy the boot file for BIOS' })).toBeTruthy();
+    // Whole, and not cut off at the edge of a cell: the button to copy the long address is behind its text.
+    for (const cell of [within(table).getByRole('button', { name: 'Copy the boot file for UEFI HTTP Boot' }).parentElement!, within(table).getByText('Option 60 = HTTPClient')])
+      expect(getComputedStyle(cell).whiteSpace).toBe('normal');
     for (const code of [/dhcp-boot=tag:ipxe,cloister\.ipxe/, /dhcp-boot=tag:uefihttp/, /curl -fO/, /chain .*17-x\/cloister\.ipxe/]) expect(screen.getByText(code)).toBeTruthy();
   });
 
